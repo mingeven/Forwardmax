@@ -23,7 +23,7 @@
 | P0 主控离线 | 已实现但尚未验证 | `runtime_persistence.go`，源码 | 测试离线及重启 |
 | P0 IPv4 Only | 存在明显风险 | FXP 通用拨号、Agent 双栈探测，源码 | 核心地址族约束和抓包 |
 | P0 中文后台 | 已实现且通过验证 | `client/src`，构建和开发首页 | 保留 UI |
-| P0 部署升级备份回滚 | 已实现但需要优化 | `scripts/forwardx-manage.sh`、Compose，固定上游容器持久卷和真实管理员向导路径见开发记录 | 固定镜像并演练数据回滚 |
+| P0 部署升级备份回滚 | 已实现但需要优化 | `scripts/forwardx-manage.sh`、Compose，云端部署、管理后台初始化、摘要切换及备份回滚已通过，真实 VPS 待验 | 固定镜像并演练数据回滚 |
 | P1 TCP 质量 | 已实现但需要优化 | `agent/metrics.go`、TCP 探测 | 增加实际连接遥测 |
 | P1 延迟抖动丢包重传 | 已实现但需要优化 | `agent/metrics.go`、`latencyHistoryRepository.ts` | 补齐重传及规则/线路归属 |
 | P1 P50/P95 | 已实现但需要优化 | `latencySeries.test.ts`，延迟历史 | 补齐带宽及质量聚合 |
