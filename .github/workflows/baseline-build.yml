@@ -82,15 +82,38 @@ jobs:
         id: build
         run: |
           set -euo pipefail
-          test "$(docker version --format '{{.Server.Arch}}')" = "$ARCH"
+          daemon_arch="$(docker info --format '{{.Architecture}}')"
+          case "$daemon_arch" in
+            x86_64) daemon_platform=amd64 ;;
+            aarch64) daemon_platform=arm64 ;;
+            *) daemon_platform="$daemon_arch" ;;
+          esac
+          case "${RUNNER_ARCH:?Missing runner architecture}" in
+            X64) runner_platform=amd64 ;;
+            ARM64) runner_platform=arm64 ;;
+            *) runner_platform="$RUNNER_ARCH" ;;
+          esac
+          if [[ "$runner_platform" != "$ARCH" || "$daemon_platform" != "$ARCH" ]]; then
+            echo "::error::Expected Linux $ARCH; GitHub runner reports $RUNNER_ARCH and Docker reports $daemon_arch"
+            exit 1
+          fi
           version="$(node -p 'require("./package.json").version')"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          docker build --platform "linux/$ARCH" \
-            --build-arg "FORWARDX_VERSION=$version" \
-            --label "org.opencontainers.image.version=$version" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label "org.opencontainers.image.source=$SOURCE_URL" \
-            -t forwardmax:ci .
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::package.json must declare a numeric panel release version"
+            exit 1
+          fi
+          echo "Building Forwardmax $version on native Linux $ARCH"
+          build_log="$RUNNER_TEMP/forwardmax-build.log"
+          if ! docker build --progress=plain --platform "linux/$ARCH" \
+              --build-arg "FORWARDX_VERSION=$version" \
+              --label "org.opencontainers.image.version=$version" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.source=$SOURCE_URL" \
+              -t forwardmax:ci . 2>&1 | tee "$build_log"; then
+            detail="$(awk '/^ERROR:/{ error = $0 } END { print error }' "$build_log")"
+            echo "::error::${detail:-Docker image build failed; see step output}"
+            exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Verify native binaries and SQLite
