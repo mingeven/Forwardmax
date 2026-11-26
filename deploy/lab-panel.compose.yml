@@ -1,0 +1,47 @@
+name: forwardmax-lab
+
+services:
+  panel:
+    image: ${PANEL_IMAGE:?A reviewed panel digest is required}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      FORWARDX_PUBLIC_PORT: "443"
+      FORWARDX_PORT_MANAGEMENT: docker
+      FORWARDX_SETUP_LANGUAGE: zh-CN
+      FORWARDX_TRUST_PROXY: "1"
+      DATABASE_CONFIG_PATH: /data/database.json
+      SQLITE_PATH: /data/forwardx.db
+      MYSQL_CONFIG_PATH: /data/mysql.json
+    volumes:
+      - ./data:/data
+    logging:
+      driver: local
+
+  https:
+    image: docker.io/library/caddy@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+    restart: unless-stopped
+    ports:
+      - "${BIND_IPV4:?An assigned IPv4 address is required}:80:80/tcp"
+      - "${BIND_IPV4:?An assigned IPv4 address is required}:443:443/tcp"
+    environment:
+      LAB_DOMAIN: ${DOMAIN:?A DNS name is required}
+      LAB_ALLOWED_IPV4: ${ALLOWED_IPV4:?An IPv4 setup source is required}
+      # Keep the panel hop internal when Docker injects an outbound proxy.
+      NO_PROXY: panel,localhost,127.0.0.1
+      no_proxy: panel,localhost,127.0.0.1
+    volumes:
+      - ./lab-panel.Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging:
+      driver: local
+
+networks:
+  default:
+    enable_ipv6: false
+
+volumes:
+  caddy-data:
+  caddy-config:

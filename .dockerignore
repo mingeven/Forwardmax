@@ -6,6 +6,9 @@ udp2raw/doc
 udp2raw/images
 udp2raw/third-party
 .env
+.env.*
+.dev
+/data
 .git
 .cache
 .tmp

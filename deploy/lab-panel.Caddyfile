@@ -1,0 +1,26 @@
+{
+	default_bind 0.0.0.0
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$LAB_DOMAIN} {
+	@outsideSetup {
+		not remote_ip {$LAB_ALLOWED_IPV4}
+	}
+	respond @outsideSetup "Forwardmax lab setup is restricted" 403
+
+	reverse_proxy panel:3000 {
+		header_up X-Forwarded-For {http.request.remote.host}
+		header_up X-Forwarded-Proto https
+		header_up X-Forwarded-Host {$LAB_DOMAIN}
+		header_up X-Forwarded-Port 443
+		header_up -X-Forwarded-Prefix
+		header_up -Forwarded
+		header_up -X-Real-IP
+		header_up -CF-Visitor
+		header_up -CF-Connecting-IP
+		header_up -CF-IPCountry
+	}
+}

@@ -15,3 +15,19 @@
 | 环境纠正 | `/usr/bin/go` 并非 Go 编译器。改用经官方 SHA-256 校验的 Go 1.24.13。Node 依赖原生模块使用工作区可写缓存。GHCR 无前缀版本 tag 返回 manifest unknown，改为实际 `v2.3.305` 后核对并用摘要运行 |
 
 上述 48 项专项包含部分服务端套件用例，计数分开列示。MySQL、PostgreSQL 升级矩阵、特权 Linux 网络命名空间、arm64 原生运行和真实 VPS 故障演练本次未执行。Cloud 下载限制与应用行为分别记录。
+
+## 第二阶段云端验证（2026-11-26 至 27）
+
+任务分支 `feature/phase-02-lab` 继承远端第一阶段提交 `fb399e3267759e89309c9ff635588585bcd1e502`。建立分支时工作区干净。公开 GitHub Actions 页面无可见的第一阶段运行记录，API 查询返回 HTTP 403。
+
+| 验证 | 实际结果 |
+| --- | --- |
+| 控制面与规划 | 42 项通过，0 失败、0 跳过。覆盖数据库健康、初始化、流量配额、实时主机样本、规则增量同步、链路规划及固定 GOST 回环容灾 |
+| 数据面本地集成 | 真实 GOST/FXP 可执行文件消费面板生成的回环配置。GOST TCP/TLS/mTLS/WSS 和 FXP V1/V3 的 TCP、UDP 共 12 项通过。仅云端回环，未测物理链路、规定速率或线上 IPv4 出站 |
+| 上游镜像实验 | 固定上游摘要在独立容器与卷中完成 SQLite 初始化、管理员创建、会话登录、重启和重新登录。验证后清理实验容器与卷 |
+| 源码 amd64 镜像 | 固定摘要的 Debian Bookworm 基础镜像替换 Alpine。Cloud 构建使用 BuildKit 挂载受信 CA bundle，保留 TLS 与 APT 签名校验。完整构建成功。镜像内 SQLite、Agent/FXP、GOST、内含文件校验和、网页首页、登录及重建后重新登录均通过。未对外发布 |
+| CI 与 Compose | actionlint、Bash 语法和 Compose 渲染通过。验证面板私网、仅发布指定 IPv4 的 TCP 80/443、禁用实验桥接 IPv6 |
+| 文档 | VitePress 构建通过，项目内链接可解析 |
+| 真实 VPS | 等待明确授权和测试参数。未出具真实地址、在线节点、生产链路指标或端到端 IPv4 结论 |
+
+VPS 验收状态和测量方法见 [PHASE_02_ACCEPTANCE](PHASE_02_ACCEPTANCE.md)。

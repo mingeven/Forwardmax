@@ -1,11 +1,44 @@
-# 第二阶段隔离部署准备
+# 第二阶段隔离部署
 
-首轮需要主控 1 台（建议 2 核 4 GiB）、入口和出口各 1 台，Ubuntu 22.04/24.04，分别提供架构、测试用 IPv4、域名、约定的端口和授权方式。入口到出口线路和测试目标由用户明确指定，凭据通过安全渠道配置。主控只做控制和监控。
+首轮使用 Ubuntu 22.04 或 24.04 LTS 的独立主控、入口 B 和出口 C。主控建议 2 核 4 GiB。准备主控域名、DNS A 记录、主控公网 IPv4 和 VPS 网卡上的绑定 IPv4（云厂商做 NAT 时两者可不同）。管理员首次访问需要一个可识别的公网来源 IPv4。域名直接指向主控，使用 DNS-only 记录且无 AAAA。确认 TCP 80/443 对证书签发及访问可用，入口和出口仅放行此次测试所需的链路端口。云安全组由获授权的一方配置。
 
-1. 在空白 VPS 核对系统、磁盘、时间、DNS A 记录和可用端口。从可信构建获取 v2.3.305 对应镜像并记录摘要。已拉取验证的上游多架构摘要为 `ghcr.io/poouo/forwardx@sha256:1502c87b102ab7dffbe80db62e4fa4b4a806b6e37ae7da6418d550ed0adb0622`。实验启动须显式设置 `FORWARDX_IMAGE` 为经审核的摘要。
-2. 参考根目录 `.env.example` 和 `docker-compose.yml`。用独立的 `COMPOSE_PROJECT_NAME`、`FORWARDX_CONTAINER_NAME`、`PORT`；设置简体中文后使用 Compose 2.24.4 或更新版本加载 `-f docker-compose.yml -f deploy/compose.lab.yml`。先执行 `config --quiet`，再执行 `up -d`。后续 Compose 命令均保留这两个文件参数。以独立数据卷挂载 `/data`，保护数据库配置、密钥和证书。环境文件设置 0600。
-3. 使用 HTTPS 域名和受信证书，限制后端端口绑定或在测试网络进行源地址访问控制。基本端口为主控 HTTPS TCP/443（ACME HTTP-01 时另需 TCP/80），以及按规则指定的入口业务端口、隧道节点间指定的 TCP/UDP 端口。主控默认映射 9810→3000，若采用反代，将该映射限制在回环。Agent 控制通信由节点发往主控 HTTPS，按实际运行配置开放数据端口。初始化时通过安装向导设置唯一强口令。
-4. 启动后执行 `docker compose ps`、`docker compose logs --tail=100 forwardx`，检查 `/api/database-health` 并验证管理员登录。从面板生成独立测试节点安装指令，先审阅 `scripts/agent-discovery.sh`、`scripts/install-agent.sh` 与工件版本，经授权后部署。测试节点记录 Agent 状态及 journal 日志。
-5. 升级前记录当前镜像摘要、Compose、环境、Agent 版本和校验／备份结果。SQLite 使用一致性备份或停止容器后备份持久卷，验证 `PRAGMA quick_check`。MySQL/PostgreSQL 使用各自备份工具并试恢复。切换到验证过的升级摘要后复测。升级失败时停止实验实例，恢复旧镜像与匹配的升级前配置和数据库，在隔离环境检查健康及注册后再恢复业务。
+## 一键安装与初始化
 
-安装及管理脚本入口见 `scripts/install-panel-docker.sh` 和 `scripts/forwardx-manage.sh`。自定义挂载、网络和环境变量需手工合并回升级后的配置。完整机制见 [Docker 指南](../guide/deploy-docker.md)、[升级备份](../guide/upgrade-backup.md) 和 [Agent 指南](../guide/agent.md)。
+在选定的第二阶段版本检出中运行下面一条命令，替换示例值：
+
+```bash
+sudo bash scripts/install-forwardmax-lab.sh install panel.example.com <VPS绑定IPv4> <管理员公网IPv4>
+```
+
+脚本使用独立的 Docker Compose 实例和持久存储。面板后端在独立容器网络，宿主仅发布 IPv4 的 HTTPS 反代及证书验证所需端口。默认镜像是**上游 ForwardX v2.3.305**，固定多架构摘要如下：
+
+```text
+ghcr.io/poouo/forwardx@sha256:1502c87b102ab7dffbe80db62e4fa4b4a806b6e37ae7da6418d550ed0adb0622
+```
+
+用授权来源打开 `https://panel.example.com`，在网页向导选择 SQLite，保留默认路径 `/data/forwardx.db`，再通过向导设置唯一管理员密码。如向导要求重启服务，运行 `sudo bash scripts/install-forwardmax-lab.sh restart`。确认健康、重新登录并验证 HTTPS。如需允许其他来源访问或接入测试节点，执行 `sudo bash scripts/install-forwardmax-lab.sh open`。该命令在确认 SQLite 与管理员均已初始化后开放 IPv4 HTTPS 入口。安装过程中的来源限制用于保护首次初始化。
+
+## 维护与恢复
+
+在同一版本的检出目录中运行以下操作。备份包含面板数据目录（SQLite、面板配置及会话密钥）和当前镜像摘要，附 SHA-256 校验。另行保管实验配置文件、Caddy TLS 卷和离机备份。凭据材料只保存在管理员可读的位置。
+
+```bash
+sudo bash scripts/install-forwardmax-lab.sh status
+sudo bash scripts/install-forwardmax-lab.sh logs
+sudo bash scripts/install-forwardmax-lab.sh backup
+sudo bash scripts/install-forwardmax-lab.sh upgrade IMAGE@sha256:REVIEWED_DIGEST
+sudo bash scripts/install-forwardmax-lab.sh rollback BACKUP_ID
+sudo bash scripts/install-forwardmax-lab.sh uninstall
+```
+
+首次安装也可在三个参数后追加 `IMAGE@sha256:REVIEWED_DIGEST`，以使用已通过验收的自定义镜像。现有实验实例通过 `upgrade` 更换镜像。记录升级前备份、源摘要、目标摘要和应用版本。回滚恢复关联数据及镜像，随后重新验证 HTTPS、健康、登录、规则和两台 Agent 重连。回滚后保留首次初始化的来源限制，核验后执行 `open` 恢复测试访问。卸载停用实验服务并保留数据。脚本的适用范围是实验实例，生产及现有业务服务继续按既有运维流程管理。
+
+## 自定义镜像与验证
+
+GitHub Actions 启用时，第二阶段分支推送触发 amd64/arm64 原生构建。两架构验收涵盖 SQLite、Agent/FXP 可执行文件、内含校验和、运行时版本和面板启动。仓库允许手动发布后，使用工作流 `Forwardmax native container build` 明确选择 `publish=true` 并确认完整源提交 SHA。发布任务从两个已验收工件生成并验证 OCI 索引，输出 `ghcr.io/mingeven/forwardmax@sha256:…`。将该摘要与发布工作流源提交共同写入验收记录。如果 Actions 尚无原生验收结果，继续以上游固定摘要验收原版功能。
+
+## B/C 节点接入
+
+主控 HTTPS 和管理员登录通过后，在面板为 B、C 分别生成节点安装命令，核对命令中的主控域名、节点用途和版本。通过安全渠道在授权的节点执行。Agent 发起到主控的 HTTPS 控制连接。业务 TCP/UDP 监听及隧道端口根据单次测试配置记录。先核对 systemd 单元、在线状态和速率，再按[第二阶段验收清单](PHASE_02_ACCEPTANCE.md)执行有限负载和规则测试。日志采用 `journalctl -u <确认的Agent单元> --since <起始时间>`，提交前脱敏。
+
+原版部署、备份及节点说明见 [Docker 指南](../guide/deploy-docker.md)、[升级备份](../guide/upgrade-backup.md) 和 [Agent 指南](../guide/agent.md)。

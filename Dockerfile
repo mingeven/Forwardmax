@@ -1,38 +1,45 @@
-# ---------- 1. Build stage: install dependencies and build frontend/backend ----------
-FROM node:22-alpine AS builder
+# Use multi-platform index digests so amd64 and arm64 resolve their native image.
+FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS node-base
 WORKDIR /app
-RUN npm install -g pnpm@10.28.1
+RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources
 
-RUN apk add --no-cache bash python3 make g++ curl ca-certificates
+# Build native Node dependencies on the same Debian base used by the app.
+# A managed builder can supply its trusted CA bundle as the build_ca secret.
+FROM node-base AS node-build
+RUN --mount=type=secret,id=build_ca,mode=0444 \
+  ca_file=/etc/ssl/certs/ca-certificates.crt \
+  && if [ -f /run/secrets/build_ca ]; then ca_file=/run/secrets/build_ca; fi \
+  && apt-get -o "Acquire::https::CAInfo=$ca_file" update --error-on=any \
+  && apt-get -o "Acquire::https::CAInfo=$ca_file" install -y --no-install-recommends ca-certificates curl g++ git make python3 \
+  && rm -rf /var/lib/apt/lists/* \
+  && NODE_EXTRA_CA_CERTS="$ca_file" npm install -g pnpm@10.28.1
 
-COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
-RUN pnpm install --frozen-lockfile --prod=false
 
+FROM node-build AS builder
+RUN --mount=type=secret,id=build_ca,mode=0444 \
+  if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi \
+  && pnpm install --frozen-lockfile --prod=false
 COPY . .
 RUN pnpm build
 
-# ---------- 1b. Agent/runtime assets ----------
-FROM --platform=$BUILDPLATFORM golang:1.24-bookworm AS agent-assets
+# Build both Agent architectures and verify the pinned forwarding runtimes.
+FROM --platform=$BUILDPLATFORM golang:1.24.13-bookworm@sha256:1a6d4452c65dea36aac2e2d606b01b4a029ec90cc1ae53890540ce6173ea77ac AS agent-assets
 WORKDIR /app
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl git \
-  && rm -rf /var/lib/apt/lists/*
 COPY . .
-RUN bash scripts/build-agent-release.sh
+RUN --mount=type=secret,id=build_ca,mode=0444 \
+  if [ -f /run/secrets/build_ca ]; then export SSL_CERT_FILE=/run/secrets/build_ca CURL_CA_BUNDLE=/run/secrets/build_ca GIT_SSL_CAINFO=/run/secrets/build_ca; fi \
+  && bash scripts/build-agent-release.sh
 
-# ---------- 2. Production dependencies ----------
-FROM node:22-alpine AS prod-deps
-WORKDIR /app
-RUN npm install -g pnpm@10.28.1
-RUN apk add --no-cache python3 make g++ git
-COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml ./
-COPY patches ./patches
-RUN pnpm install --frozen-lockfile --prod
+FROM node-build AS prod-deps
+RUN --mount=type=secret,id=build_ca,mode=0444 \
+  if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi \
+  && pnpm install --frozen-lockfile --prod
 
-# ---------- 3. Runtime image ----------
-FROM node:22-alpine AS runner
-WORKDIR /app
+FROM docker:29.9.2-cli@sha256:5e6baf67325a79f64ed3bed6863954d5e05d0f3d4e57cbdb14809346814bbfdb AS docker-cli
+
+FROM node-base AS runner
 ARG FORWARDX_VERSION=unknown
 ENV NODE_ENV=production \
     PORT=3000 \
@@ -44,9 +51,17 @@ ENV NODE_ENV=production \
 LABEL org.opencontainers.image.version=$FORWARDX_VERSION \
       org.forwardx.version=$FORWARDX_VERSION
 
-RUN apk add --no-cache tini git curl openssl docker-cli docker-cli-compose && mkdir -p /data
+RUN --mount=type=secret,id=build_ca,mode=0444 \
+  ca_file=/etc/ssl/certs/ca-certificates.crt \
+  && if [ -f /run/secrets/build_ca ]; then ca_file=/run/secrets/build_ca; fi \
+  && apt-get -o "Acquire::https::CAInfo=$ca_file" update --error-on=any \
+  && apt-get -o "Acquire::https::CAInfo=$ca_file" install -y --no-install-recommends ca-certificates curl git openssl tini \
+  && rm -rf /var/lib/apt/lists/* \
+  && mkdir -p /data
 VOLUME ["/data"]
 
+COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=agent-assets /app/dist/agent ./dist/agent
@@ -56,5 +71,5 @@ COPY --from=builder /app/drizzle ./drizzle
 COPY --from=builder /app/package.json ./
 
 EXPOSE 3000
-ENTRYPOINT ["/sbin/tini", "--"]
+ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["node", "dist/index.js"]

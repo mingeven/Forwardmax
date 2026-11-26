@@ -1,13 +1,13 @@
 # 功能差异矩阵
 
-状态使用所列完整名称。证据列中的“源码”表示代码审查，“专项”见执行记录，VPS 项仍待端到端验证。优先级按用户需求标注。
+状态使用所列完整名称。证据列中的“源码”表示代码审查，“专项”见执行记录，第二阶段云端验证已补充，VPS 项仍待端到端验证。优先级按用户需求标注。
 
 | 优先级与功能 | 状态 | 涉及模块、依据与实测 | 开发方式及风险 |
 | --- | --- | --- | --- |
 | P0 多服务器 | 已实现但尚未验证 | `routers/hosts.ts`、主机仓储，源码 | 复用，规模测试 |
 | P0 Agent 注册及安全通信 | 已实现但需要优化 | `agentDiscovery.ts`、`agentCrypto.ts`，服务端协议测试 | 复用，验证真实证书及轮换 |
-| P0 TCP/UDP | 已实现但尚未验证 | FXP、GOST，本地运行时只覆盖部分路径 | 复用，逐引擎验证 UDP |
-| P0 多级链式 | 已实现但尚未验证 | `tunnelRuntimePlan.ts`、隧道路由，专项规划测试 | 复用，验证多跳计量 |
+| P0 TCP/UDP | 已实现但尚未验证 | FXP、GOST，六种路径的 TCP/UDP 回环共 12 项通过，真实链路待验 | 复用，逐引擎验证 UDP |
+| P0 多级链式 | 已实现但尚未验证 | `tunnelRuntimePlan.ts`、隧道路由，多跳规划及本地运行时通过，真实跨机待验 | 复用，验证多跳计量 |
 | P0 入口池 | 已实现但需要优化 | `portEntryRuntime.ts`，专项通过 | 复用，扩展策略 |
 | P0 出口池 | 已实现但需要优化 | `tunnelExitStrategy.ts`，专项通过 | 复用，动态权重待补 |
 | P0 入口均衡及容灾 | 已实现但需要优化 | `forwardGroupDdns.ts`，源码 | 验证 TTL、缓存及新连接分布 |
@@ -23,7 +23,7 @@
 | P0 主控离线 | 已实现但尚未验证 | `runtime_persistence.go`，源码 | 测试离线及重启 |
 | P0 IPv4 Only | 存在明显风险 | FXP 通用拨号、Agent 双栈探测，源码 | 核心地址族约束和抓包 |
 | P0 中文后台 | 已实现且通过验证 | `client/src`，构建和开发首页 | 保留 UI |
-| P0 部署升级备份回滚 | 已实现但需要优化 | `scripts/forwardx-manage.sh`、Compose，语法验证 | 固定镜像并演练数据回滚 |
+| P0 部署升级备份回滚 | 已实现但需要优化 | `scripts/forwardx-manage.sh`、Compose，固定上游容器持久卷和真实管理员向导路径见开发记录 | 固定镜像并演练数据回滚 |
 | P1 TCP 质量 | 已实现但需要优化 | `agent/metrics.go`、TCP 探测 | 增加实际连接遥测 |
 | P1 延迟抖动丢包重传 | 已实现但需要优化 | `agent/metrics.go`、`latencyHistoryRepository.ts` | 补齐重传及规则/线路归属 |
 | P1 P50/P95 | 已实现但需要优化 | `latencySeries.test.ts`，延迟历史 | 补齐带宽及质量聚合 |

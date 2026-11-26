@@ -1,13 +1,29 @@
-name: Baseline container build
+name: Forwardmax native container build
 
 on:
+  push:
+    branches:
+      - "feature/phase-02-*"
   pull_request:
     paths:
       - "Dockerfile"
+      - ".dockerignore"
       - "docker-compose.yml"
       - "deploy/**"
+      - "scripts/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
       - ".github/workflows/baseline-build.yml"
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the verified Forwardmax test image to GHCR
+        type: boolean
+        default: false
+      source_sha:
+        description: Full commit SHA to confirm when publishing
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -19,25 +35,186 @@ jobs:
       matrix:
         include:
           - arch: amd64
+            node_arch: x64
             runner: ubuntu-24.04
           - arch: arm64
+            node_arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      ARCH: ${{ matrix.arch }}
+      NODE_ARCH: ${{ matrix.node_arch }}
+      SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
     steps:
       - uses: actions/checkout@v4
-      - name: Build without publishing
+        with:
+          persist-credentials: false
+
+      - name: Confirm publication source
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        env:
+          CONFIRMED_SHA: ${{ inputs.source_sha }}
         run: |
+          [[ "$CONFIRMED_SHA" =~ ^[0-9a-f]{40}$ && "$CONFIRMED_SHA" == "$GITHUB_SHA" ]]
+
+      - name: Validate lab installer and Compose exposure
+        env:
+          DOMAIN: panel.example.com
+          BIND_IPV4: 192.0.2.10
+          ALLOWED_IPV4: 198.51.100.12
+        run: |
+          set -euo pipefail
+          bash -n scripts/install-forwardmax-lab.sh
+          export PANEL_IMAGE="$(sed -n 's/^upstream=//p' scripts/install-forwardmax-lab.sh)"
+          docker compose -f deploy/lab-panel.compose.yml config --format json |
+            jq -e --arg bind "$BIND_IPV4" '
+              (.services.panel.ports // [] | length) == 0 and
+              (.services.https.ports | length) == 2 and
+              ([.services.https.ports[].target] | sort) == [80, 443] and
+              all(.services.https.ports[]; .host_ip == $bind and .protocol == "tcp") and
+              .networks.default.enable_ipv6 == false and
+              (.services.panel.image | test("@sha256:[0-9a-f]{64}$")) and
+              (.services.https.image | test("@sha256:[0-9a-f]{64}$"))
+            '
+
+      - name: Build native image
+        id: build
+        run: |
+          set -euo pipefail
+          test "$(docker version --format '{{.Server.Arch}}')" = "$ARCH"
           version="$(node -p 'require("./package.json").version')"
-          docker build --platform "linux/${{ matrix.arch }}" --build-arg "FORWARDX_VERSION=$version" -t forwardmax:ci .
-      - name: Check IPv4 Compose mapping and native binaries
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          docker build --platform "linux/$ARCH" \
+            --build-arg "FORWARDX_VERSION=$version" \
+            --label "org.opencontainers.image.version=$version" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$SOURCE_URL" \
+            -t forwardmax:ci .
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Verify native binaries and SQLite
+        env:
+          EXPECTED_VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          test "$(docker image inspect --format '{{.Architecture}}' forwardmax:ci)" = "$ARCH"
+          runtime_version="$(sed -nE 's/^export const FORWARDX_RUNTIME_VERSION = "([^"]+)";.*/\1/p' shared/runtimeBuild.ts)"
+          test -n "$runtime_version"
+          docker run --rm --network none --entrypoint sh \
+            -e ARCH -e NODE_ARCH -e EXPECTED_VERSION -e "RUNTIME_VERSION=$runtime_version" \
+            forwardmax:ci -ec '
+              node -e '"'"'
+                const db = require("better-sqlite3")(":memory:");
+                if (db.prepare("SELECT 1").pluck().get() !== 1) process.exit(1);
+                db.close();
+                if (process.arch !== process.env.NODE_ARCH) process.exit(1);
+                if (process.env.FORWARDX_IMAGE_VERSION !== process.env.EXPECTED_VERSION) process.exit(1);
+              '"'"'
+              cd /app/dist/agent
+              sha256sum -c SHA256SUMS
+              "./forwardx-runtime-linux-$ARCH" -V | grep -F "forwardx-runtime $RUNTIME_VERSION (" | grep -F "linux/$ARCH)"
+              "./forwardx-agent-linux-$ARCH" -h
+              "./forwardx-fxp-linux-$ARCH" -h
+            '
+
+      - name: Check IPv4 Compose mapping and panel startup
         env:
           FORWARDX_IMAGE: forwardmax:ci
         run: |
           set -euo pipefail
           docker compose -f docker-compose.yml -f deploy/compose.lab.yml config --format json |
             jq -e '.services.forwardx.ports | length == 1 and .[0].host_ip == "127.0.0.1"'
-          docker run --rm --entrypoint sh forwardmax:ci -ec '
-            node -e "require(\"better-sqlite3\")(\":memory:\").prepare(\"SELECT 1\").get()"
-            /app/dist/agent/forwardx-runtime-linux-${{ matrix.arch }} -V
-          '
+          container="$(docker run -d -p 127.0.0.1::3000 forwardmax:ci)"
+          trap 'docker rm -fv "$container" >/dev/null' EXIT
+          address="$(docker port "$container" 3000/tcp)"
+          if ! curl --retry 18 --retry-all-errors --retry-delay 2 --max-time 3 \
+            --fail --silent --show-error "http://$address/api/database-health" |
+            jq -e '.state == "not_configured"'; then
+            docker logs "$container" >&2
+            exit 1
+          fi
+          curl --max-time 5 --fail --silent --show-error "http://$address/" > /dev/null
+
+      - name: Save the tested image
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
+        working-directory: ${{ runner.temp }}
+        run: |
+          docker save --output "$ARCH.tar" forwardmax:ci
+          sha256sum "$ARCH.tar" > "$ARCH.sha256"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
+        with:
+          name: tested-image-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/${{ matrix.arch }}.tar
+            ${{ runner.temp }}/${{ matrix.arch }}.sha256
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
+    needs: container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      packages: write
+    env:
+      IMAGE: ghcr.io/mingeven/forwardmax
+      SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tested-image-*
+          path: ${{ runner.temp }}/tested-images
+          merge-multiple: true
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Publish and verify immutable image reference
+        working-directory: ${{ runner.temp }}/tested-images
+        run: |
+          set -euo pipefail
+          tag="git-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          sources=()
+          indexed_digests=()
+          for arch in amd64 arm64; do
+            sha256sum --check "$arch.sha256"
+            docker load --input "$arch.tar"
+            info="$(docker image inspect forwardmax:ci)"
+            jq -e --arg arch "$arch" --arg sha "$GITHUB_SHA" --arg source "$SOURCE_URL" '
+              .[0] |
+              .Os == "linux" and .Architecture == $arch and
+              .Config.Labels["org.opencontainers.image.revision"] == $sha and
+              .Config.Labels["org.opencontainers.image.source"] == $source and
+              (.Config.Labels["org.opencontainers.image.version"] | test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))
+            ' <<< "$info"
+            image_id="$(jq -er '.[0].Id' <<< "$info")"
+            platform_tag="$IMAGE:$tag-$arch"
+            docker tag forwardmax:ci "$platform_tag"
+            docker push "$platform_tag"
+            digest="$(docker buildx imagetools inspect "$platform_tag" --format '{{json .Manifest}}' | jq -er '.digest')"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            source="$IMAGE@$digest"
+            docker buildx imagetools inspect "$source" --raw |
+              jq -e --arg id "$image_id" '.config.digest == $id'
+            sources+=("$source")
+            indexed_digests+=("$digest")
+          done
+
+          docker buildx imagetools create --tag "$IMAGE:$tag" "${sources[@]}"
+          digest="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Manifest}}' | jq -er '.digest')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          ref="$IMAGE@$digest"
+          docker buildx imagetools inspect "$ref" --raw |
+            jq -e --arg amd64 "${indexed_digests[0]}" --arg arm64 "${indexed_digests[1]}" '
+              (.manifests | length) == 2 and
+              any(.manifests[]; .digest == $amd64 and .platform.os == "linux" and .platform.architecture == "amd64") and
+              any(.manifests[]; .digest == $arm64 and .platform.os == "linux" and .platform.architecture == "arm64")
+            '
+          printf 'Source commit: `%s`\n\nDeployment reference: `%s`\n' "$GITHUB_SHA" "$ref" >> "$GITHUB_STEP_SUMMARY"
