@@ -27,7 +27,10 @@
 | 上游镜像实验 | 固定上游摘要在独立容器与卷中完成 SQLite 初始化、管理员创建、会话登录、重启和重新登录。验证后清理实验容器与卷 |
 | 源码 amd64 镜像 | 固定摘要的 Debian Bookworm 基础镜像替换 Alpine。Cloud 构建使用 BuildKit 挂载受信 CA bundle，保留 TLS 与 APT 签名校验。完整构建成功。镜像内 SQLite、Agent/FXP、GOST、内含文件校验和、网页首页、登录及重建后重新登录均通过。未对外发布 |
 | CI 与 Compose | actionlint、Bash 语法和 Compose 渲染通过。验证面板私网、仅发布指定 IPv4 的 TCP 80/443、禁用实验桥接 IPv6 |
+| 安装生命周期 | 云端隔离 Compose 使用临时可信 CA 与回环高端口。伪造转发头和初始化前开放请求被拒，SQLite 初始化、登录、开放、重复安装、备份、回滚及保留数据卸载通过。显式绕过托管出站代理的面板内部路由。真实 Ubuntu 前置检查与公网 ACME 待 VPS 验证 |
 | 文档 | VitePress 构建通过，项目内链接可解析 |
 | 真实 VPS | 等待明确授权和测试参数。未出具真实地址、在线节点、生产链路指标或端到端 IPv4 结论 |
+
+GitHub Actions 首轮构建失败。补齐 runner 架构识别和日志后，第二轮暴露了 Node slim 缺少系统 CA bundle 的问题。Dockerfile 从已有的固定 Go 基础镜像引入受信 CA，再通过经 TLS 及签名验证的 Debian 源安装证书包。最新运行见 [GitHub Actions](https://github.com/mingeven/Forwardmax/actions?query=branch%3Afeature%2Fphase-02-lab)。
 
 VPS 验收状态和测量方法见 [PHASE_02_ACCEPTANCE](PHASE_02_ACCEPTANCE.md)。

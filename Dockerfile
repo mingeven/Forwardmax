@@ -1,6 +1,10 @@
 # Use multi-platform index digests so amd64 and arm64 resolve their native image.
+FROM --platform=$BUILDPLATFORM golang:1.24.13-bookworm@sha256:1a6d4452c65dea36aac2e2d606b01b4a029ec90cc1ae53890540ce6173ea77ac AS go-base
+
 FROM node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS node-base
 WORKDIR /app
+# The slim Node base lacks trusted roots before the first signed APT install.
+COPY --from=go-base /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources
 
 # Build native Node dependencies on the same Debian base used by the app.
@@ -25,7 +29,7 @@ COPY . .
 RUN pnpm build
 
 # Build both Agent architectures and verify the pinned forwarding runtimes.
-FROM --platform=$BUILDPLATFORM golang:1.24.13-bookworm@sha256:1a6d4452c65dea36aac2e2d606b01b4a029ec90cc1ae53890540ce6173ea77ac AS agent-assets
+FROM go-base AS agent-assets
 WORKDIR /app
 COPY . .
 RUN --mount=type=secret,id=build_ca,mode=0444 \

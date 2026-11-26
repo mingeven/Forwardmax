@@ -7,7 +7,7 @@
 在选定的第二阶段版本检出中运行下面一条命令，替换示例值：
 
 ```bash
-sudo bash scripts/install-forwardmax-lab.sh install panel.example.com <VPS绑定IPv4> <管理员公网IPv4>
+sudo bash scripts/install-forwardmax-lab.sh install panel.example.com 192.0.2.10 198.51.100.20
 ```
 
 脚本使用独立的 Docker Compose 实例和持久存储。面板后端在独立容器网络，宿主仅发布 IPv4 的 HTTPS 反代及证书验证所需端口。默认镜像是**上游 ForwardX v2.3.305**，固定多架构摘要如下：
