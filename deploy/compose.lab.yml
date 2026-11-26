@@ -1,0 +1,7 @@
+services:
+  forwardx:
+    image: ${FORWARDX_IMAGE:?Set FORWARDX_IMAGE to the reviewed image digest}
+    ports: !override
+      - "127.0.0.1:${PORT:-9810}:3000"
+    environment:
+      FORWARDX_SETUP_LANGUAGE: ${FORWARDX_SETUP_LANGUAGE:-zh-CN}

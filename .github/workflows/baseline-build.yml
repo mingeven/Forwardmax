@@ -1,0 +1,43 @@
+name: Baseline container build
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - "docker-compose.yml"
+      - "deploy/**"
+      - ".github/workflows/baseline-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  container:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build without publishing
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          docker build --platform "linux/${{ matrix.arch }}" --build-arg "FORWARDX_VERSION=$version" -t forwardmax:ci .
+      - name: Check IPv4 Compose mapping and native binaries
+        env:
+          FORWARDX_IMAGE: forwardmax:ci
+        run: |
+          set -euo pipefail
+          docker compose -f docker-compose.yml -f deploy/compose.lab.yml config --format json |
+            jq -e '.services.forwardx.ports | length == 1 and .[0].host_ip == "127.0.0.1"'
+          docker run --rm --entrypoint sh forwardmax:ci -ec '
+            node -e "require(\"better-sqlite3\")(\":memory:\").prepare(\"SELECT 1\").get()"
+            /app/dist/agent/forwardx-runtime-linux-${{ matrix.arch }} -V
+          '
