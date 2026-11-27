@@ -45,6 +45,7 @@ type Series<T extends Counter> = {
   burst?: Burst;
   warning?: Burst;
   cooldownUntil?: number;
+  baselineFrom?: number;
   congestion?: Congestion;
   congestionWarning?: Congestion;
   congestionCooldownUntil?: number;
@@ -139,7 +140,9 @@ export class MonitoringLive {
   }
 
   private detectBurst<T extends Counter>(entry: Series<T>, prior: Series<T>, point: Rate, emit: (type: Detection["type"], details: Burst) => void) {
-    const comparison = entry.points.filter(sample => point.at - sample.at >= 5_000 && point.at - sample.at <= 65_000);
+    entry.baselineFrom = prior.baselineFrom;
+    const comparison = entry.points.filter(sample => sample.at >= (entry.baselineFrom ?? 0)
+      && point.at - sample.at >= 5_000 && point.at - sample.at <= 65_000);
     const window = [...entry.points.filter(sample => point.at - sample.at < 4_000), point];
     const baseline = (direction: "rx" | "tx") => {
       const values = comparison.map(sample => sample[direction]).sort((a, b) => a - b);
@@ -149,11 +152,20 @@ export class MonitoringLive {
     const average = (direction: "rx" | "tx") => window.reduce((sum, sample) => sum + sample[direction] * sample.intervalMs, 0) / weight;
     entry.cooldownUntil = prior.cooldownUntil;
     if (prior.burst) {
-      const value = average(prior.burst.direction);
-      if (value > prior.burst.baseline + 1) entry.burst = { ...prior.burst, value };
-      else {
+      const { direction, since } = prior.burst;
+      const value = average(direction);
+      if (value <= prior.burst.baseline + 1) {
         entry.cooldownUntil = point.at + 30_000;
         emit("bandwidth_recovered", { ...prior.burst, value });
+      } else {
+        const settledAfter = prior.burst.onset === "new_traffic" ? 12_000 : 30_000;
+        const steady = window.length >= 2 && window.every(sample => Math.abs(sample[direction] - value) <= Math.max(0.75, value * 0.12));
+        if (point.at - since >= settledAfter && steady) {
+          // Exclude the old load level once a sustained step becomes normal.
+          entry.baselineFrom = since + 2_000;
+        } else {
+          entry.burst = { ...prior.burst, value };
+        }
       }
       return;
     }
@@ -190,6 +202,10 @@ export class MonitoringLive {
     const abnormal = quality.sockets > 0 && signals.length >= 2 && businessTraffic;
     if (!abnormal) {
       if (!prior.congestion) return;
+      if (quality.retransmits === undefined || quality.rttMs === undefined || quality.sendQueueBytes >= 32 * 1024) {
+        entry.congestion = prior.congestion;
+        return;
+      }
       entry.consecutiveHealthy = (prior.consecutiveHealthy ?? 0) + 1;
       if (entry.consecutiveHealthy < 3) entry.congestion = prior.congestion;
       else {

@@ -1,0 +1,49 @@
+name: Forwardmax monitoring resource acceptance
+
+on:
+  push:
+    branches: ["fix/phase-03-1-monitoring"]
+    paths:
+      - ".github/workflows/monitoring-resources.yml"
+      - "scripts/benchmark-monitoring-runtimes.mjs"
+      - "server/monitoringLive.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capped-loopback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      GOST_TEST_IMAGE: ghcr.io/mingeven/forwardmax@sha256:067b65cc1e321cced3d02776b4bf638e429454183cbf2e5e78217373bfff51ed
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Run 120 real rules with 12 and 24 TCP streams
+        run: |
+          set -euo pipefail
+          pnpm exec esbuild scripts/benchmark-monitoring-runtimes.mjs --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/monitoring-load.mjs"
+          docker run --rm --network none --cpus 2 --memory 1g \
+            -e FORWARDMAX_REQUIRE_LIMITS=1 \
+            -v "$RUNNER_TEMP/monitoring-load.mjs:/tmp/monitoring-load.mjs:ro" \
+            --entrypoint node "$GOST_TEST_IMAGE" /tmp/monitoring-load.mjs /app/dist/agent/forwardx-runtime-linux-amd64 \
+            | tee "$RUNNER_TEMP/monitoring-load.jsonl"
+          {
+            printf '### Measured runtime load\n\n```json\n'
+            cat "$RUNNER_TEMP/monitoring-load.jsonl"
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monitoring-load-evidence
+          path: ${{ runner.temp }}/monitoring-load.jsonl

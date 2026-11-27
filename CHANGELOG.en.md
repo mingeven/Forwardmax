@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [2.3.313] - 2026-11-28
+
+- Adopt a new baseline when traffic settles so later growth can trigger a separate alert. Require complete attributable evidence across consecutive samples before reporting TCP recovery.
+- Panel `2.3.313`, Agent `2.2.221`, ForwardX FXP runtime `2.2.124`.
+
 ## [2.3.312] - 2026-11-28
 
 - Collect continuously in the background. Add bandwidth warnings, TCP congestion events and recovery records.

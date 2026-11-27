@@ -27,6 +27,36 @@ function isolated(script: string) {
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 }
 
+test("structured monitoring backup remaps business, event, rule and capacity references", () => isolated(String.raw`
+  import assert from 'node:assert/strict';
+  import * as r from './server/dbRuntime.ts';
+  import {ensureDatabaseSchema} from './server/dbSchema.ts';
+  import {exportMigrationSnapshot,importMigrationSnapshot} from './server/migration.ts';
+  await r.connectDatabase({type:'sqlite',sqlite:{path:process.env.SQLITE_PATH}});
+  await ensureDatabaseSchema();
+  await r.executeRaw("INSERT INTO users (id,username,password,role) VALUES (1,'existing','fixture','admin')");
+  await r.executeRaw("INSERT INTO hosts (id,name,ip,userId) VALUES (10,'existing','192.0.2.1',1)");
+  const input={version:1,exportedAt:Date.now(),tables:{
+    users:[{id:101,username:'original',password:'fixture',role:'admin'}],
+    hosts:[{id:102,name:'moved',ip:'192.0.2.2',userId:101,monitoringConfig:'{"ratedIn":50}'}],
+    monitoring_businesses:[{id:103,name:'Live',code:'LAB'}],
+    forward_rules:[{id:104,hostId:102,userId:101,name:'moved-rule',sourcePort:17001,targetIp:'192.0.2.3',targetPort:17002,monitoringBusinessId:103}],
+    monitoring_events:[{id:105,businessId:103,ruleId:104,hostId:102,type:'bandwidth_burst',details:'{"instanceId":104}',createdAt:Math.floor(Date.now()/1000)}],
+  }};
+  await importMigrationSnapshot(input);
+  const backup=await exportMigrationSnapshot();
+  const host=backup.tables.hosts.find(row=>row.name==='moved');
+  const rule=backup.tables.forward_rules.find(row=>row.name==='moved-rule');
+  const business=backup.tables.monitoring_businesses.find(row=>row.code==='LAB');
+  const event=backup.tables.monitoring_events.find(row=>row.type==='bandwidth_burst');
+  assert.notEqual(rule.id,104);
+  assert.equal(JSON.parse(host.monitoringConfig).ratedIn,50);
+  assert.equal(rule.monitoringBusinessId,business.id);
+  assert.deepEqual([event.businessId,event.ruleId,event.hostId,JSON.parse(event.details).instanceId],
+    [business.id,rule.id,host.id,rule.id]);
+  await r.closeDatabase(); process.exit(0);
+`));
+
 test("freeze drains admitted work, rejects later writes, and never expires committed ownership", () => isolated(String.raw`
   import assert from 'node:assert/strict';
   import * as s from './server/seamlessMigrationState.ts';

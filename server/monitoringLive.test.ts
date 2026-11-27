@@ -135,3 +135,17 @@ test("requires attributable TCP evidence for congestion and confirms and recover
   assert.deepEqual(live.pending().map(([, event]) => event.type), ["tcp_congestion", "tcp_recovered"]);
   assert.equal(live.rule(1, 8).congestion, null);
 });
+
+test("stable new traffic becomes a baseline for the next growth event", () => {
+  let now = start;
+  let total = 0;
+  const live = new MonitoringLive(() => now);
+  for (let round = 0; round <= 28; round++) {
+    now = start + round * 2000;
+    total += (round < 9 ? 0 : round < 23 ? 7 : 12) * 250_000;
+    live.record(1, sample(now - start, total, 0));
+  }
+  const events = live.pending().map(([, event]) => event);
+  assert.deepEqual(events.map(event => [event.type, "onset" in event.details && event.details.onset]),
+    [["bandwidth_burst", "new_traffic"], ["bandwidth_burst", "growth"]]);
+});
