@@ -20,11 +20,14 @@ type monitoringNIC struct {
 }
 
 type monitoringRule struct {
-	ID     int    `json:"id"`
-	RX     uint64 `json:"rx"`
-	TX     uint64 `json:"tx"`
-	Source string `json:"source"`
-	Epoch  string `json:"epoch"`
+	ID          int     `json:"id"`
+	RX          uint64  `json:"rx"`
+	TX          uint64  `json:"tx"`
+	Source      string  `json:"source"`
+	Epoch       string  `json:"epoch"`
+	CurrentTCP  *uint64 `json:"currentTCP,omitempty"`
+	CurrentUDP  *uint64 `json:"currentUDP,omitempty"`
+	ErrorsTotal *uint64 `json:"errorsTotal,omitempty"`
 }
 
 type monitoringTCP struct {
@@ -121,6 +124,7 @@ func collectMonitoringSample() map[string]any {
 		rules = append(rules, monitoringRule{
 			ID: state.RuleID, RX: counter.counters.In, TX: counter.counters.Out,
 			Source: counter.source, Epoch: counter.epoch,
+			CurrentTCP: counter.currentTCP, CurrentUDP: counter.currentUDP, ErrorsTotal: counter.errorsTotal,
 		})
 	}
 	netdev, _ := os.ReadFile("/proc/net/dev")

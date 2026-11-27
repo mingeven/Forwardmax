@@ -251,7 +251,9 @@ function RuleDetail({ rule, hostName, linkName }: { rule: Rule; hostName: (id: n
         <div><dt className="text-muted-foreground">{t("配置出口")}</dt><dd>{rule.exitIds.map(id => <Link key={id} className="mr-2 text-primary hover:underline" href={monitorLink("hosts", { hostId: id })}>{hostName(id)}</Link>)}{!rule.exitIds.length && "—"}</dd></div>
         <div><dt className="text-muted-foreground">{t("配置落地")}</dt><dd className="break-all">{rule.target}:{rule.targetPort}</dd></div>
         <div><dt className="text-muted-foreground">{t("计量边界")}</dt><dd>{rule.source ?? "—"}{rule.observedInstance ? ` #${rule.observedInstance}` : ""}</dd></div>
-        <div><dt className="text-muted-foreground">{t("规则 TCP / UDP 会话与质量")}</dt><dd>{t("暂不支持")}</dd></div>
+        <div><dt className="text-muted-foreground">{t("活跃 TCP / UDP 会话")}</dt><dd>{rule.currentTCP ?? "—"} / {rule.currentUDP ?? "—"}</dd></div>
+        <div><dt className="text-muted-foreground">{t("运行时累计错误")}</dt><dd>{rule.errorsTotal ?? "—"}</dd></div>
+        <div><dt className="text-muted-foreground">{t("规则重传与 RTT")}</dt><dd>{t("暂不支持")}</dd></div>
       </dl>
       {rule.diagnostic && <p className="text-sm text-destructive">{rule.diagnostic}</p>}
     </CardContent>
@@ -319,7 +321,7 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
     {rows.length ? <Card className="overflow-hidden"><div className="overflow-x-auto">
       <table className="w-full min-w-[700px] text-sm">
         <thead className="bg-muted/35 text-left text-xs text-muted-foreground">
-          <tr>{["主播 / 逻辑规则", "实测入口", "业务上传", "业务下载", "今日累计", "状态", "采样时间"].map(label => <th key={label} scope="col" className="px-3 py-2.5 font-medium">{t(label)}</th>)}</tr>
+          <tr>{["主播 / 逻辑规则", "可观测路径", "业务上传", "业务下载", "合计带宽", "TCP / UDP", "今日累计", "状态", "采样时间"].map(label => <th key={label} scope="col" className="px-3 py-2.5 font-medium">{t(label)}</th>)}</tr>
         </thead>
         <tbody>
           {rows.slice(currentPage * 24, currentPage * 24 + 24).map(rule => <tr key={rule.id} className="border-t">
@@ -327,9 +329,17 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
               {rule.business && <Link className="block text-xs text-primary hover:underline" href={monitorLink("rules", { businessId: rule.business.id })}>{rule.business.name}</Link>}
               <Link className="font-medium hover:underline" href={monitorLink("rules", { ruleId: rule.id })}>{rule.name}</Link>
             </td>
-            <td className="px-3 py-2.5">{rule.observedEntry ? <Link className="text-primary hover:underline" href={monitorLink("hosts", { hostId: rule.observedEntry })}>{hostName(rule.observedEntry)}</Link> : "—"}</td>
+            <td className="px-3 py-2.5">
+              {rule.observedEntry ? <Link className="text-primary hover:underline" href={monitorLink("hosts", { hostId: rule.observedEntry })}>{hostName(rule.observedEntry)}</Link> : "—"}
+              {(rule.tunnelIds.length > 0 || rule.exitIds.length > 0) && <div className="mt-1 text-xs text-muted-foreground">
+                {t("配置")} {rule.tunnelIds.map(id => <Link className="mr-1 hover:underline" key={id} href={monitorLink("links", { linkId: id })}>{linkName(id)}</Link>)}
+                {rule.exitIds.map(id => <Link className="mr-1 hover:underline" key={id} href={monitorLink("hosts", { hostId: id })}>{hostName(id)}</Link>)}
+              </div>}
+            </td>
             <td className="whitespace-nowrap px-3 py-2.5 font-mono">{mbps(rule.rx)}</td>
             <td className="whitespace-nowrap px-3 py-2.5 font-mono">{mbps(rule.tx)}</td>
+            <td className="whitespace-nowrap px-3 py-2.5 font-mono">{mbps(rule.rx === null || rule.tx === null ? null : rule.rx + rule.tx)}</td>
+            <td className="whitespace-nowrap px-3 py-2.5 font-mono">{rule.currentTCP ?? "—"} / {rule.currentUDP ?? "—"}</td>
             <td className="px-3 py-2.5 font-mono">{bytes(rule.todayBytes)}</td>
             <td className="px-3 py-2.5"><Status value={rule.status} />{rule.burst && <Badge variant="outline" className="ml-1 text-amber-600">{t("流量突增")}</Badge>}</td>
             <td className="whitespace-nowrap px-3 py-2.5 text-xs text-muted-foreground">{instant(rule.at)}</td>

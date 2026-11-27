@@ -120,7 +120,7 @@ try {
   try {
     const started = performance.now();
     const phases = process.env.FORWARDMAX_MONITORING_FAST === "1" ? [18_000, 12_000] : [27_000, 15_000];
-    let burst = false, baseline = 0, peak = 0;
+    let burst = false, baseline = 0, peak = 0, maxTcpSessions = 0;
     let sourceAt = null;
     let updateDelay;
     let lastBytes = received;
@@ -142,6 +142,7 @@ try {
       previousRead = readAt;
       if (current.rx !== null && current.at !== sourceAt) {
         sourceAt = current.at;
+        maxTcpSessions = Math.max(maxTcpSessions, current.currentTCP ?? 0);
         const elapsed = readAt - started;
         measurements.push({ targetMbps: rateMbps, elapsedMs: Math.round(elapsed),
           sampleAgeMs: snapshot.at - current.at, referenceMbps: Number(reference.toFixed(3)), rx: current.rx, tx: current.tx });
@@ -156,8 +157,9 @@ try {
     assert.ok(Math.abs(baseline - 7) / 7 <= 0.075, `baseline ${baseline}`);
     assert.ok(peak >= 11.1 && peak <= 12.95, `peak ${peak}`);
     assert.ok(burst, "expected a sustained directional burst");
+    assert.ok(maxTcpSessions > 0, "GOST active TCP sessions must be attributed to the sampled rule");
     assert.ok(received > 0 && !socket.destroyed, "the same TCP connection must survive sampling and the rate change");
-    console.log(JSON.stringify({ baseline, peak, burst, burstAfterMs: updateDelay, received, measurements }));
+    console.log(JSON.stringify({ baseline, peak, burst, burstAfterMs: updateDelay, received, maxTcpSessions, measurements }));
     if (process.env.FORWARDMAX_MONITORING_SCREENSHOT === "1") {
       const end = performance.now() + 25_000;
       while (performance.now() < end) {

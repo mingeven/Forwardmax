@@ -5651,5 +5651,9 @@
   "开始 PK": "PK started",
   "结束 PK": "PK ended",
   "多人连麦": "Multi-guest live",
-  "带宽容量": "Bandwidth capacity"
+  "带宽容量": "Bandwidth capacity",
+  "活跃 TCP / UDP 会话": "Active TCP / UDP sessions",
+  "运行时累计错误": "Runtime errors (total)",
+  "规则重传与 RTT": "Rule retransmissions and RTT",
+  "可观测路径": "Observed path"
 }

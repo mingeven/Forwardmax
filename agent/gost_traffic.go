@@ -57,9 +57,12 @@ func validTrafficByteIdentity(source, epoch string) bool {
 }
 
 type nativeTrafficSample struct {
-	counters trafficCounters
-	epoch    string
-	source   string
+	counters    trafficCounters
+	epoch       string
+	source      string
+	currentTCP  *uint64
+	currentUDP  *uint64
+	errorsTotal *uint64
 }
 
 // Verified against GOST 3.2.6 (go-gost/x v0.8.1): GET /config exposes
@@ -79,9 +82,11 @@ type gostTrafficService struct {
 		CreateTime int64  `json:"createTime"`
 		State      string `json:"state"`
 		Stats      *struct {
-			InputBytes  uint64 `json:"inputBytes"`
-			OutputBytes uint64 `json:"outputBytes"`
-			TotalConns  uint64 `json:"totalConns"`
+			InputBytes   uint64  `json:"inputBytes"`
+			OutputBytes  uint64  `json:"outputBytes"`
+			TotalConns   uint64  `json:"totalConns"`
+			CurrentConns *uint64 `json:"currentConns"`
+			TotalErrs    *uint64 `json:"totalErrs"`
 		} `json:"stats"`
 	} `json:"status"`
 }
@@ -109,6 +114,7 @@ func parseGostTrafficSnapshot(data []byte, states []localRuleState, runtimeEpoch
 		sample := nativeTrafficSample{source: trafficSourceGostNative}
 		epoch := runtimeEpoch
 		complete := true
+		errorTotal, errorsKnown := uint64(0), true
 		for _, protocol := range runtimeProtocols(state.Protocol) {
 			name := fmt.Sprintf("fwx-%d-%s", state.RuleID, protocol)
 			service, exists := services[name]
@@ -129,9 +135,23 @@ func parseGostTrafficSnapshot(data []byte, states []localRuleState, runtimeEpoch
 			sample.counters.In += stats.InputBytes
 			sample.counters.Out += stats.OutputBytes
 			sample.counters.Connections += stats.TotalConns
+			switch protocol {
+			case "tcp":
+				sample.currentTCP = stats.CurrentConns
+			case "udp":
+				sample.currentUDP = stats.CurrentConns
+			}
+			if stats.TotalErrs == nil || ^uint64(0)-errorTotal < *stats.TotalErrs {
+				errorsKnown = false
+			} else {
+				errorTotal += *stats.TotalErrs
+			}
 			epoch += ":" + name + ":" + strconv.FormatInt(service.Status.CreateTime, 10)
 		}
 		if complete {
+			if errorsKnown {
+				sample.errorsTotal = &errorTotal
+			}
 			hash := sha256.Sum256([]byte(epoch))
 			sample.epoch = hex.EncodeToString(hash[:])
 			result[state.Port] = sample

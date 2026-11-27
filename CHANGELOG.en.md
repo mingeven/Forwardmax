@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [2.3.309] - 2026-11-27
+
+- Show GOST TCP/UDP session counts, runtime errors and linked paths on the monitoring center.
+- Panel `2.3.309`, Agent `2.2.219`, ForwardX FXP runtime `2.2.123`.
+
 ## [2.3.308] - 2026-11-27
 
 - Add an independent monitoring center, business-to-rule assignments, capacity planning, and sample status.

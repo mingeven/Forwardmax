@@ -8,6 +8,7 @@ const ruleSchema = z.object({
   id: z.number().int().positive(), rx: count, tx: count,
   source: z.enum(["gost-native-v1", "guard-native-v1"]),
   epoch: z.string().regex(/^[a-f0-9]{64}$/),
+  currentTCP: count.optional(), currentUDP: count.optional(), errorsTotal: count.optional(),
 });
 const payloadSchema = z.object({
   process: z.string().regex(/^[\w.:-]{1,192}$/),

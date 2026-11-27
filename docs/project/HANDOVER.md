@@ -19,3 +19,7 @@
 阅读 [授权审计](LICENSE_AUDIT.md)、[依赖审计](DEPENDENCY_AUDIT.md)、[外联清单](EXTERNAL_CONNECTIONS.md)、[自主发布](SELF_HOSTED_RELEASE.md)、[升级](AUTO_UPDATE.md) 与 [用户手册](USER_MANUAL.md)。
 
 专项实际证据更新于 [自主化验收报告](AUTONOMY_ACCEPTANCE.md)。
+
+## 第三阶段实时监控
+
+从 [阶段记录](PHASE_03_MONITORING.md)、[监控验收](MONITORING_ACCEPTANCE.md) 和 [资源报告](RESOURCE_BENCHMARK.md) 恢复。现有计费、转发和配额路径延用。主控本阶段无生产部署。未完成的采集覆盖及真实环境验收在报告中登记。
