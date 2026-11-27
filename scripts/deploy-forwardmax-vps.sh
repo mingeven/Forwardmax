@@ -250,9 +250,21 @@ YAML
   "${edge_compose[@]}" up -d
 fi
 
+verify_ingress_response() {
+  case "$1" in
+    200) python3 - "$work/health.json" <<'PY'
+import json, sys
+sys.exit(json.load(open(sys.argv[1])).get("state") != "healthy")
+PY
+      ;;
+    403) grep -Fxq 'Forwardmax lab proxy access is restricted' "$work/health.json" ;;
+    *) return 1 ;;
+  esac
+}
+
 for ((attempt=0; attempt<30; attempt++)); do
-  if code="$(curl -4 --noproxy '*' --resolve "$domain:443:$bind_ip" -sS -o /dev/null -w '%{http_code}' --max-time 4 "https://$domain/api/database-health" 2>/dev/null)" &&
-    [[ "$code" == 200 || "$code" == 403 ]]; then
+  if code="$(curl -4 --noproxy '*' --resolve "$domain:443:$bind_ip" -sS -o "$work/health.json" -w '%{http_code}' --max-time 4 "https://$domain/api/database-health" 2>/dev/null)" &&
+    verify_ingress_response "$code"; then
     printf 'HTTPS certificate verified. Health endpoint HTTP %s.\n' "$code"
     printf 'Open https://%s/ from %s and finish the first administrator wizard. SQLite is already healthy.\n' "$domain" "$admin_ip"
     printf 'After initialization, allow Agent access with: sudo bash %q open\n' "$installer"
