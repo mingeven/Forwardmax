@@ -1,0 +1,46 @@
+name: Publish Forwardmax runtime mirror
+on:
+  push:
+    branches: [release/runtime-3.2.6-forwardx.2]
+permissions:
+  contents: write
+jobs:
+  mirror:
+    if: github.repository == 'mingeven/Forwardmax'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUNTIME_TAG: runtime-v3.2.6-forwardx.2
+      SOURCE_SHA: 340ba32ef0bebc7293908007cc423dd5f33dd88c
+      MIRROR_IMAGE: ghcr.io/mingeven/forwardmax@sha256:9b7898deec1af3fac98dd30211cc403fad92f78d904cb7fa0058ad6dbabafede
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Extract previously verified binaries and verify source
+        run: |
+          set -euo pipefail
+          docker pull --platform linux/amd64 "$MIRROR_IMAGE"
+          id="$(docker create --network none "$MIRROR_IMAGE")"
+          trap 'docker rm -v "$id" >/dev/null' EXIT
+          mkdir mirror
+          for artifact in forwardx-runtime-linux-amd64 forwardx-runtime-linux-arm64 RUNTIME_BUILD.txt RUNTIME_LICENSE.txt; do
+            docker cp "$id:/app/dist/agent/$artifact" "mirror/$artifact"
+          done
+          curl -fsSL --proto '=https' --proto-redir '=https' "https://codeload.github.com/go-gost/gost/tar.gz/$SOURCE_SHA" -o mirror/gost-source.tar.gz
+          tar -czf mirror/forwardmax-runtime-patches.tar.gz scripts/build-runtime.sh scripts/patch-runtime.sh scripts/runtime-patches shared/runtimeBuild.ts
+          cd mirror
+          sha256sum --check <<'HASH'
+          232a3bd87722085d213f716358ead57ae08e64b903e35b7b520d2f4402547b41  forwardx-runtime-linux-amd64
+          5f05bddfc49de6d3d3236029485bdae4e1d9dd5099893071a1ff0fa141890e62  forwardx-runtime-linux-arm64
+          ab4e98c52a66f4c951b9f4d9c750dbeff8a1714154b20f7a99e9015636f130e2  RUNTIME_BUILD.txt
+          8daa97cece759cad4410e9e0282eb80380f9736c12032a495e2c040e1a7e0651  RUNTIME_LICENSE.txt
+          00603d37ef0378078e584e7cfcfa92aa3e62468337bb316b478ee99603cf630a  gost-source.tar.gz
+          HASH
+          sha256sum ./* > SHA256SUMS
+      - name: Publish immutable versioned assets
+        run: |
+          gh release create "$RUNTIME_TAG" mirror/* --repo "$GITHUB_REPOSITORY" \
+            --target e502a84a100f99e950febb3d54bdfa0ea8415dd0 --prerelease \
+            --title "Forwardmax runtime mirror 3.2.6-forwardx.2" \
+            --notes "Unmodified mirror of the checked ForwardX runtime artifacts from $MIRROR_IMAGE. GOST source $SOURCE_SHA, upstream build metadata, license and ForwardX patch tooling are included."

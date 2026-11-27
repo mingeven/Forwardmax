@@ -256,6 +256,10 @@ wait_ingress() {
         curl -4 --noproxy '*' -H @- -sS -o /dev/null -w '%{http_code}' --max-time 4 "$url" 2>/dev/null)" &&
       [[ "$code" == 200 ]]; then
       printf 'Verified protected IPv4 upstream: 127.0.0.1:%s\n' "$internal_port"
+      if [[ "${FORWARDMAX_VERIFY_PUBLIC_HTTPS:-0}" == 1 ]]; then
+        wait_https
+        return
+      fi
       return 0
     fi
     sleep 1
@@ -266,11 +270,21 @@ wait_ingress() {
 
 backup_stopped() {
   local path
+  local -a files=(data.tar image lab.env)
   path="$(mktemp -d "$lab/backups/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")" || return 1
-  tar -C "$lab" -cf "$path/data.tar" data &&
-    printf '%s\n' "$image" > "$path/image" &&
-    (cd "$path" && sha256sum data.tar image > SHA256SUMS) &&
-    printf '%s\n' "$path"
+  if ! tar -C "$lab" -cf "$path/data.tar" data ||
+     ! printf '%s\n' "$image" > "$path/image" ||
+     ! cp -- "$lab/lab.env" "$path/lab.env"; then
+    return 1
+  fi
+  if [[ "${FORWARDMAX_SAVE_ROLLBACK_IMAGE:-0}" == 1 ]]; then
+    local old_id
+    old_id="$("${docker_cli[@]}" image inspect --format '{{.Id}}' "$image")" || return 1
+    "${docker_cli[@]}" image save "$old_id" | gzip -1 > "$path/previous-image.tar.gz" || return 1
+    files+=(previous-image.tar.gz)
+  fi
+  (cd "$path" && sha256sum "${files[@]}" > SHA256SUMS) || return 1
+  printf '%s\n' "$path"
 }
 
 verify_backup() {

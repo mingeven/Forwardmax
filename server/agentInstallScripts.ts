@@ -1,5 +1,6 @@
 import { APP_VERSION } from "../shared/versions";
 import { managementAsset } from "./managementAssets";
+import { effectiveGithubAccelerator } from "../shared/githubAccelerator";
 import { FORWARDX_RUNTIME_VERSION } from "../shared/runtimeBuild";
 
 type AgentInstallScriptOptions = {
@@ -25,8 +26,10 @@ function shellQuote(value: string) {
  * @param defaultPanelUrl 面板地址（当用户未通过 PANEL_URL 环境变量指定时使用）
  */
 export function generateInstallScript(defaultPanelUrl: string, options: AgentInstallScriptOptions = {}): string {
-  const defaultGithubAcceleratorUrl = String(options.githubAcceleratorUrl || "").trim().replace(/\/+$/, "");
-  const defaultGithubAcceleratorEnabled = !!options.githubAcceleratorEnabled && !!defaultGithubAcceleratorUrl;
+  const accelerator = effectiveGithubAccelerator({
+    enabled: options.githubAcceleratorEnabled,
+    url: options.githubAcceleratorUrl,
+  });
   const migrationFallbackPanelUrl = String(options.migrationFallbackPanelUrl || "").trim().replace(/\/+$/, "");
   const panelMigrationId = String(options.panelMigrationId || "").trim();
   const panelMigrationStartedAt = Math.max(0, Math.floor(Number(options.panelMigrationStartedAt) || 0));
@@ -45,8 +48,8 @@ export function generateInstallScript(defaultPanelUrl: string, options: AgentIns
     `PANEL_URL_DEFAULT=${shellQuote(defaultPanelUrl)}`,
     'PANEL_URL="${PANEL_URL:-$PANEL_URL_DEFAULT}"',
     `RELEASE_VERSION="\${FORWARDX_AGENT_RELEASE_VERSION:-${APP_VERSION}}"`,
-    `GITHUB_ACCELERATOR_DEFAULT_ENABLED="${defaultGithubAcceleratorEnabled ? "true" : "false"}"`,
-    `GITHUB_ACCELERATOR_DEFAULT_URL=${shellQuote(defaultGithubAcceleratorUrl)}`,
+    `GITHUB_ACCELERATOR_DEFAULT_ENABLED="${accelerator.enabled ? "true" : "false"}"`,
+    `GITHUB_ACCELERATOR_DEFAULT_URL=${shellQuote(accelerator.url)}`,
     'GITHUB_ACCELERATOR_ENABLED="${GITHUB_ACCELERATOR_ENABLED:-$GITHUB_ACCELERATOR_DEFAULT_ENABLED}"',
     'GITHUB_ACCELERATOR_URL="${GITHUB_ACCELERATOR_URL:-$GITHUB_ACCELERATOR_DEFAULT_URL}"',
     `MIGRATION_FALLBACK_PANEL_URL=${shellQuote(migrationFallbackPanelUrl)}`,

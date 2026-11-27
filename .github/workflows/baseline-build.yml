@@ -162,6 +162,9 @@ jobs:
           fi
           curl --max-time 5 --fail --silent --show-error "http://$address/" > /dev/null
 
+      - name: Verify panel and Agent enrollment with no external network
+        run: bash scripts/test-autonomous-panel.sh forwardmax:ci
+
       - name: Verify shared proxy and Compose isolation
         run: bash scripts/test-lab-shared-compose.sh forwardmax:ci
 
@@ -289,7 +292,7 @@ jobs:
           (cd "$assets"; sha256sum -c SHA256SUMS)
           rm "$assets/SHA256SUMS"
           cp "$RUNNER_TEMP"/tested-images/*.spdx.json "$assets/"
-          cp scripts/{install-agent,install-panel-docker,install-panel-local,deploy-forwardmax-vps,install-forwardmax-lab}.sh "$assets/"
+          cp scripts/{install-agent,install-panel-docker,install-panel-local,deploy-forwardmax-vps,upgrade-forwardmax-vps,install-forwardmax-lab}.sh "$assets/"
           git archive --format=tar.gz --prefix="Forwardmax-$version/" "$GITHUB_SHA" > "$assets/forwardmax-source-$version.tar.gz"
           jq -n --arg panel "$version" --arg agent "$(sed -nE 's/^export const AGENT_VERSION = "([^"]+)".*/\1/p' shared/versions.ts)" \
             --arg source "$GITHUB_SHA" --arg image "$DEPLOYMENT_IMAGE" --arg ci "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \

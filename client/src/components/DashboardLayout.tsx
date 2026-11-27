@@ -1730,25 +1730,12 @@ function DashboardLayoutContent({
             >{translateText("项目地址")}</a>
             <span className="text-muted-foreground/45">|</span>
             <a
-              href="https://poouo.github.io/Forwardx/"
+              href="https://github.com/mingeven/Forwardmax/blob/v2.3.306/docs/project/USER_MANUAL.md"
               target="_blank"
               rel="noopener noreferrer"
               className="transition-colors hover:text-foreground"
             >{translateText("使用教程")}</a>
-            <span className="text-muted-foreground/45">|</span>
-            <a
-              href={publicInfo?.telegramBotUrl || "https://t.me/miyin_private_bot"}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-colors hover:text-foreground"
-            >{translateText("联系TG")}</a>
-            <span className="text-muted-foreground/45">|</span>
-            <a
-              href="https://t.me/ForwardX_panel"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-colors hover:text-foreground"
-            >{translateText("TG群组")}</a>
+
           </div>
         </footer>
       </SidebarInset>

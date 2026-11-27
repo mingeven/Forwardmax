@@ -119,15 +119,14 @@ export default function PublicHome() {
       </main>
 
       <footer className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3 px-4 pb-6 text-xs text-muted-foreground">
-        <span>ForwardX v{info?.version || "-"}</span>
+        <span>Forwardmax v{info?.version || "-"}</span>
         <div className="flex items-center gap-3">
           <a href={info?.repoUrl || "#"} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">
             GitHub
           </a>
           <span className="text-muted-foreground/45">|</span>
-          <a href="https://poouo.github.io/Forwardx/" target="_blank" rel="noopener noreferrer" className="hover:text-foreground">{translateText("使用教程")}</a>
-          <span className="text-muted-foreground/45">|</span>
-          <a href="https://t.me/ForwardX_panel" target="_blank" rel="noopener noreferrer" className="hover:text-foreground">{translateText("Telegram 群组")}</a>
+          <a href="https://github.com/mingeven/Forwardmax/blob/v2.3.306/docs/project/USER_MANUAL.md" target="_blank" rel="noopener noreferrer" className="hover:text-foreground">{translateText("使用教程")}</a>
+
         </div>
       </footer>
     </div>

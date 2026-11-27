@@ -278,7 +278,7 @@ function toLocalAiProviderConfig(provider: AiProvider, source?: AiProviderServer
 }
 type DdnsProvider = "disabled" | "cloudflare" | "webhook" | "huaweicloud" | "aliyun" | "tencentcloud";
 const ddnsProviders: DdnsProvider[] = ["disabled", "cloudflare", "webhook", "huaweicloud", "aliyun", "tencentcloud"];
-const docsBaseUrl = "https://poouo.github.io/Forwardx";
+const ddnsDocsUrl = "https://github.com/mingeven/Forwardmax/blob/v2.3.306/docs/guide/ddns.md";
 const ddnsProviderGuideAnchors: Record<DdnsProvider, string> = {
   disabled: "quick-setup",
   cloudflare: "cloudflare",
@@ -297,7 +297,7 @@ function isDdnsProvider(value: unknown): value is DdnsProvider {
 }
 
 function ddnsProviderGuideUrl(provider: DdnsProvider) {
-  return `${docsBaseUrl}/guide/ddns#${ddnsProviderGuideAnchors[provider] || "quick-setup"}`;
+  return `${ddnsDocsUrl}#${ddnsProviderGuideAnchors[provider] || "quick-setup"}`;
 }
 
 function panelVersionCommand(command: string, targetVersion: string) {
@@ -4555,18 +4555,6 @@ function SystemInfoSection() {
       url: settings?.repoUrl || "#",
       icon: Github,
       iconClassName: "",
-    },
-    {
-      label: translateText("Telegram 双向消息机器人"),
-      url: settings?.telegramBotUrl || "#",
-      icon: Send,
-      iconClassName: "text-primary",
-    },
-    {
-      label: translateText("Telegram 群组"),
-      url: "https://t.me/ForwardX_panel",
-      icon: UserPlus,
-      iconClassName: "text-primary",
     },
     ...(androidApkDownloadUrl ? [{
       label: translateText("Android APK 下载"),

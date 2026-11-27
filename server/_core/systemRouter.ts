@@ -125,8 +125,6 @@ export {
  */
 
 export const REPO_URL = "https://github.com/mingeven/Forwardmax";
-/** Telegram 双向消息机器人：用户可通过此反馈问题、接收补充信息 */
-export const TELEGRAM_BOT_URL = "https://t.me/miyin_private_bot";
 const ANDROID_APK_DOWNLOAD_URL =
   `${REPO_URL}/releases/download/v${ANDROID_APK_RELEASE_VERSION}/forwardx-android-v${ANDROID_APP_VERSION}.apk`;
 const IOS_IPA_DOWNLOAD_URL =
@@ -1588,7 +1586,6 @@ function publicSystemSettings(all: Record<string, string | null>, activeProtocol
   const aiActiveConfig = aiProviderConfigs[aiProvider];
   return {
     repoUrl: REPO_URL,
-    telegramBotUrl: TELEGRAM_BOT_URL,
     version: APP_VERSION,
     androidAppVersion: ANDROID_APP_VERSION,
     androidApkDownloadUrl: ANDROID_APK_DOWNLOAD_URL,
@@ -1743,8 +1740,7 @@ export const systemRouter = router({
   publicInfo: publicProcedure.query(() => {
     return db.getAllSettings().then((all) => ({
       repoUrl: REPO_URL,
-      telegramBotUrl: TELEGRAM_BOT_URL,
-      telegramLoginEnabled: all.telegramLoginEnabled !== "false",
+        telegramLoginEnabled: all.telegramLoginEnabled !== "false",
       version: APP_VERSION,
       androidAppVersion: ANDROID_APP_VERSION,
       androidApkDownloadUrl: ANDROID_APK_DOWNLOAD_URL,
