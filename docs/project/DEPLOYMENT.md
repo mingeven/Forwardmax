@@ -80,38 +80,38 @@ GitHub Actions 启用时，第二阶段分支推送触发 amd64/arm64 原生构�
 
 ## 当前测试主控升级
 
-以下命令适用于已经初始化、状态目录为 `/opt/forwardmax-lab` 的 SQLite 测试主控。升级前保存一致性数据库和旧镜像，主控会短暂停止。脚本检查数据库、管理员和 HTTPS。升级使用原有共享 Caddy 站点和管理员。保留命令输出的备份 ID。[测试发布 v2.3.311](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.311)
+以下命令适用于已经初始化、状态目录为 `/opt/forwardmax-lab` 的 SQLite 测试主控。升级前保存一致性数据库和旧镜像，主控会短暂停止。脚本检查数据库、管理员和 HTTPS。升级使用原有共享 Caddy 站点和管理员。保留命令输出的备份 ID。[测试发布 v2.3.313](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.313)
 
 ```bash
-forwardmax_phase03() (
+forwardmax_phase031() (
   set -euo pipefail
   work="$(mktemp -d)"
   trap 'rm -rf -- "$work"' EXIT
   curl -4fsSL --retry 3 --proto '=https' --proto-redir '=https' \
-    https://github.com/mingeven/Forwardmax/releases/download/v2.3.311/forwardmax-source-2.3.311.tar.gz \
+    https://github.com/mingeven/Forwardmax/releases/download/v2.3.313/forwardmax-source-2.3.313.tar.gz \
     -o "$work/source.tar.gz"
-  printf '%s  %s\n' 'b9b48f4ee236741cff917121d9521f2a3fd4c1ea99fcf4ad98e553a07d7b016a' "$work/source.tar.gz" | sha256sum -c -
+  printf '%s  %s\n' '5a03d61812d4280d895e171c41441734cf9bf489d8ac289cbeb10634a811eeb8' "$work/source.tar.gz" | sha256sum -c -
   tar -xzf "$work/source.tar.gz" -C "$work"
-  scripts="$work/Forwardmax-2.3.311/scripts"
+  scripts="$work/Forwardmax-2.3.313/scripts"
   case "${1:-upgrade}" in
     upgrade)
       sudo bash "$scripts/upgrade-forwardmax-vps.sh" \
-        'ghcr.io/mingeven/forwardmax@sha256:067b65cc1e321cced3d02776b4bf638e429454183cbf2e5e78217373bfff51ed' \
-        '10c921ad88023727870218550797162c7c89fbad'
+        'ghcr.io/mingeven/forwardmax@sha256:316eda9b048eb04fbdffc783b3a0c1cc0e2610bb40fff1b5892c024aba9d3b38' \
+        '7d12d687f79c278a031c64b52f5ad7417bfaa309'
       ;;
     rollback|open) sudo bash "$scripts/install-forwardmax-lab.sh" "$@" ;;
-    *) printf '%s\n' 'Usage: forwardmax_phase03 [upgrade|rollback BACKUP_ID|open]' >&2; exit 2 ;;
+    *) printf '%s\n' 'Usage: forwardmax_phase031 [upgrade|rollback BACKUP_ID|open]' >&2; exit 2 ;;
   esac
 )
-forwardmax_phase03 upgrade
+forwardmax_phase031 upgrade
 ```
 
-从原有 HTTPS 地址使用原管理员登录，检查 `/api/database-health`、面板版本和实时监控菜单。需要高频采样时，通过面板将授权测试节点逐台升级到 Agent v2.2.220，核对在线和转发状态。
+从原有 HTTPS 地址使用原管理员登录，检查 `/api/database-health`、面板版本和实时监控菜单。主控升级与节点维护分别执行。新增本地采集、Guard 会话和 FXP 入口统计使用 Agent v2.2.221 及 FXP v2.2.124。对授权测试节点在维护窗口逐台升级，并核对在线和转发状态。
 
 需要回退时，在保留函数定义的同一 SSH 会话中执行以下命令，并替换备份 ID。新会话先粘贴上面的函数定义。
 
 ```bash
-forwardmax_phase03 rollback '备份ID'
+forwardmax_phase031 rollback '备份ID'
 ```
 
-回退后由有权限的来源检查管理员、数据及 HTTPS。需要重新开放测试节点接入时执行 `forwardmax_phase03 open`。
+回退后由有权限的来源检查管理员、数据及 HTTPS。需要重新开放测试节点接入时执行 `forwardmax_phase031 open`。

@@ -1,5 +1,7 @@
 # 第三阶段监控验收
 
+## v2.3.311 基线
+
 | 证据项 | 实际结果 |
 | --- | --- |
 | 原有回归 | 960 项 Node 回归通过。Agent Go 测试、类型检查及客户端与服务端编译通过。 |
@@ -22,3 +24,21 @@
 | iptables、nftables、Nginx、Realm、socat | 视运行时与宿主权限使用已有计费统计 | 高频规则监控待接入，缺失字段在界面显示 |
 
 真实 2 入口、多出口和长时间稳定性，真实 7→12 多主播同时突增，FXP 独立计量，规则级 RTT 和重传，精确 UDP 会话质量及实际出口归属仍待验收。生产站点和直播网络未用于测试。
+
+## 第三阶段专项补强
+
+| 检查 | 实际证据 |
+| --- | --- |
+| 后台采集与告警 | 原生镜像流水线在实际 2 核、1 GiB cgroup 中使用 SQLite、真实 Agent 和 GOST。退出管理员登录后再次提高原有连接速率，新事件由后台写入，TCP 连接保持。 |
+| Agent 与主控故障 | 隔离双架构容器分别暂停 Agent 和面板 16 秒。Agent 暂停时界面标记样本过期，TCP 持续收发。各进程恢复后收到新样本，原连接仍在。[故障验收](https://github.com/mingeven/Forwardmax/actions/runs/46043307014) |
+| 主控资源证据 | 两架构均通过实际配额和短时故障验证。原始工件含 cgroup CPU、内存峰值、面板及 Agent RSS、SQLite 主文件和 WAL/SHM 体积、回环总字节、采样年龄和连接中断数。[资源工件](https://github.com/mingeven/Forwardmax/actions/runs/46044865341) |
+| 快速预警与持续异常 | 缓存回归覆盖 7→12 Mbps、多个规则同时变化、零流量后的新业务、稳定后再次升速、拥塞及恢复、主机计数与规则归属隔离。AMD64 容量流水线在验证过的 2 核及 1 GiB 限额下通过 120 条转发链、12/24 路持续负载与 24 路同时突增。[资源报告](RESOURCE_BENCHMARK.md) · [有效资源验收](https://github.com/mingeven/Forwardmax/actions/runs/46043132812) |
+| FXP | 传统、HTTP、WebSocket、TLS 四种隧道以 IPv4 TCP、UDP 回环验证私有 socket 的计数、活跃会话、实测下一跳和增量变更时原有连接及计数纪元保持。 |
+| Guard | 使用真实 IPv4 TCP socket 验证直接读取 TCP_INFO、首次缺失的重传基线、随后测得零重传及关闭后移除归属。 |
+| GOST | 继续核对流量和活跃 TCP 会话。原生 UDP 活跃会话保持缺失。 |
+| Linux INET_DIAG | 本地云内核返回 ENOENT，IPv4 与 IPv4 映射 socket 两项 INET_DIAG 用例跳过。能否提供相应规则质量取决于目标内核。 |
+| 备份、迁移与事件 | SQLite 结构化导入导出验证容量、主播、事件及规则实例关联随 ID 重映射。独立 MySQL 8.0 和 PostgreSQL 18 服务各完成一次从 SQLite 的实际切换，关联与容量值保留。本地验证越过 30 天的记录从导出中过滤，并由清理任务删除。反向切回和真实服务器数据库回滚仍待验证。[跨库验收](https://github.com/mingeven/Forwardmax/actions/runs/46044865381) |
+
+120 条转发链的负载试验使用本机两套 GOST 入口与两套 GOST 出口。24 路恢复常态速率后在有效 2 核、1 GiB 限额下续跑约 5 分钟，误差与无重复告警条件通过。[容量续跑](https://github.com/mingeven/Forwardmax/actions/runs/46043853050)
+
+跨主机公网线路持续运行、逐跳抓包、生产条件的 SQLite 增长和 Agent 网络开销需要独立验收。P0 拥塞通道的阈值仍需真实受控网络压测评估误报率。

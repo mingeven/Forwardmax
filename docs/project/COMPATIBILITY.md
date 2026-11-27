@@ -40,3 +40,5 @@
 六套本地 amd64 容器各执行 15 项必跑的 Go 测试。每套覆盖 12 条 GOST/FXP 的 TCP/UDP 回环路径，并核对速率、计数、已建立连接、状态保存和协议协商。GitHub Actions 在匹配架构的 runner 上通过全部 12 个用户态容器组合，同一轮也通过原生 Ubuntu 22.04 amd64 宿主只读预检。候选代码提交为 `c4a7eb49f3d8c4b1f0445f6f71f1e92dd5b72ae8`。真实混合版本配对及机器重启待实测。[Linux 兼容性运行 #45932910707](https://github.com/mingeven/Forwardmax/actions/runs/45932910707) · [主控原生镜像构建 #45932910652](https://github.com/mingeven/Forwardmax/actions/runs/45932910652)
 
 主机列表的更多操作中提供“主机兼容性”。使用新主控和新 Agent 工件时，可查看上报的操作系统、架构、内核、Agent 和 GOST/FXP 版本，以及维护和升级提示。旧 Agent 或运行时没有对应字段时，面板保留原有信息并标记缺失项。
+
+规则级 TCP 质量还依赖目标内核提供 TCP_INFO 和可用的 socket 归属证据。Guard 读取自己持有的 socket。GOST、FXP 读取 INET_DIAG，内核缺失时相应质量字段留空。转发统计、终端故障和旧规则行为分别验收。[专项监控测试](MONITORING_ACCEPTANCE.md#第三阶段专项补强)

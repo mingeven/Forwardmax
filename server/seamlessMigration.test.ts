@@ -27,7 +27,7 @@ function isolated(script: string) {
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 }
 
-test("structured monitoring backup remaps business, event, rule and capacity references", () => isolated(String.raw`
+test("structured monitoring backup remaps business, event, rule and capacity references with retention", () => isolated(String.raw`
   import assert from 'node:assert/strict';
   import * as r from './server/dbRuntime.ts';
   import {ensureDatabaseSchema} from './server/dbSchema.ts';
@@ -54,6 +54,15 @@ test("structured monitoring backup remaps business, event, rule and capacity ref
   assert.equal(rule.monitoringBusinessId,business.id);
   assert.deepEqual([event.businessId,event.ruleId,event.hostId,JSON.parse(event.details).instanceId],
     [business.id,rule.id,host.id,rule.id]);
+  await r.executeRaw("INSERT INTO monitoring_events (type,createdAt) VALUES ('expired',?)",
+    [Math.floor(Date.now()/1000)-31*86400]);
+  const {exportMonitoringEvents}=await import('./server/repositories/monitoringRepository.ts');
+  const exported=await exportMonitoringEvents();
+  assert.equal(exported.retentionDays,30);
+  assert.deepEqual(exported.rows.map(row=>row.type),['bandwidth_burst']);
+  const {cleanMonitorHistory}=await import('./server/operationsMonitor.ts');
+  await cleanMonitorHistory();
+  assert.deepEqual(await r.queryRaw('SELECT type FROM monitoring_events'),[{type:'bandwidth_burst'}]);
   await r.closeDatabase(); process.exit(0);
 `));
 

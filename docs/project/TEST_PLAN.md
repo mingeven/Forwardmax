@@ -34,3 +34,10 @@
 - `pnpm test:i18n` 检查所有静态客户端翻译键、占位符、语言选择及界面显示。
 - 原生镜像工作流在隔离容器运行 `scripts/test-monitoring-live.mjs`，核对真实 Agent、GOST TCP 7→12 Mbps、持续连接、上行突增与活跃 TCP 连接数。独立压力基准使用 `pnpm exec tsx scripts/benchmark-monitoring.ts`。
 - 真实多节点验收覆盖两入口、多出口、12/24 个并发业务、计量边界、监控开关和主控失联。依次记录接收端有效载荷、各跳速率、数据年龄、实际路径、CPU、RSS、数据库写入量及网络开销。将期望吞吐、实际吞吐、偏差和测量窗口同时写入 [验收记录](MONITORING_ACCEPTANCE.md)。
+
+## 第三阶段专项补强回归
+
+- 原生容器测试直接读取 `cpu.max` 和 `memory.max`，校验有效 2 核和 1 GiB。退出管理员登录后保持原连接，确认第二次突增入库。控制面故障测试仅在该隔离容器暂停指定的 Agent 和主控进程，分别验证停更、续转和新样本恢复。
+- 使用 `node --import tsx scripts/benchmark-monitoring-runtimes.mjs /path/to/runtime` 测试本机两入口、两出口和 120 条实际链路。确认 12 路和 24 路的真实有效载荷、24 路同时升速时的预警、误差、进程 CPU、RSS 及断连数。
+- 使用 `go test -run 'TestMonitoringTCP|TestGuardMonitoringReads' -v .` 核对 Agent 的 TCP_INFO。内核缺失 INET_DIAG 时记录跳过原因。FXP 的 `TestControlledFXPAddsRulesWithoutDisconnectingTCPOrUDPSessions` 验证原生计数与活动 TCP 下一跳。
+- 结构化数据用 `node --import tsx --test --test-name-pattern='structured monitoring backup' server/seamlessMigration.test.ts` 验证 SQLite 导入导出。跨数据库流水线以两个独立服务运行 `server/monitoringDatabaseSwitch.integration.test.ts`，在隔离环境检查 SQLite 至 MySQL 和 PostgreSQL 的复制及目标实际数据。[跨库验收](https://github.com/mingeven/Forwardmax/actions/runs/46044865381)

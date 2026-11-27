@@ -54,3 +54,12 @@ VPS 验收状态和测量方法见 [PHASE_02_ACCEPTANCE](PHASE_02_ACCEPTANCE.md)
 - 面板 v2.3.311 和 Agent v2.2.220 随自有测试版本发布。源码提交为 `10c921ad88023727870218550797162c7c89fbad`，OCI 索引为 `ghcr.io/mingeven/forwardmax@sha256:067b65cc1e321cced3d02776b4bf638e429454183cbf2e5e78217373bfff51ed`。已校验源码包、发布清单、两架构 SPDX 和维护脚本 SHA-256，并核对两架构镜像的源码标签。[发布与原生构建](https://github.com/mingeven/Forwardmax/actions/runs/46037722849) · [测试资产](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.311)
 - 原生 AMD64/ARM64 构建通过，覆盖 SQLite、Agent 注册及真实 GOST 监控。Ubuntu 20.04/22.04/24.04、Debian 11/12/13 的双架构用户态测试和 Ubuntu 22.04 原生安装预检通过。[双架构构建](https://github.com/mingeven/Forwardmax/actions/runs/46037722994) · [兼容性矩阵](https://github.com/mingeven/Forwardmax/actions/runs/46037722556)
 - 监控、SQLite 升级、权限及语言用例共 36 项通过。文档构建、本地链接检查和备份恢复演练通过。回环测试覆盖真实 TCP、UDP、7→12 Mbps 突增、监控租约到期及 12/24 路长连接。真实 VPS 未执行升级。[验收](MONITORING_ACCEPTANCE.md) · [资源](RESOURCE_BENCHMARK.md) · [升级与回滚](DEPLOYMENT.md#当前测试主控升级)
+
+## 第三阶段监控补强发布（2026-11-28）
+
+- 测试版 v2.3.313 源码提交为 `7d12d687f79c278a031c64b52f5ad7417bfaa309`。Agent 为 v2.2.221，FXP 为 v2.2.124。原生 AMD64、ARM64 构建和 12 项 Linux 容器兼容组合通过。[发布](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.313) · [原生镜像和发布](https://github.com/mingeven/Forwardmax/actions/runs/46043132821) · [兼容性](https://github.com/mingeven/Forwardmax/actions/runs/46043132626)
+- 961 项服务端回归及 29 项本地监控、权限、SQLite、部署文档和语言专项通过。结构化迁移关联验证、Agent 和 FXP Go 测试以及文档构建通过。本地内核缺少 INET_DIAG 的两项用例按原因跳过。Guard 的直接 TCP_INFO 和 FXP 四种隧道原生统计通过。[专项验收](MONITORING_ACCEPTANCE.md#第三阶段专项补强)
+- v2.3.312 的较大并发试验发现，连续运行的新业务保留了旧流量事件，使后续 24 路同时升速只确认 12 路。v2.3.313 引入稳定后的基线推进，复测确认 24 路。[资源报告](RESOURCE_BENCHMARK.md)
+- 后续验收提交使用同一运行时代码，在两架构、实际 2 核与 1 GiB 容器中分别暂停 Agent 与面板，再恢复采集。原 IPv4 TCP 连接保持。[隔离故障注入](https://github.com/mingeven/Forwardmax/actions/runs/46043307014)
+- 2 核及 1 GiB 容器内两入口、两出口的 120 条真实回环链路通过 24 路五分钟续跑。MySQL 8.0 与 PostgreSQL 18 两项真实切换核对容量、主播、规则及事件关联。[容量](https://github.com/mingeven/Forwardmax/actions/runs/46043853050) · [跨库](https://github.com/mingeven/Forwardmax/actions/runs/46044865381)
+- 补充的资源夹具修正作用域后，两架构重新通过完整单连接测试，保留真实 CPU、内存、SQLite 和控制面恢复工件。核对发布的源码包、两份 SPDX、双架构 Agent 与 FXP 工件 SHA-256，以及 OCI 索引的配置标签。[补充资源](https://github.com/mingeven/Forwardmax/actions/runs/46044865341) · [升级及回滚](DEPLOYMENT.md#当前测试主控升级)
