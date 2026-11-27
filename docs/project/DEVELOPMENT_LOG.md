@@ -48,3 +48,9 @@ VPS 验收状态和测量方法见 [PHASE_02_ACCEPTANCE](PHASE_02_ACCEPTANCE.md)
 - 独立模式保留 IPv4 的 TCP 80/443。共享模式通过既有反代接入，仅绑定可配置的 IPv4 回环端口。专用 Caddy/Nginx 站点文件保存在 Forwardmax 私有目录，由代理管理员校验和应用。
 - 本地验证了两套独立 Compose 项目同时启动。移除一套后，另一套的容器、网络、卷和数据库健康接口仍正常。Caddy/Nginx 多级域名片段通过语法检查，侧车拒绝缺失或错误令牌、伪造和重复来源、IPv6 请求。首次初始化前仅放行指定管理员 IPv4，开放后仍拒绝 IPv6。
 - 隔离安装演练通过了模式和自定义端口写入、多级域名规范化、重复安装、初始化访问保护和保留数据卸载。真实 VPS 的既有站点、IPv4 HTTPS 监听和证书待现场校验。[部署方式](DEPLOYMENT.md)
+
+## 第三阶段监控与发布（2026-11-28）
+
+- 面板 v2.3.311 和 Agent v2.2.220 随自有测试版本发布。源码提交为 `10c921ad88023727870218550797162c7c89fbad`，OCI 索引为 `ghcr.io/mingeven/forwardmax@sha256:067b65cc1e321cced3d02776b4bf638e429454183cbf2e5e78217373bfff51ed`。已校验源码包、发布清单、两架构 SPDX 和维护脚本 SHA-256，并核对两架构镜像的源码标签。[发布与原生构建](https://github.com/mingeven/Forwardmax/actions/runs/46037722849) · [测试资产](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.311)
+- 原生 AMD64/ARM64 构建通过，覆盖 SQLite、Agent 注册及真实 GOST 监控。Ubuntu 20.04/22.04/24.04、Debian 11/12/13 的双架构用户态测试和 Ubuntu 22.04 原生安装预检通过。[双架构构建](https://github.com/mingeven/Forwardmax/actions/runs/46037722994) · [兼容性矩阵](https://github.com/mingeven/Forwardmax/actions/runs/46037722556)
+- 监控、SQLite 升级、权限及语言用例共 36 项通过。文档构建、本地链接检查和备份恢复演练通过。回环测试覆盖真实 TCP、UDP、7→12 Mbps 突增、监控租约到期及 12/24 路长连接。真实 VPS 未执行升级。[验收](MONITORING_ACCEPTANCE.md) · [资源](RESOURCE_BENCHMARK.md) · [升级与回滚](DEPLOYMENT.md#当前测试主控升级)

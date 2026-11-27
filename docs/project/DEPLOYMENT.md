@@ -80,22 +80,38 @@ GitHub Actions 启用时，第二阶段分支推送触发 amd64/arm64 原生构�
 
 ## 当前测试主控升级
 
-对已经初始化的 SQLite 测试面板，使用下面的完整命令。它锁定源码包 SHA-256、GHCR 镜像摘要和源码提交。升级期间主控会短暂停止以保存一致性数据库。共享 Caddy 站点和现有管理员继续使用原设置。脚本检查恢复后的数据库、管理员和 HTTPS。失败时查看输出中的备份 ID。[测试发布 v2.3.307](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.307)
+以下命令适用于已经初始化、状态目录为 `/opt/forwardmax-lab` 的 SQLite 测试主控。升级前保存一致性数据库和旧镜像，主控会短暂停止。脚本检查数据库、管理员和 HTTPS。升级使用原有共享 Caddy 站点和管理员。保留命令输出的备份 ID。[测试发布 v2.3.311](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.311)
 
 ```bash
-(
+forwardmax_phase03() (
   set -euo pipefail
   work="$(mktemp -d)"
   trap 'rm -rf -- "$work"' EXIT
   curl -4fsSL --retry 3 --proto '=https' --proto-redir '=https' \
-    https://github.com/mingeven/Forwardmax/releases/download/v2.3.307/forwardmax-source-2.3.307.tar.gz \
-    -o "$work/forwardmax-source-2.3.307.tar.gz"
-  printf '%s  %s\n' '62d729b496b3269ef5fd3f11156d0181b9ef889937d30be49c509a0963ca34ae' "$work/forwardmax-source-2.3.307.tar.gz" | sha256sum -c -
-  tar -xzf "$work/forwardmax-source-2.3.307.tar.gz" -C "$work"
-  sudo bash "$work/Forwardmax-2.3.307/scripts/upgrade-forwardmax-vps.sh" \
-    'ghcr.io/mingeven/forwardmax@sha256:fb0bb4114f8f8da748d1ebb4da3e8616bd9c00423818a36d916d7f56864be863' \
-    'b408379fd3d4afbec63439f35ad0dc67acae797c'
+    https://github.com/mingeven/Forwardmax/releases/download/v2.3.311/forwardmax-source-2.3.311.tar.gz \
+    -o "$work/source.tar.gz"
+  printf '%s  %s\n' 'b9b48f4ee236741cff917121d9521f2a3fd4c1ea99fcf4ad98e553a07d7b016a' "$work/source.tar.gz" | sha256sum -c -
+  tar -xzf "$work/source.tar.gz" -C "$work"
+  scripts="$work/Forwardmax-2.3.311/scripts"
+  case "${1:-upgrade}" in
+    upgrade)
+      sudo bash "$scripts/upgrade-forwardmax-vps.sh" \
+        'ghcr.io/mingeven/forwardmax@sha256:067b65cc1e321cced3d02776b4bf638e429454183cbf2e5e78217373bfff51ed' \
+        '10c921ad88023727870218550797162c7c89fbad'
+      ;;
+    rollback|open) sudo bash "$scripts/install-forwardmax-lab.sh" "$@" ;;
+    *) printf '%s\n' 'Usage: forwardmax_phase03 [upgrade|rollback BACKUP_ID|open]' >&2; exit 2 ;;
+  esac
 )
+forwardmax_phase03 upgrade
 ```
 
-进入面板后使用原有管理员登录。查看 `/api/database-health` 和面板版本。手动回退时在同一份源码内执行 `sudo bash scripts/install-forwardmax-lab.sh rollback 备份ID`，核对账户和 HTTPS 后执行 `sudo bash scripts/install-forwardmax-lab.sh open`。VPS 自带测试代理、现有其他容器及宿主机全局网络配置沿用现状。
+从原有 HTTPS 地址使用原管理员登录，检查 `/api/database-health`、面板版本和实时监控菜单。需要高频采样时，通过面板将授权测试节点逐台升级到 Agent v2.2.220，核对在线和转发状态。
+
+需要回退时，在保留函数定义的同一 SSH 会话中执行以下命令，并替换备份 ID。新会话先粘贴上面的函数定义。
+
+```bash
+forwardmax_phase03 rollback '备份ID'
+```
+
+回退后由有权限的来源检查管理员、数据及 HTTPS。需要重新开放测试节点接入时执行 `forwardmax_phase03 open`。

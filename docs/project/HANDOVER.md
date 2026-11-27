@@ -22,4 +22,6 @@
 
 ## 第三阶段实时监控
 
-从 [阶段记录](PHASE_03_MONITORING.md)、[监控验收](MONITORING_ACCEPTANCE.md) 和 [资源报告](RESOURCE_BENCHMARK.md) 恢复。现有计费、转发和配额路径延用。主控本阶段无生产部署。未完成的采集覆盖及真实环境验收在报告中登记。
+分支为 `feature/phase-03-monitoring`。阶段记录含监控与容量模型，验收记录区分真实回环、合成缓存和待做的多节点测试。现有计费、转发和配额路径延用。[阶段记录](PHASE_03_MONITORING.md) · [监控验收](MONITORING_ACCEPTANCE.md) · [资源报告](RESOURCE_BENCHMARK.md)
+
+云环境至测试 VPS 的 SSH 连接返回拒绝。HTTP 出站代理拒绝连接面板域名，公网源站健康未证实。本阶段未在测试 VPS 执行升级。升级用原有 SQLite 与管理员，脚本自动备份及检查 HTTPS。监控扩展使用 Agent v2.2.220，在面板升级和登录验证后逐台维护测试 Agent。[试验主控升级及回滚](DEPLOYMENT.md#当前测试主控升级)

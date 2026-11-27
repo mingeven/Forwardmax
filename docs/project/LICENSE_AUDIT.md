@@ -1,6 +1,6 @@
 # 商业授权与许可证审计
 
-审查基线为 ForwardX v2.3.305，提交 `fad87f16d2e3886a2d4aad7f8af7c9f7176cecad`。Forwardmax 保留仓库 AGPL-3.0、版权声明和对应源码。已修改的源码、第三方声明和发布构建来源随版本提供。GOST 上游 MIT 许可证随运行时发布。以仓库 [LICENSE](../../LICENSE) 和 [第三方声明](../../THIRD_PARTY_NOTICES.md) 为准。
+审查基线为 ForwardX v2.3.305，提交 `fad87f16d2e3886a2d4aad7f8af7c9f7176cecad`。Forwardmax 保留仓库 AGPL-3.0、版权声明和对应源码。已修改的源码、第三方声明和发布构建来源随版本提供。GOST 上游 MIT 许可证随运行时发布。[LICENSE](https://github.com/mingeven/Forwardmax/blob/10c921ad88023727870218550797162c7c89fbad/LICENSE) · [第三方声明](https://github.com/mingeven/Forwardmax/blob/10c921ad88023727870218550797162c7c89fbad/THIRD_PARTY_NOTICES.md)
 
 | 检查面 | 可复核证据 | 结果 |
 | --- | --- | --- |

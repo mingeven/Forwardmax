@@ -27,3 +27,10 @@
 - `bash scripts/test-autonomous-panel.sh IMAGE` 使用无外网容器并核对面板登录、离线更新检查、Agent 资产及注册、心跳、规则创建和实际 IPv4 回环 TCP/UDP。该验证可在新的原生主控镜像上复用。
 - `bash scripts/test-lab-maintenance.sh` 使用临时数据库和 Docker 桩核对备份成分、镜像归档、恢复原数据及拒绝损坏的摘要。
 - `server/agentInstallScripts.test.ts` 包含篡改资产和升级失败恢复测试。实际主机启动、跨机线路传输与持续连接验收仍单独登记。
+
+## 第三阶段监控回归
+
+- `node --import tsx --test server/monitoringLive.test.ts server/monitoringSchema.test.ts server/managementPermissions.test.ts` 检查采样语义、容量、计数器重启、SQLite 迁移及管理员权限。使用 Node.js 22，与 SQLite 原生模块的 ABI 保持一致。
+- `pnpm test:i18n` 检查所有静态客户端翻译键、占位符、语言选择及界面显示。
+- 原生镜像工作流在隔离容器运行 `scripts/test-monitoring-live.mjs`，核对真实 Agent、GOST TCP 7→12 Mbps、持续连接、上行突增与活跃 TCP 连接数。独立压力基准使用 `pnpm exec tsx scripts/benchmark-monitoring.ts`。
+- 真实多节点验收覆盖两入口、多出口、12/24 个并发业务、计量边界、监控开关和主控失联。依次记录接收端有效载荷、各跳速率、数据年龄、实际路径、CPU、RSS、数据库写入量及网络开销。将期望吞吐、实际吞吐、偏差和测量窗口同时写入 [验收记录](MONITORING_ACCEPTANCE.md)。

@@ -43,16 +43,19 @@ test("account documentation has canonical payment and billing navigation", () =>
 });
 
 test("both READMEs document current deployment, proxy and recovery entry points", () => {
-  for (const [file, language] of [["README.md", "zh-CN"], ["README.en.md", "en"]]) {
+  for (const file of ["README.md", "README.en.md"]) {
     const text = read(file);
-    for (const installer of ["install-panel-docker.sh", "install-panel-local.sh"]) {
-      assert.match(text, new RegExp(`${installer.replace(/\./g, "\\.")} \\| bash -s -- install --language ${language}`));
-    }
+    assert.match(text, /\]\(docs\/project\/DEPLOYMENT\.md\)/);
+    assert.doesNotMatch(text, /install-panel-(docker|local)\.sh\s+\|\s*(?:sudo\s+)?bash\b/);
     for (const required of ["fwxm panel status", "fwxm panel restart", "fwxm panel reset-admin", "fwxm agent status", "fwxm agent restart", "fwxm agent proxy off", "proxyUrl", "socks5h://", "--proxy", "pnpm dev:panel"]) {
       assert.ok(text.includes(required), `${file}: missing ${required}`);
     }
     assert.doesNotMatch(text, /选择[“"]自动[”"]|Select Automatic/);
   }
+  const deployment = read("docs/project/DEPLOYMENT.md");
+  assert.match(deployment, /ghcr\.io\/mingeven\/forwardmax@sha256:[a-f0-9]{64}/);
+  assert.match(deployment, /sha256sum -c -/);
+  assert.match(deployment, /upgrade-forwardmax-vps\.sh/);
 });
 
 test("deployment pages link to SSH management and the proxy guide remains discoverable", () => {
