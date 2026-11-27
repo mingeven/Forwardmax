@@ -124,7 +124,7 @@ export {
  *   - settings：登录后只读访问/管理员可写的系统设置
  */
 
-export const REPO_URL = "https://github.com/poouo/Forwardx";
+export const REPO_URL = "https://github.com/mingeven/Forwardmax";
 /** Telegram 双向消息机器人：用户可通过此反馈问题、接收补充信息 */
 export const TELEGRAM_BOT_URL = "https://t.me/miyin_private_bot";
 const ANDROID_APK_DOWNLOAD_URL =
@@ -133,7 +133,7 @@ const IOS_IPA_DOWNLOAD_URL =
   `${REPO_URL}/releases/download/v${APP_VERSION}/forwardx-ios-v${IOS_APP_VERSION}-unsigned.ipa`;
 const UPDATE_CHECK_COOLDOWN_MS = 60 * 1000;
 const UPGRADE_ASSETS_PENDING_EXIT_CODE = 12;
-const DEFAULT_DOCKER_IMAGE = "ghcr.io/poouo/forwardx:latest";
+const DEFAULT_DOCKER_IMAGE = `ghcr.io/mingeven/forwardmax:v${APP_VERSION}`;
 const forwardProtocolSettingsSchema = z.object(
   Object.fromEntries(
     [...FORWARD_TYPES, ...TUNNEL_PROTOCOLS].map((key) => [key, z.boolean().optional()])
@@ -504,11 +504,6 @@ function githubRepoParts(repoUrl: string) {
 function githubApiBase(repoUrl: string) {
   const { owner, repo } = githubRepoParts(repoUrl);
   return `https://api.github.com/repos/${owner}/${repo}`;
-}
-
-function githubRawMainUrl(repoUrl: string, path: string) {
-  const { owner, repo } = githubRepoParts(repoUrl);
-  return `https://raw.githubusercontent.com/${owner}/${repo}/main/${path.replace(/^\/+/, "")}`;
 }
 
 function githubRawRefUrl(repoUrl: string, ref: string, path: string) {
@@ -1034,38 +1029,10 @@ async function fetchLatestUpdateInfo(): Promise<UpdateInfo> {
       prerelease?: boolean;
       draft?: boolean;
     }>(`${api}/releases/latest`, accelerator);
-    candidates.push(makeUpdateInfo(latest.tag_name || null, "release", checkedAt, latest.html_url || null, latest.published_at || null));
+    if (latest.draft || latest.prerelease || !/^v\d+\.\d+\.\d+$/.test(latest.tag_name || "")) throw new Error("Invalid Forwardmax release");
+    candidates.push(makeUpdateInfo(latest.tag_name, "release", checkedAt, latest.html_url || null, latest.published_at || null));
   } catch (releaseError: any) {
     errors.push(releaseError?.message || "GitHub Release 检查失败");
-  }
-
-  try {
-    const tags = await fetchGithubJson<Array<{ name?: string; commit?: { sha?: string } }>>(
-      `${api}/tags?per_page=50`,
-      accelerator,
-    );
-    const versionTags = tags
-      .map((t) => t.name)
-      .filter((name): name is string => !!name && /^v?\d+\.\d+\.\d+/.test(name))
-      .sort((a, b) => compareVersions(b, a));
-    const tagVersion = versionTags[0] || null;
-    if (tagVersion) candidates.push(makeUpdateInfo(tagVersion, "tag", checkedAt));
-  } catch (tagError: any) {
-    errors.push(tagError?.message || "GitHub Tag 检查失败");
-  }
-
-  try {
-    const text = await fetchTextNoCache(
-      githubRawMainUrl(REPO_URL, "shared/versions.ts"),
-      accelerator,
-      (value) => /APP_VERSION\s*=\s*["']v?[^"']+["']/.test(value),
-    );
-    const match = text.match(/APP_VERSION\s*=\s*["']v?([^"']+)["']/);
-    const mainVersion = match?.[1] ? `v${normalizeVersion(match[1])}` : null;
-    const mainAgentVersion = parseAgentVersionFromVersionsText(text);
-    if (mainVersion) candidates.push(makeUpdateInfo(mainVersion, "main", checkedAt, null, null, mainAgentVersion));
-  } catch (mainError: any) {
-    errors.push(mainError?.message || "main 分支版本检查失败");
   }
 
   const latest = candidates
@@ -1628,7 +1595,7 @@ function publicSystemSettings(all: Record<string, string | null>, activeProtocol
     iosAppVersion: IOS_APP_VERSION,
     iosIpaDownloadUrl: IOS_IPA_DOWNLOAD_URL,
     agentVersion: AGENT_VERSION,
-    siteTitle: all.siteTitle || "ForwardX",
+    siteTitle: all.siteTitle || "Forwardmax",
     siteLogoDataUrl: all.siteLogoDataUrl || "",
     personalizationTheme: normalizePersonalizationThemePresetId(all.personalizationTheme),
     activeTheme: activeThemeSummary(all),
@@ -1784,7 +1751,7 @@ export const systemRouter = router({
       iosAppVersion: IOS_APP_VERSION,
       iosIpaDownloadUrl: IOS_IPA_DOWNLOAD_URL,
       agentVersion: AGENT_VERSION,
-      siteTitle: all.siteTitle || "ForwardX",
+      siteTitle: all.siteTitle || "Forwardmax",
       siteLogoDataUrl: all.siteLogoDataUrl || "",
       personalizationTheme: normalizePersonalizationThemePresetId(all.personalizationTheme),
       activeTheme: activeThemeSummary(all),

@@ -205,7 +205,7 @@ function formatDatabaseSwitchDuration(milliseconds: number) {
   return remainingMinutes > 0 ? translateText("{0} 小时 {1} 分", [hours, remainingMinutes]) : translateText("{0} 小时", [hours]);
 }
 
-const defaultGithubAcceleratorUrl = "https://git.poouo.com";
+const defaultGithubAcceleratorUrl = "";
 type AiProvider = "deepseek" | "siliconflow" | "custom";
 const aiProviderOptions: Array<{ value: AiProvider; label: string }> = [
   { value: "deepseek", label: "DeepSeek" },

@@ -505,7 +505,7 @@ function DashboardLayoutContent({
     staleTime: 15000,
   });
   const [cachedBranding] = useState(() => readSiteBranding());
-  const siteTitle = publicInfo ? publicInfo.siteTitle?.trim() || "ForwardX" : cachedBranding.siteTitle;
+  const siteTitle = publicInfo ? publicInfo.siteTitle?.trim() || "Forwardmax" : cachedBranding.siteTitle;
   const defaultLogoSrc = resolvedTheme === "dark" ? "/logo-dark.png" : "/logo-light.png";
   const logoSrc = publicInfo?.siteLogoDataUrl || (publicInfo ? defaultLogoSrc : cachedBranding.siteLogoDataUrl);
   const [displayLogoSrc, setDisplayLogoSrc] = useState(logoSrc);
@@ -1723,7 +1723,7 @@ function DashboardLayoutContent({
         <footer className="pb-4 text-center text-xs text-muted-foreground">
           <div className="inline-flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
             <a
-              href={publicInfo?.repoUrl || "https://github.com/poouo/Forwardx"}
+              href={publicInfo?.repoUrl || "https://github.com/mingeven/Forwardmax"}
               target="_blank"
               rel="noopener noreferrer"
               className="transition-colors hover:text-foreground"

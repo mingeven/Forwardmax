@@ -314,6 +314,8 @@ async function lookupAddressGeoUncached(normalized: string, cacheKey: string): P
   if (staleEntry && staleEntry.freshUntil > Date.now()) return staleEntry.value;
   if (staleEntry?.value && staleEntry.expiresAt > Date.now() && geoRateLimitedUntil > Date.now()) return staleEntry.value;
 
+  if (process.env.FORWARDMAX_EXTERNAL_GEO !== "1") return staleEntry?.value ?? null;
+
   const resolvedAddress = await resolveLookupAddress(normalized);
   if (!resolvedAddress || isPrivateAddress(resolvedAddress)) {
     setAddressGeoCache(cacheKey, { freshUntil: Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS, expiresAt: Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS, value: null });

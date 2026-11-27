@@ -245,7 +245,7 @@ export default function Login() {
   const registrationEnabled = (emailConfig?.registrationEnabled ?? publicInfo?.registrationEnabled) !== false;
   const referralStatus = trpc.affiliates.registrationStatus.useQuery(undefined, { enabled: hasMobilePanelUrl && mode === "register", staleTime: 30_000 });
   const registrationCaptchaEnabled = emailConfig?.authCaptchaEnabled !== false;
-  const siteTitle = publicInfo?.siteTitle?.trim() || "ForwardX";
+  const siteTitle = publicInfo?.siteTitle?.trim() || "Forwardmax";
   const reduceMotion = !useMotionEnabled();
 
   useEffect(() => {

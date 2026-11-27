@@ -27,8 +27,8 @@ mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 SOURCE_TMP="$(mktemp -d)"
 trap 'rm -rf -- "$SOURCE_TMP"' EXIT
-SOURCE_URL="https://codeload.github.com/go-gost/gost/tar.gz/$SOURCE_COMMIT"
-curl -fsSL --retry 3 --connect-timeout 15 --max-time 120 --max-filesize 10485760 "$SOURCE_URL" -o "$SOURCE_TMP/source.tar.gz"
+SOURCE_URL="https://github.com/mingeven/Forwardmax/releases/download/runtime-v$RUNTIME_VERSION/gost-source.tar.gz"
+curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 120 --max-filesize 10485760 "$SOURCE_URL" -o "$SOURCE_TMP/source.tar.gz"
 printf '%s  %s\n' "$SOURCE_SHA256" "$SOURCE_TMP/source.tar.gz" | sha256sum -c -
 tar -xzf "$SOURCE_TMP/source.tar.gz" -C "$SOURCE_TMP"
 SOURCE_DIR="$SOURCE_TMP/gost-$SOURCE_COMMIT"

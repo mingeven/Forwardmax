@@ -23,7 +23,7 @@ test("runtime builds use pinned source, checksums, transparent identity and the 
   const build = fs.readFileSync("scripts/build-runtime.sh", "utf8");
   const bundle = fs.readFileSync("scripts/build-agent-release.sh", "utf8");
   assert.ok(build.indexOf("sha256sum -c -") < build.indexOf("tar -xzf"));
-  assert.match(build, /codeload\.github\.com\/go-gost\/gost\/tar\.gz\/\$SOURCE_COMMIT/);
+  assert.match(build, /github\.com\/mingeven\/Forwardmax\/releases\/download/);
   assert.match(build, /go build -mod=readonly -trimpath -buildvcs=false/);
   assert.match(build, /-X main\.version=\$RUNTIME_VERSION/);
   assert.match(build, /forwardx-runtime %s/);
@@ -42,7 +42,7 @@ test("runtime builds use pinned source, checksums, transparent identity and the 
   assert.doesNotMatch(bundle, /bash "\$ROOT_DIR\/scripts\/build-runtime\.sh"/);
   assert.equal(FORWARDX_RUNTIME_RELEASE_TAG, `runtime-v${FORWARDX_RUNTIME_VERSION}`);
   const fetch = fs.readFileSync("scripts/fetch-runtime.sh", "utf8");
-  assert.match(fetch, /github\.com\/poouo\/Forwardx\/releases\/download\/\$RELEASE_TAG/);
+  assert.match(fetch, /github\.com\/mingeven\/Forwardmax\/releases\/download\/\$RELEASE_TAG/);
   assert.match(fetch, /sha256sum -c -/);
   assert.doesNotMatch(fetch, /go build|go-gost\/gost/);
   const release = fs.readFileSync(".github/workflows/release-agent.yml", "utf8");
@@ -64,8 +64,8 @@ test("runtime installer rejects upstream and stale builds, atomically installs b
     ${helpers}
     detect_arch() { echo amd64; }
     is_enabled_value() { [ "$1" = true ]; }
-    download_panel_binary() { return 1; }
-    download_github_binary() { printf '%s\\n' "$1" >> "$TEST_DIR/downloads"; cp "$TEST_DIR/fixture" "$2"; chmod +x "$2"; }
+    panel_asset_url() { echo "https://panel.example.com/api/agent/assets/v$1/$2"; }
+    download_panel_binary() { printf '%s\\n' "$1" >> "$TEST_DIR/downloads"; cp "$TEST_DIR/fixture" "$2"; chmod +x "$2"; }
     RUNTIME_BIN="$TEST_DIR/runtime"
     RELEASE_VERSION=2.3.292
     if install_runtime; then echo INSTALLED; else echo PRESERVED; fi
@@ -86,7 +86,7 @@ test("runtime installer rejects upstream and stale builds, atomically installs b
       assert.match(result.stdout, new RegExp(expected), name);
       assert.equal(fs.readFileSync(existing, "utf8"), expected === "INSTALLED" ? branded : original, name);
       const downloads = fs.readFileSync(path.join(directory, "downloads"), "utf8");
-      assert.match(downloads, /github\.com\/poouo\/Forwardx\/releases\/download\/v2\.3\.292\/forwardx-runtime-linux-amd64/);
+      assert.match(downloads, /panel\.example\.com\/api\/agent\/assets\/v2\.3\.292\/forwardx-runtime-linux-amd64/);
       assert.doesNotMatch(downloads, /go-gost\/gost/);
       assert.equal(fs.readdirSync(directory).filter(name => name.includes("candidate.")).length, 0);
     }
@@ -129,7 +129,7 @@ while [ "$#" -gt 0 ]; do
     *) shift ;;
   esac
 done
-[[ "$url" == "https://github.com/poouo/Forwardx/releases/download/${FORWARDX_RUNTIME_RELEASE_TAG}/"* ]]
+[[ "$url" == "https://github.com/mingeven/Forwardmax/releases/download/${FORWARDX_RUNTIME_RELEASE_TAG}/"* ]]
 file="$(basename "$url")"
 [ "$file" != "$FAIL_DOWNLOAD" ] || exit 22
 cp "$TEST_DIR/fixtures/$file" "$dest"

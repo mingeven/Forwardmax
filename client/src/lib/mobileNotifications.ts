@@ -6,9 +6,9 @@ import { mobileAuth } from "@/lib/mobileAuth";
 import { compareMobileVersions, latestMobilePackage } from "./mobileAppUpdate";
 
 const SETTINGS_KEY = "forwardx.mobile.notificationSettings";
-const RELEASES_URL = "https://github.com/poouo/Forwardx/releases";
-const LATEST_RELEASE_URL = "https://github.com/poouo/Forwardx/releases/latest";
-const RELEASES_API_URL = "https://api.github.com/repos/poouo/Forwardx/releases?per_page=20";
+const RELEASES_URL = "https://github.com/mingeven/Forwardmax/releases";
+const LATEST_RELEASE_URL = "https://github.com/mingeven/Forwardmax/releases/latest";
+const RELEASES_API_URL = "https://api.github.com/repos/mingeven/Forwardmax/releases?per_page=20";
 
 export type MobileNotificationSettings = {
   trafficEnabled: boolean;

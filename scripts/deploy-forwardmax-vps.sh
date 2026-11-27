@@ -246,7 +246,7 @@ volumes:
   certificates:
   configuration:
 YAML
-  "${edge_compose[@]}" run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+  "${edge_compose[@]}" run -T --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
   "${edge_compose[@]}" up -d
 fi
 

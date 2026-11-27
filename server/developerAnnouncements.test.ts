@@ -127,14 +127,19 @@ test("existing popup route lazily reads remote notices, persists per-admin reads
   const caller = (id: number | null) => announcementsRouter.createCaller({ user: id ? { id, role: id === 3 ? "user" : "admin" } : null, req: { headers: {}, socket: {} }, res: {}, authSession: null, authFailureReason: null } as any);
   await repository.createAnnouncement({ title: "local", content: "local body", type: "upgrade_popup", targetVersion: APP_VERSION } as any);
   const originalFetch = globalThis.fetch;
+  const originalOptIn = process.env.FORWARDMAX_DEVELOPER_FEED;
   let calls = 0;
   globalThis.fetch = async () => { calls++; return response([sample({ fixedVersion: "3.0.0", content: { "zh-CN": "<script>alert(1)</script>请更新", en: '<img src=x onerror="alert(1)">Update' } })]); };
   try {
     await assert.rejects(caller(null).upgradePopup(), { code: "UNAUTHORIZED" });
     assert.equal(await caller(3).upgradePopup(), null); assert.equal(calls, 0);
+    delete process.env.FORWARDMAX_DEVELOPER_FEED;
+    assert.equal((await caller(1).upgradePopup())?.source, "local");
+    assert.equal(calls, 0);
+    process.env.FORWARDMAX_DEVELOPER_FEED = "1";
     const first = await caller(1).upgradePopup();
     assert.equal(first?.source, "developer"); assert.equal(first?.id, "developer:network-fix:1");
-    assert.equal(first?.releaseUrl, "https://github.com/poouo/Forwardx/releases/tag/v3.0.0");
+    assert.equal(first?.releaseUrl, "https://github.com/mingeven/Forwardmax/releases/tag/v3.0.0");
     assert.doesNotMatch(first?.content || "", /<script/i); assert.doesNotMatch(first?.englishContent || "", /onerror/i);
     assert.ok(await getUnreadDeveloperAnnouncement(1, "2.3.291"));
     assert.equal(await getUnreadDeveloperAnnouncement(1, "3.0.0"), null);
@@ -152,5 +157,9 @@ test("existing popup route lazily reads remote notices, persists per-admin reads
     await caller(1).dismiss({ id: "developer:network-fix:2" });
     assert.equal(JSON.parse((await settings.getSetting("developer-announcements-read:1"))!).length, 2);
     await assert.rejects(caller(1).dismiss({ id: "../invalid" }), { code: "BAD_REQUEST" });
-  } finally { globalThis.fetch = originalFetch; }
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalOptIn === undefined) delete process.env.FORWARDMAX_DEVELOPER_FEED;
+    else process.env.FORWARDMAX_DEVELOPER_FEED = originalOptIn;
+  }
 });

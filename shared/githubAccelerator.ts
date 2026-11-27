@@ -16,8 +16,8 @@ export type PanelInstallerDeployment = "local" | "docker";
 export type PanelInstallerAction = "install" | "upgrade" | "uninstall";
 
 export const PANEL_INSTALLER_RAW_URLS: Record<PanelInstallerDeployment, string> = {
-  local: "https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-panel-local.sh",
-  docker: "https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-panel-docker.sh",
+  local: "https://raw.githubusercontent.com/mingeven/Forwardmax/v2.3.306/scripts/install-panel-local.sh",
+  docker: "https://raw.githubusercontent.com/mingeven/Forwardmax/v2.3.306/scripts/install-panel-docker.sh",
 };
 
 export function normalizeGithubAcceleratorUrl(value: unknown) {
@@ -47,7 +47,8 @@ export function isGithubDownloadUrl(value: unknown) {
 }
 
 export function effectiveGithubAccelerator(config?: GithubAcceleratorConfig | null): EffectiveGithubAccelerator {
-  const url = normalizeGithubAcceleratorUrl(config?.url);
+  const candidate = normalizeGithubAcceleratorUrl(config?.url);
+  const url = candidate && new URL(candidate).hostname !== "git.poouo.com" ? candidate : "";
   return { enabled: !!config?.enabled && !!url, url };
 }
 

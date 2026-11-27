@@ -24,7 +24,7 @@ export function latestMobilePackage(releases: unknown, platform: MobilePackagePl
     for (const asset of release.assets) {
       const version = extractMobilePackageVersion(String(asset?.name || ""), platform);
       if (!version) continue;
-      candidates.push({ version, releaseUrl: release.html_url || "https://github.com/poouo/Forwardx/releases/latest" });
+      candidates.push({ version, releaseUrl: release.html_url || "https://github.com/mingeven/Forwardmax/releases/latest" });
     }
   }
   return candidates.sort((a, b) => compareMobileVersions(b.version, a.version))[0];

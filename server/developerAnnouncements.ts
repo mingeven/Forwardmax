@@ -4,7 +4,7 @@ import { githubDownloadCandidates, type GithubAcceleratorConfig } from "../share
 import { getSetting, getSettings, setSetting } from "./repositories/settingsRepository";
 import { withKeyedTaskLock } from "./keyedTaskLock";
 
-export const DEVELOPER_ANNOUNCEMENT_URL = "https://raw.githubusercontent.com/poouo/Forwardx/main/announcements/developer.json";
+export const DEVELOPER_ANNOUNCEMENT_URL = "https://raw.githubusercontent.com/mingeven/Forwardmax/main/announcements/developer.json";
 const MAX_FEED_BYTES = 128 * 1024;
 const MAX_STALE_MS = 24 * 60 * 60_000;
 
@@ -84,6 +84,7 @@ function parseReadKeys(raw: string | null) {
   } catch { return []; }
 }
 export async function getUnreadDeveloperAnnouncement(userId: number, installedVersion: string) {
+  if (process.env.FORWARDMAX_DEVELOPER_FEED !== "1") return null;
   const items = eligibleDeveloperAnnouncements(await feed.get(), installedVersion);
   if (!items.length) return null;
   const read = new Set(parseReadKeys(await getSetting(readSettingsKey(userId))));

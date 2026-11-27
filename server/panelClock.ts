@@ -1,10 +1,5 @@
 import { performance } from "node:perf_hooks";
 
-const DEFAULT_TIME_SOURCES = [
-  "https://www.cloudflare.com/cdn-cgi/trace",
-  "https://github.com/",
-  "https://www.baidu.com/",
-];
 const DEFAULT_REQUEST_TIMEOUT_MS = 3_500;
 const DEFAULT_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 const CONSENSUS_TOLERANCE_MS = 5_000;
@@ -83,7 +78,7 @@ function normalizeTimeSources(values: string[]) {
 
 function configuredSources() {
   const raw = String(process.env.FORWARDX_PANEL_TIME_SOURCES || "").trim();
-  return normalizeTimeSources(raw ? raw.split(/[\s,;]+/) : DEFAULT_TIME_SOURCES);
+  return normalizeTimeSources(raw ? raw.split(/[\s,;]+/) : []);
 }
 
 function noCacheUrl(source: string) {
@@ -270,7 +265,7 @@ export async function initializePanelClock(options: InitializePanelClockOptions 
   if (initialized) return getPanelClockStatus();
   initialized = true;
   const logger = options.logger || console;
-  const enabled = options.enabled ?? envFlagEnabled(process.env.FORWARDX_PANEL_TIME_SYNC, true);
+  const enabled = options.enabled ?? envFlagEnabled(process.env.FORWARDX_PANEL_TIME_SYNC, false);
   if (!enabled) {
     logger.info("[PanelClock] external calibration disabled; Agent protocol uses system time");
     return getPanelClockStatus();

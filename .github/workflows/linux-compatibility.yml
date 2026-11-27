@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "feature/phase-02-*"
+      - "feature/forwardmax-autonomy"
   pull_request:
     paths:
       - ".github/workflows/linux-compatibility.yml"

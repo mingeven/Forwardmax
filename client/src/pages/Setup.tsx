@@ -349,9 +349,9 @@ export default function Setup() {
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-6">
         <div className="self-end"><LanguageSelector setup onLanguageChange={() => refreshLanguage(value => value + 1)} /></div>
         <div className="text-center">
-          <ForwardXLogo size={56} className="mx-auto" alt="ForwardX" />
+          <ForwardXLogo size={56} className="mx-auto" alt="Forwardmax" />
 
-          <h1 className="mt-4 text-2xl font-semibold tracking-tight">{translateText("ForwardX 首次部署")}</h1>
+          <h1 className="mt-4 text-2xl font-semibold tracking-tight">{translateText("Forwardmax 首次部署")}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{translateText("按步骤完成数据库初始化、旧面板迁移和管理员配置。")}</p>
         </div>
 

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [2.3.306] - 2026-11-27
+
+- Forwardmax 自有发布渠道、面板 Agent 资产校验和非必要外联默认关闭。
+- 主控版本 `2.3.306`，Agent 版本 `2.2.217`，ForwardX FXP runtime `2.2.123`。
+
 ## [2.3.305] - 2026-11-24
 
 - 管理员可为单入口、单出口的 GOST TLS 和 ForwardX V2 隧道选择反向连接。出口主动连接入口，业务规则继续使用入口端口；列表显示实际连通状态与重连状态。关联 [#26](https://github.com/poouo/Forwardx/issues/26)。

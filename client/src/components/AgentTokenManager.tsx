@@ -619,17 +619,13 @@ export default function AgentTokenManager({
     ].filter(Boolean).join(" ");
     const bashPrefix = env ? `${env} bash` : "bash";
     const curlScriptArgs = "--connect-timeout 15 --speed-limit 1024 --speed-time 60";
-    const panelCommand = `curl -fsSL ${curlScriptArgs} ${shellQuote(`${installPanelUrl}/api/agent/install.sh`)} | PANEL_URL=${shellQuote(installPanelUrl)} ${bashPrefix} -s -- ${args}`;
-    const githubScriptUrl = githubAcceleratorActive
-      ? `${githubAcceleratorUrl}/https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-agent.sh`
-      : "https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-agent.sh";
-    const githubCommand = `curl -fsSL ${curlScriptArgs} "${githubScriptUrl}" | PANEL_URL=${shellQuote(installPanelUrl)} ${bashPrefix} -s -- ${args}`;
-    return wrapAgentInstallPipelines(agentPreferPanelInstall ? [panelCommand, githubCommand] : [githubCommand, panelCommand]);
+    const panelCommand = `curl -4fsS ${curlScriptArgs} ${shellQuote(`${installPanelUrl}/api/agent/install.sh`)} | PANEL_URL=${shellQuote(installPanelUrl)} ${bashPrefix} -s -- ${args}`;
+    return wrapAgentInstallPipelines([panelCommand]);
   };
 
   const getDiscoveryCommand = () => {
     const target = normalizeConfigUrl(defaultCommandPanelUrl);
-    const pipeline = `curl -fsSL --connect-timeout 15 --speed-limit 1024 --speed-time 60 ${shellQuote(`${target}/api/agent/discovery.sh`)} | PANEL_URL=${shellQuote(target)} bash -s -- ${shellQuote(discovery?.key || "")}`;
+    const pipeline = `curl -4fsS --connect-timeout 15 --speed-limit 1024 --speed-time 60 ${shellQuote(`${target}/api/agent/discovery.sh`)} | PANEL_URL=${shellQuote(target)} bash -s -- ${shellQuote(discovery?.key || "")}`;
     return wrapAgentInstallPipelines([pipeline]);
   };
   const confirmDiscoveryRotation = () => confirm({

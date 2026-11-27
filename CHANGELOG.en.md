@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [2.3.306] - 2026-11-27
+
+- Forwardmax release channel, checksum verification for panel-hosted Agent assets, and opt-in third-party services.
+- Panel `2.3.306`, Agent `2.2.217`, ForwardX FXP runtime `2.2.123`.
+
 ## [2.3.305] - 2026-11-24
 
 - Administrators can enable reverse connections for single-entry, single-exit GOST TLS and ForwardX V2 tunnels. The exit connects to the entry, and forwarding rules keep using entry ports. The tunnel list shows connectivity and reconnection status. Related [#26](https://github.com/poouo/Forwardx/issues/26).

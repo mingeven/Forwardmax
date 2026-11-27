@@ -54,7 +54,7 @@ export function startPanelUpgradeRefresh(
   return { check, dispose };
 }
 
-const PANEL_RELEASES_URL = "https://github.com/poouo/Forwardx/releases";
+const PANEL_RELEASES_URL = "https://github.com/mingeven/Forwardmax/releases";
 
 export function getPanelChangelogUrl(
   version?: string | null,

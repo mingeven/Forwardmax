@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 lab=/opt/forwardmax-lab
-upstream=ghcr.io/poouo/forwardx@sha256:1502c87b102ab7dffbe80db62e4fa4b4a806b6e37ae7da6418d550ed0adb0622
+default_image=ghcr.io/mingeven/forwardmax@sha256:9b7898deec1af3fac98dd30211cc403fad92f78d904cb7fa0058ad6dbabafede
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source_dir="$(cd -- "$script_dir/../deploy" && pwd)"
 source "$script_dir/lib/forwardmax-lab-host.sh"
@@ -31,7 +31,7 @@ Forwardmax isolated Ubuntu/Debian lab
   rollback BACKUP_ID
   uninstall [--proxy-detached]
 
-Install defaults to the fixed upstream ForwardX v2.3.305 digest and limits initial
+Install defaults to a fixed Forwardmax test image digest and limits initial
 HTTPS access to ADMIN_SOURCE_IPV4. Complete the SQLite and administrator
 wizard in your browser, then use open to enable access for test nodes.
 Preflight reads host readiness without installing packages or starting services.
@@ -331,7 +331,7 @@ install_lab() {
     bind="$requested_bind"
     admin="$requested_admin"
     allowed="$admin"
-    image="${requested_image:-$upstream}"
+    image="${requested_image:-$default_image}"
     check_network
     check_ports
     if [[ -n "$("${docker_cli[@]}" ps -aq --filter label=com.docker.compose.project=forwardmax-lab)" ||
@@ -358,7 +358,7 @@ install_lab() {
   check_image "$image" || fail "Panel image failed platform validation."
   "${compose[@]}" up -d
   wait_panel ready
-  if [[ "$image" == "$upstream" ]]; then printf 'Image: upstream ForwardX v2.3.305 (%s)\n' "$image"; else printf 'Image: %s\n' "$image"; fi
+  printf 'Image: %s\n' "$image"
   if [[ "$mode" == shared ]]; then
     printf 'Shared proxy: apply the dedicated Caddy or Nginx snippet in %s. Verify https://%s/ after applying it.\n' "$lab" "$domain"
   fi
@@ -485,7 +485,9 @@ case "$action" in
     "${compose[@]}" up -d https
     "${compose[@]}" stop panel
     path="$(backup_stopped)" || {
-      "${compose[@]}" up -d panel
+      allowed="$previous_access"
+      write_state
+      "${compose[@]}" up -d panel https
       fail "Pre-upgrade backup failed."
     }
     printf 'Pre-upgrade backup ID: %s\n' "${path##*/}"
@@ -493,11 +495,13 @@ case "$action" in
     write_state
     if "${compose[@]}" up -d panel && wait_panel initialized; then
       allowed="$previous_access"
-      write_state
-      "${compose[@]}" up -d https
-      wait_ingress
-      exit 0
+      if write_state && "${compose[@]}" up -d https && wait_ingress; then
+        exit 0
+      fi
     fi
+    allowed="$admin"
+    write_state
+    "${compose[@]}" up -d https
     "${compose[@]}" stop panel
     verify_backup "$path" && restore_stopped "$path" || fail "Automatic restore failed. Preserve the lab data and inspect logs."
     "${compose[@]}" up -d panel

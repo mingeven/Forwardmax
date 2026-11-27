@@ -1,8 +1,10 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -11,19 +13,22 @@ import (
 )
 
 var agentSyncHTTPClient = &http.Client{
-	Timeout:   60 * time.Second,
-	Transport: newAgentHTTPTransport(true),
+	Timeout:       60 * time.Second,
+	Transport:     newAgentHTTPTransport(true),
+	CheckRedirect: rejectAgentRedirect,
 }
 
 // Presence must fail fast enough to retry before the panel's online TTL even
 // when a full reconciliation request is still stuck behind a slow proxy.
 var agentPresenceHTTPClient = &http.Client{
-	Timeout:   8 * time.Second,
-	Transport: newAgentHTTPTransport(true),
+	Timeout:       8 * time.Second,
+	Transport:     newAgentHTTPTransport(true),
+	CheckRedirect: rejectAgentRedirect,
 }
 
 var agentEventHTTPClient = &http.Client{
-	Transport: newAgentEventHTTPTransport(),
+	Transport:     newAgentEventHTTPTransport(),
+	CheckRedirect: rejectAgentRedirect,
 }
 
 var agentPublicHTTPClient = &http.Client{
@@ -31,11 +36,19 @@ var agentPublicHTTPClient = &http.Client{
 	Transport: newAgentHTTPTransport(true),
 }
 
+func rejectAgentRedirect(_ *http.Request, _ []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
 func newAgentHTTPTransport(enableHTTP2 bool) *http.Transport {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	// Only explicit config proxies management traffic, never probes or public-IP
 	// discovery. Empty config means direct even with host-wide proxy variables.
 	transport.Proxy = nil
+	dialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
+	transport.DialContext = func(ctx context.Context, _, address string) (net.Conn, error) {
+		return dialer.DialContext(ctx, "tcp4", address)
+	}
 	transport.MaxIdleConns = 64
 	transport.MaxIdleConnsPerHost = 32
 	transport.MaxConnsPerHost = 64

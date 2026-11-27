@@ -42,7 +42,7 @@ if [ -z "$AGENT_TOKEN" ] && [ -f "$STATE" ] && [ "$(jq -r '.panelUrl // empty' "
 fi
 # Fetch the installer before reserving credentials. Failed downloads leave the
 # running Agent/configuration untouched.
-curl -fsSL --connect-timeout 15 --max-time 120 "$PANEL_URL/api/agent/install.sh" -o "$WORK/install.sh"
+curl -4fsS --connect-timeout 15 --max-time 120 "$PANEL_URL/api/agent/install.sh" -o "$WORK/install.sh"
 [ -s "$WORK/install.sh" ] || exit 1
 bash -n "$WORK/install.sh"
 if [ -z "$AGENT_TOKEN" ]; then
@@ -61,7 +61,7 @@ if [ -z "$AGENT_TOKEN" ]; then
   printf 'header = "Authorization: Bearer %s"\n' "$DISCOVERY_KEY" > "$WORK/auth"
   jq -n --arg registrationId "$REGISTRATION_ID" --arg hostname "$(hostname | cut -c1-120)" \
     '{registrationId:$registrationId,hostname:$hostname}' > "$WORK/payload"
-  if ! curl -fsS --connect-timeout 15 --max-time 60 --config "$WORK/auth" \
+  if ! curl -4fsS --connect-timeout 15 --max-time 60 --config "$WORK/auth" \
     -H 'Content-Type: application/json' --data-binary "@$WORK/payload" \
     "$PANEL_URL/api/agent/discover" -o "$WORK/response"; then
     echo '[错误] 自动发现注册失败；请检查面板地址、接入开关与安装指令。可使用同一指令重试。'; exit 1

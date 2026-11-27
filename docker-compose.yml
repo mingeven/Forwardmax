@@ -2,7 +2,7 @@ name: ${COMPOSE_PROJECT_NAME:-forwardx}
 
 services:
   forwardx:
-    image: ${FORWARDX_IMAGE:-ghcr.io/poouo/forwardx:latest}
+    image: ${FORWARDX_IMAGE:?Set FORWARDX_IMAGE to a verified Forwardmax image digest}
     container_name: ${FORWARDX_CONTAINER_NAME:-forwardx-panel}
     restart: unless-stopped
     ports:

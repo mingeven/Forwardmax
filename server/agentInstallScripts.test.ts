@@ -23,6 +23,7 @@ test("Mimic install choice prompts only when needed and reaches the child instal
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "forwardx-mimic-choice-"));
   const generated = generateInstallScript("https://panel.example.com");
   const helpers = scriptSection(generated, "install_mimic_optional() {", "panel_asset_url() {")
+    .replace(/(<<'FWX_MIMIC_ASSET'\n)[\s\S]*?(\nFWX_MIMIC_ASSET)/, '$1printf "%s\\n" "$FORWARDX_INSTALL_MIMIC" > "$TEST_RESULT"$2')
     .replaceAll("-r /dev/tty", '-r "$MOCK_TTY"')
     .replaceAll("exec 3<>/dev/tty", 'exec 3< "$MOCK_TTY"')
     .replaceAll(">&3", ">/dev/null");
@@ -48,7 +49,7 @@ prompt_install_mimic
 `, encoding: "utf8", timeout: 15000,
       env: { ...process.env, MSYS_NO_PATHCONV: "1", FORWARDX_INSTALL_MIMIC: choice,
         MOCK_TTY: terminal.replace(/\\/g, "/"), TEST_RESULT: resultFile.replace(/\\/g, "/"),
-        FORWARDX_MIMIC_VERSION: "0.7.1", GITHUB_ACCELERATOR_ENABLED: "false", GITHUB_ACCELERATOR_URL: "",
+        PANEL_URL: "https://panel.example.com", AGENT_TOKEN: "test", FORWARDX_MIMIC_VERSION: "0.7.1", GITHUB_ACCELERATOR_ENABLED: "false", GITHUB_ACCELERATOR_URL: "",
         FORWARDX_CURL_CONNECT_TIMEOUT: "15", FORWARDX_CURL_LOW_SPEED_LIMIT: "1024", FORWARDX_CURL_ASSET_LOW_SPEED_TIME: "60" },
     });
   };
@@ -65,11 +66,14 @@ prompt_install_mimic
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("only explicit installation rotates identity; normal upgrades preserve retirement", () => {
+test("repeated installation and upgrades preserve the registered identity", () => {
   const script = generateInstallScript("https://panel.example.com");
   const install = scriptSection(script, "do_install() {", "do_upgrade() {");
   const upgrade = scriptSection(script, "do_upgrade() {", "# ============ 入口 ============");
-  assert.match(install, /rm -f "\$CONFIG_DIR\/installation\.json"/);
+  assert.doesNotMatch(install, /rm -f "\$CONFIG_DIR\/installation\.json"/);
+  assert.match(install, /read_config_value panelUrl/);
+  assert.match(install, /read_config_value token/);
+  assert.match(install, /systemctl is-active --quiet/);
   assert.doesNotMatch(upgrade, /rm -f "\$CONFIG_DIR\/installation\.json"/);
 });
 
@@ -82,25 +86,25 @@ test("install and upgrade check forwarding without writing host-wide settings", 
   }
   assert.match(packages, /APK SOCKS downloads are unsupported; not downloading conntrack directly/);
   const deps = scriptSection(script, "install_deps() {", "install_realm() {");
-  assert.match(deps, /\n  install_conntrack_optional\n/);
+  assert.doesNotMatch(deps, /conntrack|ipset/);
   const install = scriptSection(script, "do_install() {", "do_upgrade() {");
   const upgrade = scriptSection(script, "do_upgrade() {", "# ============ 入口 ============");
   for (const operation of [install, upgrade]) {
     assert.match(operation, /check_agent_platform/);
     assert.match(operation, /report_kernel_forwarding/);
   }
-  const report = scriptSection(script, "report_kernel_forwarding() {", "install_apt_agent_deps() {");
+  const report = scriptSection(script, "report_kernel_forwarding() {", "install_deps() {");
   assert.match(report, /sysctl -n net\.ipv4\.ip_forward/);
   assert.match(report, /sysctl -n net\.netfilter\.nf_conntrack_acct/);
-  assert.doesNotMatch(script, /sysctl -w|\/etc\/sysctl\.conf|net\.ipv6\.conf\.all\.forwarding|modprobe nf_conntrack/);
+  assert.doesNotMatch(install + upgrade + report, /sysctl -w|\/etc\/sysctl\.conf|net\.ipv6\.conf\.all\.forwarding|modprobe nf_conntrack/);
 });
 
-test("APT helper installs missing dependencies while an optional failure can continue", t => {
+test("APT installs missing required packages using IPv4 without upgrading existing packages", t => {
   const bash = ["bash", "C:/Program Files/Git/bin/bash.exe"].find(candidate =>
     spawnSync(candidate, ["--version"], { encoding: "utf8", timeout: 5000 }).status === 0);
   if (!bash) { t.skip("Bash unavailable for shell execution tests"); return; }
   const generated = generateInstallScript("https://panel.example.com");
-  const helper = scriptSection(generated, "install_apt_agent_deps() {", "install_deps() {")
+  const helper = scriptSection(generated, "install_deps() {", "install_realm() {")
     .replace("[ -s /etc/ssl/certs/ca-certificates.crt ]", "true");
   const run = (missing: string, fail: string) => spawnSync(bash, ["-e", "-s"], {
     input: `command() {
@@ -111,7 +115,7 @@ test("APT helper installs missing dependencies while an optional failure can con
       if [[ "$*" == *"$FAIL"* ]]; then return 1; fi
     }
     ${helper}
-    install_apt_agent_deps
+    install_deps
     `,
     encoding: "utf8", timeout: 10000,
     env: { ...process.env, MISSING: missing, FAIL: fail },
@@ -122,15 +126,12 @@ test("APT helper installs missing dependencies while an optional failure can con
 
   result = run("jq ip socat", "socat");
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /^apt update -qq$/m);
-  assert.match(result.stdout, /^apt install -y -qq --no-install-recommends --no-upgrade jq$/m);
-  assert.match(result.stdout, /^apt install -y -qq --no-install-recommends --no-upgrade socat iproute2$/m);
-  assert.match(result.stdout, /部分可选转发工具安装失败/);
-  assert.doesNotMatch(result.stdout, /systemd|sources\.list/);
+  assert.match(result.stdout, /^apt -o Acquire::ForceIPv4=true update -qq$/m);
+  assert.match(result.stdout, /^apt -o Acquire::ForceIPv4=true install -y -qq --no-install-recommends --no-upgrade jq$/m);
+  assert.doesNotMatch(result.stdout, /socat|iproute2|systemd|sources\.list/);
 
   result = run("jq ip", "jq");
   assert.equal(result.status, 1);
-  assert.match(result.stdout, /安装必要依赖失败: jq/);
   assert.doesNotMatch(result.stdout, /iproute2/);
 });
 
@@ -273,12 +274,14 @@ test("failed GOST runtime upgrade leaves the installed Agent and FXP in place", 
 
 test("Agent binary downloads fail when the downloaded file cannot be installed", () => {
   const script = generateInstallScript("https://panel.example.com");
-  const downloader = scriptSection(script, "download_url_binary() {", "download_github_binary() {");
+  const downloader = scriptSection(script, "download_panel_binary() {", "download_release_binary() {");
 
   assert.match(script, /elf_binary_healthy\(\)/);
   assert.match(script, /file -b "\$BIN"/);
   assert.match(script, /MAGIC="\$\(od -An -tx1 -N4/);
   assert.match(script, /MACHINE="\$\(od -An -tx1 -j18 -N2/);
+  assert.match(downloader, /sha256sum -c --status/);
+  assert.match(downloader, /curl -4fsS/);
   assert.match(downloader, /elf_binary_healthy "\$TMP_FILE"/);
   assert.match(downloader, /不是当前主机可执行的 ELF 二进制/);
   assert.match(downloader, /TMP_FILE=\"\" STATUS_FILE=\"\"/);
@@ -296,13 +299,7 @@ test("iperf3 is optional and cannot abort Agent installation", () => {
   assert.ok(start >= 0 && end > start, "missing dependency installation section");
   const deps = script.slice(start, end);
 
-  // Core dependency validation must not treat the optional Looking Glass
-  // component as a hard requirement.
-  assert.match(deps, /for B in curl jq iptables od; do/);
-  assert.doesNotMatch(deps, /for B in curl jq iptables iperf3 od; do/);
-  assert.match(deps, /单独安装，失败不得阻断 Agent 主流程/);
-  assert.match(deps, /未能安装可选依赖: iperf3/);
-  assert.match(deps, /Agent 将继续安装/);
+  assert.doesNotMatch(deps, /iperf3|nginx|realm|socat|iptables/);
 });
 
 test("Agent upgrade config normalization preserves unknown fields and applies migration state", () => {
@@ -340,27 +337,20 @@ test("Agent upgrade keeps a usable existing FXP when its asset is unavailable", 
 
 test("gost runtime upgrades validate a same-directory candidate before replacement", () => {
   const script = generateInstallScript("https://panel.example.com");
-  const panel = scriptSection(script, "install_runtime_from_panel() {", "install_runtime_from_github() {");
-  const github = scriptSection(script, "install_runtime_from_github() {", "install_runtime() {");
+  const panel = scriptSection(script, "install_runtime_from_panel() {", "install_runtime() {");
   const installer = scriptSection(script, "install_runtime() {", "install_go_agent() {");
   const commit = scriptSection(script, "commit_runtime_candidate() {", "nginx_self_check() {");
 
   assert.match(panel, /mktemp "\$\{RUNTIME_BIN\}\.candidate\.XXXXXX"/);
-  assert.match(panel, /download_panel_binary "\$URL" "\$STAGED_RUNTIME" "ForwardX runtime"/);
+  assert.match(panel, /download_panel_binary "\$URL" "\$STAGED_RUNTIME" "Forwardmax runtime"/);
   assert.match(panel, /commit_runtime_candidate "\$STAGED_RUNTIME"/);
   assert.doesNotMatch(panel, /download_panel_binary "\$URL" "\$RUNTIME_BIN"/);
 
-  assert.match(github, /download_github_binary "\$URL" "\$STAGED_RUNTIME" "ForwardX runtime"/);
-  assert.match(github, /github\.com\/poouo\/Forwardx\/releases\/download/);
-  assert.doesNotMatch(github, /github\.com\/go-gost\/gost|gost\.tgz/);
-  assert.match(github, /commit_runtime_candidate "\$STAGED_RUNTIME"/);
-  assert.doesNotMatch(github, /install -m 0755 "\$GOST_BIN" "\$RUNTIME_BIN"/);
 
   assert.match(commit, /runtime_self_check "\$CANDIDATE"/);
   assert.match(commit, /mv -f "\$CANDIDATE" "\$RUNTIME_BIN"/);
   assert.doesNotMatch(installer, /rm -f "\$RUNTIME_BIN"/);
   assert.doesNotMatch(installer, /command -v gost|install -m 0755 "\$BIN"/);
-  assert.match(installer, /install_runtime_from_github/);
 });
 
 test("realm installer validates a staged candidate before replacing the existing binary", () => {
@@ -415,14 +405,14 @@ test("nginx installer validates a staged candidate and preserves the existing ru
   assert.match(commit, /mv -f "\$CANDIDATE" "\$NGINX_BIN"/);
 });
 
-test("Agent install and upgrade always prepare Nginx independently of protocol switches", () => {
+test("Agent installation leaves optional Nginx to explicit tools installation", () => {
   const script = generateInstallScript("https://panel.example.com");
   assert.doesNotMatch(script, /FORWARDX_INSTALL_NGINX/);
   for (const section of [
     scriptSection(script, "do_install() {", "do_upgrade() {"),
     scriptSection(script, "do_upgrade() {", "# ============ 入口 ============"),
   ]) {
-    assert.match(section, /ensure_nginx_runtime \|\| echo/);
+    assert.doesNotMatch(section, /ensure_nginx_runtime \|\| echo/);
     assert.doesNotMatch(section, /remove_service_by_name "\$NGINX_SERVICE_NAME"|rm -f "\$NGINX_BIN"|rm -rf \/etc\/forwardx\/nginx/);
   }
   const route = fs.readFileSync(new URL("./agentRoutes.ts", import.meta.url), "utf8");

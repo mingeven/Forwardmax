@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from "express";
 import * as db from "./db";
 import { AGENT_VERSION } from "./_core/systemRouter";
-import { AGENT_ASSET_NAME_SET, getOrFetchAgentAssetPath } from "./agentAssets";
+import { AGENT_ASSET_NAME_SET, getBundledAgentAssetPath, hashBundledAgentAsset } from "./agentAssets";
 import { registerMimicBuildCacheRoutes } from "./mimicBuildCache";
 import { registerAgentDiscoveryRoutes } from "./agentDiscovery";
 import { appendPanelLog } from "./_core/panelLogger";
@@ -574,7 +574,6 @@ agentRouter.get("/api/agent/install.sh", async (req: Request, res: Response) => 
     res.send(generateInstallScript(panelUrl, {
       githubAcceleratorEnabled: settings.githubAcceleratorEnabled === "true",
       githubAcceleratorUrl: settings.githubAcceleratorUrl || "",
-      preferPanelInstall: settings.agentPreferPanelInstall === "true",
       migrationFallbackPanelUrl: migrationFallbackEnabled ? panelMigration?.fallbackPanelUrl : undefined,
       panelMigrationId: migrationFallbackEnabled ? panelMigration?.id : undefined,
       panelMigrationStartedAt: migrationFallbackEnabled ? panelMigration?.startedAt : undefined,
@@ -591,22 +590,30 @@ agentRouter.get("/api/agent/install.sh", async (req: Request, res: Response) => 
 
 agentRouter.get("/api/agent/assets/:version/:asset", async (req: Request, res: Response) => {
   const version = String(req.params.version || "").trim().replace(/^v/i, "");
-  const asset = String(req.params.asset || "").trim();
+  const requestAsset = String(req.params.asset || "").trim();
+  const checksum = requestAsset.endsWith(".sha256");
+  const asset = checksum ? requestAsset.slice(0, -7) : requestAsset;
   if (!/^\d+\.\d+\.\d+$/.test(version) || !AGENT_ASSET_NAME_SET.has(asset)) {
     res.status(404).send("Not found");
     return;
   }
 
-  const filePath = await getOrFetchAgentAssetPath(version, asset).catch((error) => {
-    console.warn(`[Agent] asset lookup failed ${asset} v${version}: ${error instanceof Error ? error.message : String(error)}`);
-    return null;
-  });
+  const filePath = getBundledAgentAssetPath(version, asset);
   if (!filePath) {
     res.status(503).send("Agent asset not available");
     return;
   }
-  res.setHeader("Content-Type", "application/octet-stream");
   res.setHeader("Cache-Control", "no-store");
+  if (checksum) {
+    try {
+      const digest = await hashBundledAgentAsset(filePath);
+      res.type("text/plain").send(`${digest}\n`);
+    } catch {
+      res.status(503).send("Agent checksum not available");
+    }
+    return;
+  }
+  res.setHeader("Content-Type", "application/octet-stream");
   res.setHeader("Content-Disposition", `attachment; filename="${asset}"`);
   res.sendFile(filePath);
 });

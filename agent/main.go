@@ -37,7 +37,7 @@ import (
 	"golang.org/x/time/rate"
 )
 
-var Version = "2.2.216"
+var Version = "2.2.217"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -14569,31 +14569,13 @@ func publicIPs() (string, string) {
 
 func refreshPublicIPs() {
 	localV4, localV6, localErr := localPublicAddresses()
-	ipv4Ch := make(chan string, 1)
-	ipv6Ch := make(chan string, 1)
-	go func() {
-		ipv4Ch <- fetchPublicIP([]string{
-			"https://api.ipify.org",
-			"https://ipv4.icanhazip.com",
-			"https://v4.ident.me",
-		})
-	}()
-	go func() {
-		ipv6 := ""
-		if len(localV6) > 0 {
-			ipv6 = localV6[0]
-		}
-		if ipv6 == "" {
-			ipv6 = fetchPublicIP([]string{
-				"https://api6.ipify.org",
-				"https://ipv6.icanhazip.com",
-				"https://v6.ident.me",
-			})
-		}
-		ipv6Ch <- ipv6
-	}()
-	ipv4 := <-ipv4Ch
-	ipv6 := <-ipv6Ch
+	var ipv4, ipv6 string
+	if len(localV4) > 0 {
+		ipv4 = localV4[0]
+	}
+	if len(localV6) > 0 {
+		ipv6 = localV6[0]
+	}
 	publicIPMu.Lock()
 	addressChanged := (ipv4 != "" && publicIPv4Cache != "" && ipv4 != publicIPv4Cache) || (ipv6 != "" && publicIPv6Cache != "" && ipv6 != publicIPv6Cache)
 	if ipv4 != "" {
@@ -14616,49 +14598,6 @@ func refreshPublicIPs() {
 		logf("[HostAddress] public IP change detected; requesting configuration refresh")
 		wakeHeartbeat()
 	}
-}
-
-func fetchPublicIP(urls []string) string {
-	if len(urls) == 0 {
-		return ""
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	results := make(chan string, len(urls))
-	for _, u := range urls {
-		u := u
-		go func() {
-			req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-			if err != nil {
-				results <- ""
-				return
-			}
-			res, err := agentPublicHTTPClient.Do(req)
-			if err != nil {
-				results <- ""
-				return
-			}
-			body, _ := io.ReadAll(io.LimitReader(res.Body, 128))
-			_ = res.Body.Close()
-			ip := strings.TrimSpace(string(body))
-			if res.StatusCode >= 300 || net.ParseIP(ip) == nil {
-				ip = ""
-			}
-			results <- ip
-		}()
-	}
-	for range urls {
-		select {
-		case ip := <-results:
-			if ip != "" {
-				cancel()
-				return ip
-			}
-		case <-ctx.Done():
-			return ""
-		}
-	}
-	return ""
 }
 
 func localPublicIPv6() string {

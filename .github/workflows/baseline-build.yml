@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - "feature/phase-02-*"
+      - "feature/forwardmax-autonomy"
+      - "release/autonomy-*"
   pull_request:
     paths:
       - "Dockerfile"
@@ -67,7 +69,7 @@ jobs:
           set -euo pipefail
           bash -n scripts/install-forwardmax-lab.sh
           bash scripts/test-lab-host-policy.sh
-          export PANEL_IMAGE="$(sed -n 's/^upstream=//p' scripts/install-forwardmax-lab.sh)"
+          export PANEL_IMAGE="$(sed -n 's/^default_image=//p' scripts/install-forwardmax-lab.sh)"
           docker compose -f deploy/lab-panel.compose.yml config --format json |
             jq -e --arg bind "$BIND_IPV4" '
               (.services.panel.ports // [] | length) == 0 and
@@ -163,38 +165,53 @@ jobs:
       - name: Verify shared proxy and Compose isolation
         run: bash scripts/test-lab-shared-compose.sh forwardmax:ci
 
+      - name: Generate SPDX inventory
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-'))) && github.repository == 'mingeven/Forwardmax'
+        uses: anchore/sbom-action@v0
+        with:
+          image: forwardmax:ci
+          format: spdx-json
+          output-file: ${{ runner.temp }}/forwardmax-${{ matrix.arch }}.spdx.json
+          upload-artifact: false
+
       - name: Save the tested image
-        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-'))) && github.repository == 'mingeven/Forwardmax'
         working-directory: ${{ runner.temp }}
         run: |
           docker save --output "$ARCH.tar" forwardmax:ci
           sha256sum "$ARCH.tar" > "$ARCH.sha256"
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-'))) && github.repository == 'mingeven/Forwardmax'
         with:
           name: tested-image-${{ matrix.arch }}
           path: |
             ${{ runner.temp }}/${{ matrix.arch }}.tar
             ${{ runner.temp }}/${{ matrix.arch }}.sha256
+            ${{ runner.temp }}/forwardmax-${{ matrix.arch }}.spdx.json
           if-no-files-found: error
           retention-days: 2
 
   compatibility:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
+    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-'))) && github.repository == 'mingeven/Forwardmax'
     uses: ./.github/workflows/linux-compatibility.yml
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
+    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-'))) && github.repository == 'mingeven/Forwardmax'
     needs: [container, compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       packages: write
+      contents: write
     env:
       IMAGE: ghcr.io/mingeven/forwardmax
       SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@v4
         with:
           pattern: tested-image-*
@@ -208,6 +225,7 @@ jobs:
           password: ${{ github.token }}
 
       - name: Publish and verify immutable image reference
+        id: index
         working-directory: ${{ runner.temp }}/tested-images
         run: |
           set -euo pipefail
@@ -248,4 +266,35 @@ jobs:
               any(.manifests[]; .digest == $amd64 and .platform.os == "linux" and .platform.architecture == "amd64") and
               any(.manifests[]; .digest == $arm64 and .platform.os == "linux" and .platform.architecture == "arm64")
             '
+          echo "image=$ref" >> "$GITHUB_OUTPUT"
           printf 'Source commit: `%s`\n\nDeployment reference: `%s`\n' "$GITHUB_SHA" "$ref" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish verified release and corresponding source
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          tag="v$version"
+          [[ "$GITHUB_REF_NAME" == "release/autonomy-$version" ]]
+          node scripts/check-versions.mjs
+          assets="$RUNNER_TEMP/release-assets"
+          mkdir -p "$assets"
+          docker load --input "$RUNNER_TEMP/tested-images/amd64.tar"
+          container="$(docker create forwardmax:ci)"
+          trap 'docker rm -v "$container" >/dev/null' EXIT
+          docker cp "$container:/app/dist/agent/." "$assets/"
+          (cd "$assets"; sha256sum -c SHA256SUMS)
+          rm "$assets/SHA256SUMS"
+          cp "$RUNNER_TEMP"/tested-images/*.spdx.json "$assets/"
+          cp scripts/{install-agent,install-panel-docker,install-panel-local,deploy-forwardmax-vps,install-forwardmax-lab}.sh "$assets/"
+          git archive --format=tar.gz --prefix="Forwardmax-$version/" "$GITHUB_SHA" > "$assets/forwardmax-source-$version.tar.gz"
+          jq -n --arg panel "$version" --arg agent "$(sed -nE 's/^export const AGENT_VERSION = "([^"]+)".*/\1/p' shared/versions.ts)" \
+            --arg source "$GITHUB_SHA" --arg image "$DEPLOYMENT_IMAGE" --arg ci "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            '{panel_version:$panel,agent_version:$agent,source_sha:$source,image:$image,ci:$ci,channel:"test"}' > "$assets/forwardmax-release.json"
+          (cd "$assets"; sha256sum -- * > SHA256SUMS)
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "Forwardmax $version test release" \
+            --notes "Test image: $DEPLOYMENT_IMAGE. Review SHA256SUMS and SPDX inventories. Source revision: $GITHUB_SHA." "$assets/"*

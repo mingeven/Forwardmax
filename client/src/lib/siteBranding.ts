@@ -4,7 +4,7 @@ import { isValidBrandLogoValue } from "@shared/avatar";
 const PREFIX = "forwardx.branding.v1:";
 const MAX_BYTES = 200_000;
 export type SiteBranding = { siteTitle: string; siteLogoDataUrl: string };
-export const defaultSiteBranding: SiteBranding = { siteTitle: "ForwardX", siteLogoDataUrl: "" };
+export const defaultSiteBranding: SiteBranding = { siteTitle: "Forwardmax", siteLogoDataUrl: "" };
 
 export function siteBrandingScope() {
   try {
@@ -15,7 +15,7 @@ export function siteBrandingScope() {
 export function normalizeSiteBranding(input: { siteTitle?: unknown; siteLogoDataUrl?: unknown }): SiteBranding {
   const logo = typeof input.siteLogoDataUrl === "string" ? input.siteLogoDataUrl.trim() : "";
   return {
-    siteTitle: typeof input.siteTitle === "string" ? input.siteTitle.trim().slice(0, 160) || "ForwardX" : "ForwardX",
+    siteTitle: typeof input.siteTitle === "string" ? input.siteTitle.trim().slice(0, 160) || "Forwardmax" : "Forwardmax",
     siteLogoDataUrl: isValidBrandLogoValue(logo) ? logo : "",
   };
 }

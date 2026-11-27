@@ -52,7 +52,7 @@ fwx_agent_proxy_args() {
       *) [ -z "$TOKEN" ] || { echo '[ERROR] Unexpected argument.' >&2; return 1; }; TOKEN="$1"; shift ;;
     esac
   done
-  case "${FORWARDX_INSTALL_MIMIC:-ask}" in
+  case "${FORWARDX_INSTALL_MIMIC:-no}" in
     1|true|TRUE|yes|YES|y|Y|on|ON) FORWARDX_INSTALL_MIMIC=yes ;;
     0|false|FALSE|no|NO|n|N|off|OFF) FORWARDX_INSTALL_MIMIC=no ;;
     ask) FORWARDX_INSTALL_MIMIC=ask ;;

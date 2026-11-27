@@ -100,7 +100,7 @@ export const announcementsRouter = router({
       title: developer.title["zh-CN"], englishTitle: developer.title.en,
       content: sanitizeAnnouncementContent(developer.content["zh-CN"]), englishContent: sanitizeAnnouncementContent(developer.content.en),
       targetVersion: developer.fixedVersion ?? null,
-      releaseUrl: developer.fixedVersion ? `https://github.com/poouo/Forwardx/releases/tag/v${developer.fixedVersion}` : null,
+      releaseUrl: developer.fixedVersion ? `https://github.com/mingeven/Forwardmax/releases/tag/v${developer.fixedVersion}` : null,
     };
     const local = await db.getUnreadUpgradeAnnouncement(ctx.user.id, APP_VERSION);
     return local ? { ...local, source: "local" as const, englishTitle: null, englishContent: null, releaseUrl: null } : null;
