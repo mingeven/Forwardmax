@@ -69,6 +69,7 @@ jobs:
           set -euo pipefail
           bash -n scripts/install-forwardmax-lab.sh
           bash scripts/test-lab-host-policy.sh
+          bash scripts/test-lab-maintenance.sh
           export PANEL_IMAGE="$(sed -n 's/^default_image=//p' scripts/install-forwardmax-lab.sh)"
           docker compose -f deploy/lab-panel.compose.yml config --format json |
             jq -e --arg bind "$BIND_IPV4" '

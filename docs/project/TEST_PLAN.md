@@ -20,3 +20,10 @@
 | 授权 VPS | 两架构优先覆盖 Ubuntu 22.04，再验 Ubuntu 20.04 节点。记录真实 TCP/UDP、直播长连、带宽采样与计数、IPv4 每跳抓包、服务和宿主重启、回滚 |
 
 容器共享 runner 内核，测试报告单独记录二进制、内核和服务管理器证据。对未跑、跳过与失败分别标记。受影响的 Ubuntu 20.04/22.04 转发、兼容协议及回滚用例出现回归时暂停发布。
+
+
+## 自主化发布回归
+
+- `bash scripts/test-autonomous-panel.sh IMAGE` 使用无外网容器并核对面板登录、离线更新检查、Agent 资产及注册、心跳、规则创建和实际 IPv4 回环 TCP/UDP。该验证可在新的原生主控镜像上复用。
+- `bash scripts/test-lab-maintenance.sh` 使用临时数据库和 Docker 桩核对备份成分、镜像归档、恢复原数据及拒绝损坏的摘要。
+- `server/agentInstallScripts.test.ts` 包含篡改资产和升级失败恢复测试。实际主机启动、跨机线路传输与持续连接验收仍单独登记。

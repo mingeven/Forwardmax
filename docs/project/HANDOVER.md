@@ -17,3 +17,5 @@
 `feature/forwardmax-autonomy` 继承第二阶段提交 `e502a84`。现有测试主控由用户确认已初始化。专项优先审查授权、发布和外部通信，真实 B/C 转发闭环暂缓。运行时迁到 Forwardmax Release 固定版本，Agent 从面板取可核对资产。接续前检查 GitHub 工作流及实际测试镜像摘要，升级使用原 SQLite 和管理员。
 
 阅读 [授权审计](LICENSE_AUDIT.md)、[依赖审计](DEPENDENCY_AUDIT.md)、[外联清单](EXTERNAL_CONNECTIONS.md)、[自主发布](SELF_HOSTED_RELEASE.md)、[升级](AUTO_UPDATE.md) 与 [用户手册](USER_MANUAL.md)。
+
+专项实际证据更新于 [自主化验收报告](AUTONOMY_ACCEPTANCE.md)。
