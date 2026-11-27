@@ -1,0 +1,53 @@
+name: Forwardmax monitoring database acceptance
+on:
+  push:
+    branches: ["fix/phase-03-1-monitoring"]
+    paths:
+      - ".github/workflows/monitoring-database.yml"
+      - "server/monitoringDatabaseSwitch.integration.test.ts"
+      - "server/migration.ts"
+      - "server/dbSchema.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migrations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: fwx-monitoring-ci
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: forwardmax_monitoring_acceptance
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pfwx-monitoring-ci"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: fwx-monitoring-ci
+          POSTGRES_DB: forwardmax_monitoring_acceptance
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U postgres -d forwardmax_monitoring_acceptance"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Copy SQLite monitoring rows into both database engines
+        env:
+          FORWARDMAX_TEST_MONITORING_MYSQL: mysql://root:fwx-monitoring-ci@127.0.0.1:3306/forwardmax_monitoring_acceptance
+          FORWARDMAX_TEST_MONITORING_POSTGRES: postgresql://postgres:fwx-monitoring-ci@127.0.0.1:5432/forwardmax_monitoring_acceptance
+        run: node --import tsx --test server/monitoringDatabaseSwitch.integration.test.ts
