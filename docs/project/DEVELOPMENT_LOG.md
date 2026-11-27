@@ -38,6 +38,7 @@ VPS 验收状态和测量方法见 [PHASE_02_ACCEPTANCE](PHASE_02_ACCEPTANCE.md)
 ## 第二阶段补充兼容性验证（2026-11-27）
 
 - 以 Go 1.24.13 重建 Agent 与 FXP，核对固定 GOST 运行时。六个 Linux 工件的 SHA-256、静态 ELF 和架构元数据通过。amd64 工件为 v1，arm64 工件为 v8.0。
-- 72 项 Agent 鉴权、安装身份、心跳与恢复相关的现有回归通过。
+- 958 项服务端及前置测试通过，0 失败、0 跳过。35 项安装、升级与兼容信息专项通过。Go 模块测试、`go vet`、TypeScript 检查及面板和文档构建通过。
 - 在 Ubuntu 20.04/22.04/24.04 和 Debian 11/12/13 的 amd64 容器内，Agent、FXP 与 GOST 均通过。每套跑 15 项必跑测试，包含 12 条真实 IPv4 TCP/UDP 转发路径及状态/协议回归。
+- GitHub 的 12 套 amd64/arm64 用户态容器矩阵及原生 Ubuntu 22.04 amd64 只读预检均通过。主控 amd64/arm64 原生镜像构建与容器启动通过。
 - 真实 VPS、公网 IPv4 全路径、systemd 宿主重启、跨发行版混合版本及长链路带宽验收待授权。[兼容性矩阵](COMPATIBILITY.md)
