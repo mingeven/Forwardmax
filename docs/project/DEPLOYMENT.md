@@ -46,6 +46,14 @@ sudo bash scripts/install-forwardmax-lab.sh install admin.ops.panel.example.com 
 
 两种模式均使用独立的 `forwardmax-lab` Compose 项目、容器、IPv4 桥接网络和 `/opt/forwardmax-lab` 状态目录。重复安装保留原模式及端口。对于共享模式，先从现有代理中移除 Forwardmax 对应站点并应用，再执行 `sudo bash scripts/install-forwardmax-lab.sh uninstall --proxy-detached`。这样可避免该域名继续转到回环端口随后运行的其他应用。
 
+## 经授权的 amd64 测试 VPS
+
+`scripts/deploy-forwardmax-vps.sh DOMAIN EXPECTED_PUBLIC_IPV4` 合并了已验证镜像导入、只读预检、低内存主机专用 Swap、共享反向代理和 SQLite 初始化。通过 `sudo env "SSH_CONNECTION=${SSH_CONNECTION:-}" bash …` 保留 SSH 来源 IPv4。浏览器与 SSH 来源不同时通过 `FORWARDMAX_ADMIN_IPV4` 传入浏览器的公网 IPv4。
+
+部署器默认从固定试验发布读取 amd64 Docker 归档，核对发布元数据中的源码提交、架构、压缩包 SHA-256 及载入后的镜像 ID。可通过 `FORWARDMAX_IMAGE` 指定已发布的 Forwardmax GHCR 摘要，并对照相同源码提交。使用本地已验证镜像 ID 时，升级和回滚前保留对应镜像或压缩归档。
+
+标准 systemd Caddy 会通过专用站点加入现有配置，候选配置经校验且监听集合一致后才重载。TCP 80/443 空闲时，可启动专用 Caddy 边缘实例。其他服务占用端口时，部署器报告冲突；由现有代理管理员按共享模式纳入站点。证书签发后，从授权 IPv4 打开面板并完成首个管理员向导，再执行安装器的 `open` 接入测试 Agent。
+
 ## 维护与恢复
 
 在同一版本的检出目录中运行以下操作。备份包含面板数据目录（SQLite、面板配置及会话密钥）和当前镜像摘要，附 SHA-256 校验。另行保管实验配置文件、Caddy TLS 卷和离机备份。凭据材料只保存在管理员可读的位置。

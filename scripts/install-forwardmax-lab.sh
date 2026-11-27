@@ -21,7 +21,7 @@ usage() {
 Forwardmax isolated Ubuntu/Debian lab
 
   preflight [DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4] [--mode standalone|shared] [--port PORT] [--accept-test-risk]
-  install DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 [IMAGE@sha256:DIGEST] [--mode standalone|shared] [--port PORT] [--accept-test-risk]
+  install DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 [IMAGE@sha256:DIGEST|sha256:LOCAL_IMAGE_ID] [--mode standalone|shared] [--port PORT] [--accept-test-risk]
   open
   restart
   status
@@ -97,7 +97,8 @@ parse_deploy_args() {
 }
 
 valid_image() {
-  [[ "$1" =~ ^[a-z0-9]+([._:-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)+@sha256:[a-f0-9]{64}$ ]]
+  [[ "$1" =~ ^sha256:[a-f0-9]{64}$ ||
+    "$1" =~ ^[a-z0-9]+([._:-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)+@sha256:[a-f0-9]{64}$ ]]
 }
 
 engine_ready() {
@@ -177,14 +178,16 @@ write_state() {
 
 check_image() {
   local image_ref="$1" arch
-  valid_image "$image_ref" || fail "Use a reviewed registry/repository@sha256:<64 hex> image reference."
+  valid_image "$image_ref" || fail "Use a reviewed registry digest or a verified local Docker image ID."
   case "$(uname -m)" in
     x86_64) arch=amd64 ;;
     aarch64) arch=arm64 ;;
     *) fail "Only amd64 and arm64 are supported." ;;
   esac
-  "${docker_cli[@]}" image inspect "$image_ref" >/dev/null 2>&1 ||
+  if ! "${docker_cli[@]}" image inspect "$image_ref" >/dev/null 2>&1; then
+    [[ "$image_ref" != sha256:* ]] || fail "Load the verified local image before installing it."
     "${docker_cli[@]}" pull --platform "linux/$arch" "$image_ref" || return 1
+  fi
   [[ "$("${docker_cli[@]}" image inspect "$image_ref" --format '{{.Os}}/{{.Architecture}}')" == "linux/$arch" ]]
 }
 
@@ -305,7 +308,7 @@ install_lab() {
   valid_domain "$requested_domain" || fail "Use a public DNS name such as lab.example.com, in ASCII or Punycode."
   valid_ipv4 "$requested_bind" && valid_ipv4 "$requested_admin" || fail "Bind and admin source addresses must be IPv4 literals."
   if [[ -n "$requested_image" ]]; then
-    valid_image "$requested_image" || fail "Use a reviewed registry/repository@sha256:<64 hex> image reference."
+    valid_image "$requested_image" || fail "Use a reviewed registry digest or a verified local Docker image ID."
   fi
   if [[ -f "$lab/lab.env" ]]; then
     [[ "$domain" == "$requested_domain" && "$bind" == "$requested_bind" && "$admin" == "$requested_admin" ]] ||
