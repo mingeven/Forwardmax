@@ -15,6 +15,7 @@ let runtime: typeof import("./dbRuntime");
 let hosts: typeof import("./routers/hosts").hostsRouter;
 let tokens: typeof import("./routers/agentTokens").agentTokensRouter;
 let tunnels: typeof import("./routers/tunnels").tunnelsRouter;
+let monitoring: typeof import("./routers/monitoring").monitoringRouter;
 let server: ReturnType<ReturnType<typeof express>["listen"]> | undefined;
 const context = (role: "admin" | "user" | null, id = role === "admin" ? 1 : 2) => ({
   user: role ? { id, role, accountEnabled: true, canAddRules: false } : null,
@@ -31,12 +32,23 @@ before(async () => {
   hosts = (await import("./routers/hosts")).hostsRouter;
   tokens = (await import("./routers/agentTokens")).agentTokensRouter;
   tunnels = (await import("./routers/tunnels")).tunnelsRouter;
+  monitoring = (await import("./routers/monitoring")).monitoringRouter;
 });
 
 after(async () => {
   if (server) { server.closeAllConnections(); await new Promise<void>(resolve => server!.close(() => resolve())); }
   await runtime?.closeDatabase();
   fs.rmSync(directory, { recursive: true, force: true });
+});
+
+test("live monitoring rejects anonymous, ordinary and impersonated sessions", async () => {
+  const snapshot = { view: "overview" } as const;
+  await assert.rejects(monitoring.createCaller(context(null)).snapshot(snapshot), { code: "UNAUTHORIZED" });
+  await assert.rejects(monitoring.createCaller(context("user")).snapshot(snapshot), { code: "FORBIDDEN" });
+  await assert.rejects(monitoring.createCaller({ ...context("admin"), impersonation: { actorId: 1 } }).snapshot(snapshot), { code: "FORBIDDEN" });
+  await assert.rejects(monitoring.createCaller(context("user")).capacity({ hostId: 1, config: {} }), { code: "FORBIDDEN" });
+  const admin = await monitoring.createCaller(context("admin")).snapshot(snapshot);
+  assert.ok(Array.isArray(admin.hosts));
 });
 
 test("ordinary users cannot mint infrastructure or recover tokens, even when they own legacy resources", async () => {

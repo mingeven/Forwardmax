@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [2.3.311] - 2026-11-28
+
+- Complete English copy in live monitoring, host compatibility and first-time setup. Add checks for monitoring access and migration of existing SQLite data.
+- Panel `2.3.311`, Agent `2.2.220`, ForwardX FXP runtime `2.2.123`.
+
 ## [2.3.310] - 2026-11-27
 
 - Report UDP session counts as unavailable after loopback verification of GOST counters.
