@@ -1,35 +1,19 @@
-name: Forwardmax native container build
+name: Publish verified Forwardmax lab image
 
 on:
   push:
     branches:
-      - "feature/phase-02-*"
-  pull_request:
-    paths:
-      - "Dockerfile"
-      - ".dockerignore"
-      - "docker-compose.yml"
-      - "deploy/**"
-      - "scripts/**"
-      - "package.json"
-      - "pnpm-lock.yaml"
-      - ".github/workflows/baseline-build.yml"
-  workflow_dispatch:
-    inputs:
-      publish:
-        description: Publish the verified Forwardmax test image to GHCR
-        type: boolean
-        default: false
-      source_sha:
-        description: Full commit SHA to confirm when publishing
-        type: string
-        default: ""
+      - "release/lab-image-325e96b"
+
+env:
+  SOURCE_SHA: 325e96b16efa8444cc8bfbc1eaf9f7e926cc8f04
 
 permissions:
   contents: read
 
 jobs:
   container:
+    if: github.repository == 'mingeven/Forwardmax' && github.event_name == 'push' && github.ref == 'refs/heads/release/lab-image-325e96b'
     strategy:
       fail-fast: false
       matrix:
@@ -49,14 +33,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
 
-      - name: Confirm publication source
-        if: github.event_name == 'workflow_dispatch' && inputs.publish
-        env:
-          CONFIRMED_SHA: ${{ inputs.source_sha }}
-        run: |
-          [[ "$CONFIRMED_SHA" =~ ^[0-9a-f]{40}$ && "$CONFIRMED_SHA" == "$GITHUB_SHA" ]]
+      - name: Confirm exact validated source
+        run: test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
 
       - name: Validate lab installer and Compose exposure
         env:
@@ -108,7 +89,7 @@ jobs:
           if ! docker build --progress=plain --platform "linux/$ARCH" \
               --build-arg "FORWARDX_VERSION=$version" \
               --label "org.opencontainers.image.version=$version" \
-              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              --label "org.opencontainers.image.revision=$SOURCE_SHA" \
               --label "org.opencontainers.image.source=$SOURCE_URL" \
               -t forwardmax:ci . 2>&1 | tee "$build_log"; then
             detail="$(awk '/^ERROR:/{ error = $0 } END { print error }' "$build_log")"
@@ -164,14 +145,14 @@ jobs:
         run: bash scripts/test-lab-shared-compose.sh forwardmax:ci
 
       - name: Save the tested image
-        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
+        if: github.repository == 'mingeven/Forwardmax' && github.event_name == 'push' && github.ref == 'refs/heads/release/lab-image-325e96b'
         working-directory: ${{ runner.temp }}
         run: |
           docker save --output "$ARCH.tar" forwardmax:ci
           sha256sum "$ARCH.tar" > "$ARCH.sha256"
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
+        if: github.repository == 'mingeven/Forwardmax' && github.event_name == 'push' && github.ref == 'refs/heads/release/lab-image-325e96b'
         with:
           name: tested-image-${{ matrix.arch }}
           path: |
@@ -181,11 +162,11 @@ jobs:
           retention-days: 2
 
   compatibility:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
+    if: github.repository == 'mingeven/Forwardmax' && github.event_name == 'push' && github.ref == 'refs/heads/release/lab-image-325e96b'
     uses: ./.github/workflows/linux-compatibility.yml
 
   publish:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
+    if: github.repository == 'mingeven/Forwardmax' && github.event_name == 'push' && github.ref == 'refs/heads/release/lab-image-325e96b'
     needs: [container, compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -211,14 +192,14 @@ jobs:
         working-directory: ${{ runner.temp }}/tested-images
         run: |
           set -euo pipefail
-          tag="git-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          tag="git-$SOURCE_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           sources=()
           indexed_digests=()
           for arch in amd64 arm64; do
             sha256sum --check "$arch.sha256"
             docker load --input "$arch.tar"
             info="$(docker image inspect forwardmax:ci)"
-            jq -e --arg arch "$arch" --arg sha "$GITHUB_SHA" --arg source "$SOURCE_URL" '
+            jq -e --arg arch "$arch" --arg sha "$SOURCE_SHA" --arg source "$SOURCE_URL" '
               .[0] |
               .Os == "linux" and .Architecture == $arch and
               .Config.Labels["org.opencontainers.image.revision"] == $sha and
@@ -248,4 +229,38 @@ jobs:
               any(.manifests[]; .digest == $amd64 and .platform.os == "linux" and .platform.architecture == "amd64") and
               any(.manifests[]; .digest == $arm64 and .platform.os == "linux" and .platform.architecture == "arm64")
             '
-          printf 'Source commit: `%s`\n\nDeployment reference: `%s`\n' "$GITHUB_SHA" "$ref" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Source commit: `%s`\n\nDeployment reference: `%s`\n' "$SOURCE_SHA" "$ref" >> "$GITHUB_STEP_SUMMARY"
+
+  portable-amd64:
+    if: github.repository == 'mingeven/Forwardmax' && github.event_name == 'push' && github.ref == 'refs/heads/release/lab-image-325e96b'
+    needs: [container, compatibility]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          path: ${{ runner.temp }}/tested-amd64
+      - name: Publish verified portable image for the test VPS
+        working-directory: ${{ runner.temp }}/tested-amd64
+        run: |
+          set -euo pipefail
+          sha256sum --check amd64.sha256
+          docker load --input amd64.tar
+          image_id="$(docker image inspect --format '{{.Id}}' forwardmax:ci)"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' forwardmax:ci)" = "$SOURCE_SHA"
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' forwardmax:ci)" = linux/amd64
+          asset=forwardmax-linux-amd64.tar.gz
+          gzip -1 -c amd64.tar > "$asset"
+          archive_hash="$(sha256sum "$asset" | cut -d' ' -f1)"
+          jq -n --arg sha "$SOURCE_SHA" --arg id "$image_id" --arg hash "$archive_hash" \
+            '{source_sha: $sha, platform: "linux/amd64", image_id: $id, archive_sha256: $hash}' > forwardmax-image.json
+          tag="lab-image-${SOURCE_SHA:0:7}"
+          gh release create "$tag" "$asset" forwardmax-image.json \
+            --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --prerelease \
+            --title "Forwardmax verified lab image ${SOURCE_SHA:0:7}" \
+            --notes "Test deployment artifact. Source $SOURCE_SHA. Docker image $image_id. Native build and Linux compatibility gates passed."
