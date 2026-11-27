@@ -285,6 +285,9 @@ jobs:
           node scripts/check-versions.mjs
           assets="$RUNNER_TEMP/release-assets"
           mkdir -p "$assets"
+          for arch in amd64 arm64; do
+            gzip -1 -c "$RUNNER_TEMP/tested-images/$arch.tar" > "$assets/forwardmax-linux-$arch.tar.gz"
+          done
           docker load --input "$RUNNER_TEMP/tested-images/amd64.tar"
           container="$(docker create forwardmax:ci)"
           trap 'docker rm -v "$container" >/dev/null' EXIT
@@ -292,6 +295,12 @@ jobs:
           (cd "$assets"; sha256sum -c SHA256SUMS)
           rm "$assets/SHA256SUMS"
           cp "$RUNNER_TEMP"/tested-images/*.spdx.json "$assets/"
+          bundle="$RUNNER_TEMP/panel-bundle"
+          mkdir -p "$bundle/client"
+          docker cp "$container:/app/dist" "$bundle/dist"
+          docker cp "$container:/app/client/dist" "$bundle/client/dist"
+          cp -a drizzle plugins scripts patches package.json pnpm-lock.yaml pnpm-workspace.yaml LICENSE THIRD_PARTY_NOTICES.md "$bundle/"
+          tar -C "$bundle" -czf "$assets/forwardx-panel-v$version.tar.gz" .
           cp scripts/{install-agent,install-panel-docker,install-panel-local,deploy-forwardmax-vps,upgrade-forwardmax-vps,install-forwardmax-lab}.sh "$assets/"
           git archive --format=tar.gz --prefix="Forwardmax-$version/" "$GITHUB_SHA" > "$assets/forwardmax-source-$version.tar.gz"
           jq -n --arg panel "$version" --arg agent "$(sed -nE 's/^export const AGENT_VERSION = "([^"]+)".*/\1/p' shared/versions.ts)" \

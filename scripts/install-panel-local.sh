@@ -734,6 +734,20 @@ download_panel_bundle() {
     exit 1
   fi
 
+  local expected_hash asset_name="forwardx-panel-v$version.tar.gz"
+  if ! curl -4fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 40     "${url%/*}/SHA256SUMS" -o "$tmp_dir/SHA256SUMS"; then
+    rm -rf -- "$tmp_dir"
+    echo "[ERROR] Forwardmax release checksums are unavailable." >&2
+    return 1
+  fi
+  expected_hash="$(awk -v asset="$asset_name" '$2 == asset || $2 == "*" asset {print $1}' "$tmp_dir/SHA256SUMS")"
+  if [[ ! "$expected_hash" =~ ^[a-f0-9]{64}$ ]] ||
+     ! printf '%s  %s\n' "$expected_hash" "$archive" | sha256sum -c --status; then
+    rm -rf -- "$tmp_dir"
+    echo "[ERROR] Forwardmax panel bundle SHA-256 verification failed." >&2
+    return 1
+  fi
+
   mkdir -p "$APP_DIR"
   rm -rf "$APP_DIR/dist" "$APP_DIR/client" "$APP_DIR/drizzle" "$APP_DIR/plugins" "$APP_DIR/scripts"
   rm -f "$APP_DIR/package.json" "$APP_DIR/pnpm-lock.yaml" "$APP_DIR/pnpm-workspace.yaml"

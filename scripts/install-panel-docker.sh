@@ -16,6 +16,7 @@ EXPLICIT_FORWARDX_IMAGE="${FORWARDX_IMAGE:-}"
 DATA_VOLUME_REUSE_NOTIFIED="false"
 RESOLVED_IMAGE=""
 EXPECTED_PANEL_VERSION=""
+EXPECTED_SOURCE_REVISION=""
 GITHUB_ACCELERATOR_URL=""
 GITHUB_ACCELERATOR_EXPLICIT="false"
 if [ "${FORWARDX_GITHUB_ACCELERATOR_URL+x}" = "x" ]; then
@@ -607,6 +608,10 @@ resolve_image_selection() {
   EXPECTED_PANEL_VERSION=""
 
   if [ -n "$EXPLICIT_FORWARDX_IMAGE" ]; then
+    if [[ ! "$EXPLICIT_FORWARDX_IMAGE" =~ (^|@)sha256:[a-f0-9]{64}$ ]]; then
+      echo "[ERROR] FORWARDX_IMAGE must be an OCI digest or a verified local image ID." >&2
+      return 1
+    fi
     RESOLVED_IMAGE="$EXPLICIT_FORWARDX_IMAGE"
     if [ -n "${FORWARDX_TARGET_VERSION:-}" ]; then
       if ! EXPECTED_PANEL_VERSION="$(resolve_release_version)"; then
@@ -620,7 +625,25 @@ resolve_image_selection() {
     return 1
   fi
   EXPECTED_PANEL_VERSION="$version"
-  RESOLVED_IMAGE="${IMAGE_REPO}:v${version}"
+  if ! command -v python3 >/dev/null; then
+    echo "[ERROR] python3 is required to validate the Forwardmax release manifest." >&2
+    return 1
+  fi
+  local manifest_url="https://github.com/${REPO_SLUG}/releases/download/v${version}/forwardmax-release.json"
+  local manifest selection
+  manifest="$(curl -4fsSL --proto '=https' --proto-redir '=https' --connect-timeout 15 --max-time 40 "$manifest_url")" || return "$ASSETS_PENDING_EXIT_CODE"
+  selection="$(python3 -c '
+import json, re, sys
+version, repository = sys.argv[1:]
+data = json.load(sys.stdin)
+image, revision = data["image"], data["source_sha"]
+if data["panel_version"] != version or not re.fullmatch(re.escape(repository) + r"@sha256:[a-f0-9]{64}", image):
+    sys.exit("Release version or OCI digest is invalid")
+if not re.fullmatch(r"[a-f0-9]{40}", revision):
+    sys.exit("Release source revision is invalid")
+print(image, revision)
+' "$version" "$IMAGE_REPO" <<< "$manifest")" || return 1
+  read -r RESOLVED_IMAGE EXPECTED_SOURCE_REVISION <<< "$selection"
 }
 
 install_base_deps() {
@@ -1018,6 +1041,11 @@ start_panel() {
     exit "$ASSETS_PENDING_EXIT_CODE"
   fi
   assert_target_image_ready "$image" "$expected_version"
+  if [[ -n "$EXPECTED_SOURCE_REVISION" ]] &&
+     [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" != "$EXPECTED_SOURCE_REVISION" ]]; then
+    echo "[ERROR] Forwardmax image revision did not match the release manifest." >&2
+    return 1
+  fi
   pulled_image_id="$(image_id "$image" 2>/dev/null || true)"
   if [ -z "$pulled_image_id" ]; then
     echo "[ERROR] Unable to resolve the pulled image ID: $image"

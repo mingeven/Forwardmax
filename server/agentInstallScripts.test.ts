@@ -225,9 +225,9 @@ test("Agent upgrade atomically normalizes config before replacing and restarting
   const runtimeIndex = upgrade.indexOf("if ! install_runtime; then");
   const configIndex = upgrade.indexOf("if ! normalize_upgrade_agent_config || ! fwx_agent_proxy_save; then");
   const replaceIndex = upgrade.indexOf('mv -f "$AGENT_CANDIDATE" "$GO_AGENT_BIN"');
-  const serviceIndex = upgrade.indexOf("  write_agent_service");
-  const restartIndex = upgrade.indexOf("  start_agent_service");
-  const registerIndex = upgrade.indexOf("  if ! register_agent_once; then");
+  const serviceIndex = upgrade.indexOf("! write_agent_service");
+  const restartIndex = upgrade.indexOf("! start_agent_service");
+  const registerIndex = upgrade.indexOf("! register_agent_once; then");
 
   assert.ok(runtimeIndex >= 0, "upgrade must finish runtime dependencies before config normalization");
   assert.ok(configIndex > runtimeIndex, "config normalization must follow dependency installation");
@@ -258,17 +258,19 @@ test("failed GOST runtime upgrade leaves the installed Agent and FXP in place", 
         detect_arch() { echo amd64; }
         download_release_binary() { printf 'new binary' > "$2"; }
         install_runtime() { return 1; }
+        save_agent_upgrade() { return 0; }
         ${upgrade}
         do_upgrade`,
       encoding: "utf8", timeout: 10000,
       env: { ...process.env, TOKEN: "", RELEASE_VERSION: "2.3.305", PANEL_URL: "https://panel.example.com",
+        CONFIG_DIR: path.join(directory, "config").replace(/\\/g, "/"),
         GO_AGENT_BIN: goAgent.replace(/\\/g, "/"), FXP_BIN: fxp.replace(/\\/g, "/") },
     });
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stdout, /gost runtime 安装失败，保留现有 Agent/);
     assert.equal(fs.readFileSync(goAgent, "utf8"), "old agent");
     assert.equal(fs.readFileSync(fxp, "utf8"), "old FXP");
-    assert.deepEqual(fs.readdirSync(directory).sort(), ["agent", "fxp"]);
+    assert.deepEqual(fs.readdirSync(directory).sort(), ["agent", "config", "fxp"]);
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 

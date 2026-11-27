@@ -378,7 +378,8 @@ test("both installers persist the accelerator and Docker keeps GHCR image pulls 
 
   const imageResolver = section(dockerSource, "resolve_image_selection() {", "install_base_deps() {");
   const panelStarter = section(dockerSource, "start_panel() {", "install_panel() {");
-  assert.match(imageResolver, /RESOLVED_IMAGE="\$\{IMAGE_REPO\}:v\$\{version\}"/);
+  assert.match(imageResolver, /forwardmax-release\.json/);
+  assert.match(imageResolver, /@sha256:/);
   assert.match(panelStarter, /docker pull "\$image"/);
   assert.doesNotMatch(imageResolver, /accelerated_github_url/);
   assert.doesNotMatch(panelStarter, /GITHUB_ACCELERATOR_URL/);

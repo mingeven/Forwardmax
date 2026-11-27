@@ -1,5 +1,5 @@
-export const AGENT_UPGRADE_WAVE_SIZE = 5;
-export const AGENT_UPGRADE_WAVE_INTERVAL_MS = 15_000;
+export const AGENT_UPGRADE_WAVE_SIZE = 1;
+export const AGENT_UPGRADE_WAVE_INTERVAL_MS = 60_000;
 
 export function planAgentUpgradeWaves<T>(
   hosts: T[],

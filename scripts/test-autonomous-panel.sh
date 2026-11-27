@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 image="${1:?Provide the image under test}"
-instance="$(docker run -d --network none "$image")"
+instance="$(docker run -d --network none -e DATABASE_TYPE=sqlite "$image")"
 trap 'docker logs --tail 35 "$instance" >&2 || true; docker rm -fv "$instance" >/dev/null' EXIT
 
 docker exec -i "$instance" node - <<'NODE'

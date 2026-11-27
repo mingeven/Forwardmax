@@ -779,15 +779,21 @@ function dockerImageReference() {
   return String(process.env.FORWARDX_IMAGE || DEFAULT_DOCKER_IMAGE).trim() || DEFAULT_DOCKER_IMAGE;
 }
 
-function dockerImageReferenceForVersion(version: string) {
-  const configuredImage = String(process.env.FORWARDX_IMAGE || "").trim();
-  if (configuredImage) return configuredImage;
-  const image = parseDockerImageReference(DEFAULT_DOCKER_IMAGE);
-  return `${image.registry}/${image.repository}:v${normalizeVersion(version)}`;
+async function dockerImageReferenceForVersion(version: string) {
+  const normalized = normalizeVersion(version);
+  if (!/^\d+\.\d+\.\d+$/.test(normalized)) throw new Error("Invalid panel version");
+  const url = `${REPO_URL}/releases/download/v${normalized}/forwardmax-release.json`;
+  const response = await fetch(url, { signal: AbortSignal.timeout(12_000) });
+  if (!response.ok) throw new Error(`Release manifest HTTP ${response.status}`);
+  const manifest = await response.json() as { panel_version?: string; image?: string };
+  if (manifest.panel_version !== normalized || !/^ghcr\.io\/mingeven\/forwardmax@sha256:[a-f0-9]{64}$/.test(manifest.image || "")) {
+    throw new Error("Invalid Forwardmax release manifest");
+  }
+  return manifest.image!;
 }
 
 function parseDockerImageReference(image: string) {
-  const value = image.replace(/^https?:\/\//i, "").split("@")[0];
+  const [value, digest] = image.replace(/^https?:\/\//i, "").split("@");
   const slashIndex = value.indexOf("/");
   const registry = slashIndex > 0 ? value.slice(0, slashIndex) : "ghcr.io";
   const rest = slashIndex > 0 ? value.slice(slashIndex + 1) : value;
@@ -797,7 +803,7 @@ function parseDockerImageReference(image: string) {
   return {
     registry,
     repository: hasTag ? rest.slice(0, lastColon) : rest,
-    tag: hasTag ? rest.slice(lastColon + 1) : "latest",
+    tag: digest || (hasTag ? rest.slice(lastColon + 1) : ""),
   };
 }
 
@@ -923,7 +929,7 @@ async function ensureUpdateDeployable(
   }
 
   try {
-    const imageRef = dockerImageReferenceForVersion(expected);
+    const imageRef = await dockerImageReferenceForVersion(expected);
     const imageVersion = await fetchDockerImageVersion(imageRef);
     const artifactVersion = imageVersion ? `v${normalizeVersion(imageVersion)}` : null;
     if (imageVersion && compareVersions(imageVersion, expected) >= 0) {
@@ -940,7 +946,7 @@ async function ensureUpdateDeployable(
       ...info,
       deployable: false,
       artifactVersion: null,
-      pendingReason: `已发现新版本 v${expected}，但暂时无法确认 Docker 镜像 ${dockerImageReferenceForVersion(expected)} 是否构建完成：${error?.message || "未知错误"}。可先复制一键升级脚本，若镜像未就绪脚本会提示稍后重试。`,
+      pendingReason: `已发现新版本 v${expected}，但暂时无法确认 Docker 镜像 v${expected} 是否构建完成：${error?.message || "未知错误"}。可先复制一键升级脚本，若镜像未就绪脚本会提示稍后重试。`,
     };
   }
 }
@@ -949,13 +955,13 @@ async function getPanelAssetsPendingReason(targetVersion: string, operationLabel
   const expected = normalizeVersion(targetVersion);
   if (isDockerRuntime()) {
     try {
-      const imageRef = dockerImageReferenceForVersion(expected);
+      const imageRef = await dockerImageReferenceForVersion(expected);
       const imageVersion = await fetchDockerImageVersion(imageRef);
       if (imageVersion && compareVersions(imageVersion, expected) >= 0) return null;
       const artifactVersion = imageVersion ? `v${normalizeVersion(imageVersion)}` : null;
       return `目标${operationLabel}版本 v${expected} 的 Docker 镜像 ${imageRef}${artifactVersion ? ` 当前仍是 ${artifactVersion}` : " 尚未构建完成"}，请稍后重试。`;
     } catch (error: any) {
-      return `暂时无法确认目标${operationLabel}版本 v${expected} 的 Docker 镜像 ${dockerImageReferenceForVersion(expected)} 是否构建完成：${error?.message || "未知错误"}`;
+      return `暂时无法确认目标${operationLabel}版本 v${expected} 的 Docker 镜像 v${expected} 是否构建完成：${error?.message || "未知错误"}`;
     }
   }
 
