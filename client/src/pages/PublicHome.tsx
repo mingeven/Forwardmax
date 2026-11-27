@@ -125,7 +125,7 @@ export default function PublicHome() {
             GitHub
           </a>
           <span className="text-muted-foreground/45">|</span>
-          <a href="https://github.com/mingeven/Forwardmax/blob/v2.3.306/docs/project/USER_MANUAL.md" target="_blank" rel="noopener noreferrer" className="hover:text-foreground">{translateText("使用教程")}</a>
+          <a href="https://github.com/mingeven/Forwardmax/blob/v2.3.307/docs/project/USER_MANUAL.md" target="_blank" rel="noopener noreferrer" className="hover:text-foreground">{translateText("使用教程")}</a>
 
         </div>
       </footer>

@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [2.3.307] - 2026-11-27
+
+- Render regional flags locally and remove obsolete third-party media and Agent download controls.
+- ForwardX FXP runtime `2.2.123`.
+
 ## [2.3.306] - 2026-11-27
 
 - Forwardmax release channel, checksum verification for panel-hosted Agent assets, and opt-in third-party services.

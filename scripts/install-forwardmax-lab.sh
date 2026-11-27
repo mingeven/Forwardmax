@@ -529,6 +529,10 @@ case "$action" in
     [[ "$2" =~ ^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9]{6}$ ]] || fail "Use the backup ID reported by backup or upgrade."
     path="$lab/backups/$2"
     verify_backup "$path" || fail "Backup checksum check failed."
+    if [[ -f "$path/previous-image.tar.gz" ]] &&
+       ! "${docker_cli[@]}" image inspect "$(<"$path/image")" >/dev/null 2>&1; then
+      "${docker_cli[@]}" image load --input "$path/previous-image.tar.gz"
+    fi
     check_image "$(<"$path/image")" || fail "Backup image failed platform validation."
     # A backup can contain a fresh database. Restore under the setup allowlist.
     allowed="$admin"

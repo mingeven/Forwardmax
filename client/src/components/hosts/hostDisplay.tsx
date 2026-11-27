@@ -1,3 +1,4 @@
+import { countryFlagDataUrl } from "@/lib/linkTestNodeMeta";
 import { getFormatLocale, t as translateText } from "@/i18n";
 import { hostRenewalCostSchema } from "@shared/hostRenewalCost";
 const AGENT_UPGRADE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -144,7 +145,7 @@ export function hostRegionText(host: any) {
 
 export function HostRegionBadge({ host, compact = false }: { host: any; compact?: boolean }) {
   const countryCode = String(host.geoCountryCode || "").trim().toLowerCase();
-  const flagUrl = /^[a-z]{2}$/.test(countryCode) ? `https://flagcdn.com/24x18/${countryCode}.png` : "";
+  const flagUrl = countryFlagDataUrl(countryCode);
   const fallbackCode = countryCode.toUpperCase();
   const regionText = hostRegionText(host);
   const hasGeo = !!(flagUrl || regionText);

@@ -28,9 +28,14 @@ ARTIFACTS=()
 fetch_verified() {
   local file="$1" hash="$2" limit="$3"
   [[ "$hash" =~ ^[a-f0-9]{64}$ ]]
-  echo "[runtime] downloading pinned $RELEASE_TAG/$file"
-  curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 180 \
-    --max-filesize "$limit" "$BASE_URL/$file" -o "$DOWNLOAD_TMP/$file"
+  if [[ -n "${FORWARDMAX_RUNTIME_LOCAL_DIR:-}" ]]; then
+    echo "[runtime] checking local archive $file"
+    cp -- "$FORWARDMAX_RUNTIME_LOCAL_DIR/$file" "$DOWNLOAD_TMP/$file"
+  else
+    echo "[runtime] downloading pinned $RELEASE_TAG/$file"
+    curl -4fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 180 \
+      --max-filesize "$limit" "$BASE_URL/$file" -o "$DOWNLOAD_TMP/$file"
+  fi
   printf '%s  %s\n' "$hash" "$DOWNLOAD_TMP/$file" | sha256sum -c -
   ARTIFACTS+=("$file")
 }

@@ -14,6 +14,13 @@ export function countryCodeToEmoji(countryCode: unknown) {
   return String.fromCodePoint(...[...code].map((char) => 127397 + char.charCodeAt(0)));
 }
 
+export function countryFlagDataUrl(countryCode: unknown) {
+  const flag = countryCodeToEmoji(countryCode);
+  if (!flag) return "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="18" viewBox="0 0 24 18"><text x="12" y="14" text-anchor="middle" font-family="system-ui,sans-serif" font-size="16">${flag}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 export function normalizeLinkTestNodeKey(value: unknown) {
   return String(value || "")
     .replace(/^第\s*\d+\s*跳\s*/i, "")

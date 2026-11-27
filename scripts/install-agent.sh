@@ -97,15 +97,15 @@ show_help() {
 
 用法:
   安装 Agent:
-    curl -fsSL https://raw.githubusercontent.com/mingeven/Forwardmax/v2.3.306/scripts/install-agent.sh | \
+    curl -fsSL https://raw.githubusercontent.com/mingeven/Forwardmax/v2.3.307/scripts/install-agent.sh | \
       PANEL_URL="http://your-panel:9810" bash -s -- install YOUR_TOKEN
 
   卸载 Agent:
-    curl -fsSL https://raw.githubusercontent.com/mingeven/Forwardmax/v2.3.306/scripts/install-agent.sh | \
+    curl -fsSL https://raw.githubusercontent.com/mingeven/Forwardmax/v2.3.307/scripts/install-agent.sh | \
       bash -s -- uninstall
 
   升级 Agent:
-    curl -fsSL https://raw.githubusercontent.com/mingeven/Forwardmax/v2.3.306/scripts/install-agent.sh | \
+    curl -fsSL https://raw.githubusercontent.com/mingeven/Forwardmax/v2.3.307/scripts/install-agent.sh | \
       PANEL_URL="http://your-panel:9810" bash -s -- upgrade [YOUR_TOKEN]
 
 参数:

@@ -4,9 +4,9 @@
 
 1. 检查 GitHub Release 的 `forwardmax-release.json`，核对源码 SHA、版本、测试运行链接和镜像摘要。
 2. 保留 `SHA256SUMS`、架构对应的签名软件源配置、二进制、SPDX 清单和对应源码归档。校验从可信 HTTPS 下载的资产与发布清单一致。
-3. 在有访问权的仓库镜像中以 OCI 摘要复制镜像，或从经校验的镜像执行 `docker image save` 后校验归档并妥善保管。把 Agent 工件和部署文件一同归档。
+3. 在有访问权的仓库镜像中以 OCI 摘要复制镜像，或从经校验的镜像执行 `docker image save` 后校验归档并妥善保管。把 Agent 工件和部署文件一同归档。对应架构的 OCI 归档可离线导入。编译时也可设置 `FORWARDMAX_RUNTIME_LOCAL_DIR` 使用自管归档，校验仍使用源码固定摘要。
 4. 部署端记录核对过的镜像摘要及源提交。面板从镜像内目录提供版本化 Agent、FXP、GOST 资产和校验值。
 
-完整性依赖仓库权限、GitHub HTTPS、固定 OCI 摘要和 SHA-256。本轮发布没有配置独立离线签名根，不能据此验证拥有仓库写权限的攻击者造成的替换。旧目录上的额外历史版本需经运营者校验后写入对应版本目录。核心安装失败会报告缺失资产。
+完整性依赖仓库权限、GitHub HTTPS、固定 OCI 摘要和 SHA-256。工作流尝试为 `SHA256SUMS` 生成 GitHub 构建来源证明。此流程没有配置独立离线签名根，不能据此验证拥有仓库写权限的攻击者造成的替换。旧目录上的额外历史版本需经运营者校验后写入对应版本目录。核心安装失败会报告缺失资产。
 
 GOST 镜像托管使用 [runtime-v3.2.6-forwardx.2](https://github.com/mingeven/Forwardmax/releases/tag/runtime-v3.2.6-forwardx.2)。两个原始 Linux 二进制、构建记录和许可证均已从新地址下载并对照锁定摘要。该发布还附带 GOST 固定源码归档及补丁文件。

@@ -1,3 +1,5 @@
+import { APP_VERSION } from "./versions";
+
 export type GithubAcceleratorConfig = {
   enabled?: boolean;
   url?: string | null;
@@ -16,8 +18,8 @@ export type PanelInstallerDeployment = "local" | "docker";
 export type PanelInstallerAction = "install" | "upgrade" | "uninstall";
 
 export const PANEL_INSTALLER_RAW_URLS: Record<PanelInstallerDeployment, string> = {
-  local: "https://raw.githubusercontent.com/mingeven/Forwardmax/v2.3.306/scripts/install-panel-local.sh",
-  docker: "https://raw.githubusercontent.com/mingeven/Forwardmax/v2.3.306/scripts/install-panel-docker.sh",
+  local: `https://raw.githubusercontent.com/mingeven/Forwardmax/v${APP_VERSION}/scripts/install-panel-local.sh`,
+  docker: `https://raw.githubusercontent.com/mingeven/Forwardmax/v${APP_VERSION}/scripts/install-panel-docker.sh`,
 };
 
 export function normalizeGithubAcceleratorUrl(value: unknown) {

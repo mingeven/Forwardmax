@@ -75,7 +75,7 @@ test("Docker install and upgrade carry the resolved release version into verific
   const upgrade = section("upgrade_panel() {", "uninstall_panel() {");
 
   assert.match(resolver, /EXPECTED_PANEL_VERSION="\$version"/);
-  assert.match(resolver, /RESOLVED_IMAGE="\$\{IMAGE_REPO\}:v\$\{version\}"/);
+  assert.match(resolver, /read -r RESOLVED_IMAGE EXPECTED_SOURCE_REVISION/);
   assertBefore(install, "resolve_image_selection", 'image="$RESOLVED_IMAGE"');
   assert.match(install, /start_panel "\$image" "\$EXPECTED_PANEL_VERSION"/);
   assertBefore(upgrade, "resolve_image_selection", 'image="$RESOLVED_IMAGE"');

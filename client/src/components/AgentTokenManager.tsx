@@ -530,7 +530,6 @@ export default function AgentTokenManager({
   const panelUrlUsesLoopback = isLoopbackPanelUrl(commandPanelUrl);
   const githubAcceleratorUrl = normalizeConfigUrl(systemSettings?.githubAccelerator?.url || "");
   const githubAcceleratorActive = !!systemSettings?.githubAccelerator?.enabled && !!githubAcceleratorUrl;
-  const agentPreferPanelInstall = !!systemSettings?.agentPreferPanelInstall;
 
   const deleteTokenMutation = trpc.agentTokens.delete.useMutation({
     onSuccess: (data) => {
@@ -615,7 +614,6 @@ export default function AgentTokenManager({
     const env = [
       githubAcceleratorActive ? "GITHUB_ACCELERATOR_ENABLED=true" : "",
       githubAcceleratorActive ? `GITHUB_ACCELERATOR_URL=${shellQuote(githubAcceleratorUrl)}` : "",
-      agentPreferPanelInstall ? "FORWARDX_AGENT_PANEL_FIRST=true" : "",
     ].filter(Boolean).join(" ");
     const bashPrefix = env ? `${env} bash` : "bash";
     const curlScriptArgs = "--connect-timeout 15 --speed-limit 1024 --speed-time 60";

@@ -483,3 +483,67 @@ test("Agent release always builds the published FXP assets from Go", () => {
   assert.match(script, /CGO_ENABLED=0 GOOS=linux GOARCH="\$goarch"/);
   assert.doesNotMatch(script, /FXP_IMPLEMENTATION|forwardx-fxp-rust|cargo|cross build/);
 });
+
+test("an invalid panel asset digest preserves the installed Agent file", t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "forwardmax-digest-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const destination = path.join(directory, "agent");
+  fs.writeFileSync(destination, "existing agent");
+  const script = generateInstallScript("https://panel.example.com");
+  const helpers = scriptSection(script, "download_panel_binary() {", "download_release_binary() {");
+  const result = spawnSync("bash", ["-es"], {
+    env: { ...process.env, DESTINATION: destination },
+    input: `FORWARDX_CURL_CONNECT_TIMEOUT=3
+FORWARDX_CURL_LOW_SPEED_LIMIT=1
+FORWARDX_CURL_ASSET_LOW_SPEED_TIME=3
+${helpers}
+curl() {
+  for arg in "$@"; do
+    if [[ "$arg" == *.sha256 ]]; then
+      printf '%064d\\n' 0
+      return 0
+    fi
+  done
+  printf '%s' 'tampered payload' > "${"${@: -1}"}"
+  printf 200
+}
+download_panel_binary "https://panel.example.com/test" "$DESTINATION" Agent
+`, encoding: "utf8", timeout: 5000,
+  });
+  if (result.error && (result.error as NodeJS.ErrnoException).code === "ENOENT") {
+    t.skip("Bash unavailable");
+    return;
+  }
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /SHA-256 校验失败/);
+  assert.equal(fs.readFileSync(destination, "utf8"), "existing agent");
+  assert.deepEqual(fs.readdirSync(directory), ["agent"]);
+});
+
+test("Agent upgrade rollback restores previous files and verifies service startup", t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "forwardmax-agent-rollback-"));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const script = generateInstallScript("https://panel.example.com");
+  const helpers = scriptSection(script, "save_agent_upgrade() {", "do_upgrade() {");
+  const result = spawnSync("bash", ["-es"], {
+    env: { ...process.env, TEST_DIR: directory },
+    input: `${helpers}
+agent_upgrade_paths() { printf '%s\\n' "$TEST_DIR/agent" "$TEST_DIR/installation.json"; }
+is_systemd_host() { return 1; }
+start_agent_service() { test "$(cat "$TEST_DIR/agent")" = original; }
+printf original > "$TEST_DIR/agent"
+mkdir "$TEST_DIR/backup"
+save_agent_upgrade "$TEST_DIR/backup"
+printf changed > "$TEST_DIR/agent"
+printf 'temporary-id' > "$TEST_DIR/installation.json"
+rollback_agent_upgrade "$TEST_DIR/backup" yes
+`, encoding: "utf8", timeout: 5000,
+  });
+  if (result.error && (result.error as NodeJS.ErrnoException).code === "ENOENT") {
+    t.skip("Bash unavailable");
+    return;
+  }
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(fs.readFileSync(path.join(directory, "agent"), "utf8"), "original");
+  assert.equal(fs.existsSync(path.join(directory, "installation.json")), false);
+});

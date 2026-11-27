@@ -278,7 +278,7 @@ function toLocalAiProviderConfig(provider: AiProvider, source?: AiProviderServer
 }
 type DdnsProvider = "disabled" | "cloudflare" | "webhook" | "huaweicloud" | "aliyun" | "tencentcloud";
 const ddnsProviders: DdnsProvider[] = ["disabled", "cloudflare", "webhook", "huaweicloud", "aliyun", "tencentcloud"];
-const ddnsDocsUrl = "https://github.com/mingeven/Forwardmax/blob/v2.3.306/docs/guide/ddns.md";
+const ddnsDocsUrl = "https://github.com/mingeven/Forwardmax/blob/v2.3.307/docs/guide/ddns.md";
 const ddnsProviderGuideAnchors: Record<DdnsProvider, string> = {
   disabled: "quick-setup",
   cloudflare: "cloudflare",
@@ -3664,10 +3664,6 @@ function PersonalizationSettingsSection() {
                 <div className="space-y-2">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-sm font-medium">{translateText("自定义链接")}</p>
-                    <Button variant="outline" size="sm" className="w-full gap-1.5 sm:w-auto" asChild>
-                      <a href="https://c.7zz.cn/home?path=cloudreve%3A%2F%2FVaU6%40share" target="_blank" rel="noopener noreferrer">
-                        <ExternalLink className="h-3.5 w-3.5" />{translateText("动态 MP4 视频库")}</a>
-                    </Button>
                   </div>
                   <div className="grid gap-2 lg:grid-cols-[9rem_minmax(0,1fr)_auto]">
                     <Select value={backgroundUrlType} onValueChange={(value) => setBackgroundUrlType(value as PersonalizationBackgroundUrlType)}>
@@ -3900,7 +3896,6 @@ function SystemInfoSection() {
   const [githubAcceleratorEnabled, setGithubAcceleratorEnabled] = useState(false);
   const [githubAcceleratorPanelUpdateEnabled, setGithubAcceleratorPanelUpdateEnabled] = useState(false);
   const [githubAcceleratorUrlInput, setGithubAcceleratorUrlInput] = useState(defaultGithubAcceleratorUrl);
-  const [agentPreferPanelInstall, setAgentPreferPanelInstall] = useState(false);
   const [ddnsEnabled, setDdnsEnabled] = useState(false);
   const [ddnsProvider, setDdnsProvider] = useState<DdnsProvider>("disabled");
   const [ddnsTtl, setDdnsTtl] = useState("600");
@@ -3971,7 +3966,6 @@ function SystemInfoSection() {
       setGithubAcceleratorEnabled(!!settings.githubAccelerator?.enabled);
       setGithubAcceleratorPanelUpdateEnabled(!!settings.githubAccelerator?.panelUpdateEnabled);
       setGithubAcceleratorUrlInput(settings.githubAccelerator?.url || "");
-      setAgentPreferPanelInstall(!!settings.agentPreferPanelInstall);
       setDdnsEnabled(!!settings.ddns?.enabled);
       setDdnsProvider(isDdnsProvider(settings.ddns?.provider) ? settings.ddns.provider : "disabled");
       const ddnsUnifiedTtl = String(settings.ddns?.ttl || settings.ddns?.huaweicloudTtl || settings.ddns?.aliyunTtl || settings.ddns?.tencentcloudTtl || 600);
@@ -4408,7 +4402,6 @@ function SystemInfoSection() {
         url: acceleratorUrl,
         panelUpdateEnabled: githubAcceleratorPanelUpdateEnabled,
       },
-      agentPreferPanelInstall,
     }, {
       onSuccess: async () => {
         await Promise.all([
@@ -5631,13 +5624,6 @@ function SystemInfoSection() {
                 <p className="text-xs text-muted-foreground">{translateText("开启并填写地址后，GitHub 真实地址会拼接在加速地址后面。")}</p>
               </div>
               <Switch className="shrink-0" checked={githubAcceleratorEnabled} onCheckedChange={setGithubAcceleratorEnabled} />
-            </div>
-            <div className="flex items-center justify-between gap-3 rounded-lg border border-border/40 bg-muted/20 p-3">
-              <div className="min-w-0">
-                <p className="text-sm font-medium">{translateText("优先连接面板安装 Agent")}</p>
-                <p className="text-xs text-muted-foreground">{translateText("开启后先从面板拉取安装脚本和 Agent 程序，失败后回退 GitHub。")}</p>
-              </div>
-              <Switch className="shrink-0" checked={agentPreferPanelInstall} onCheckedChange={setAgentPreferPanelInstall} />
             </div>
             <div className="flex items-center justify-between gap-3 rounded-lg border border-border/40 bg-muted/20 p-3 lg:col-span-2">
               <div className="min-w-0">

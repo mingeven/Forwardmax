@@ -1730,7 +1730,7 @@ function DashboardLayoutContent({
             >{translateText("项目地址")}</a>
             <span className="text-muted-foreground/45">|</span>
             <a
-              href="https://github.com/mingeven/Forwardmax/blob/v2.3.306/docs/project/USER_MANUAL.md"
+              href="https://github.com/mingeven/Forwardmax/blob/v2.3.307/docs/project/USER_MANUAL.md"
               target="_blank"
               rel="noopener noreferrer"
               className="transition-colors hover:text-foreground"

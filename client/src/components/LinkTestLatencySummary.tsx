@@ -1,7 +1,7 @@
 import { t as translateText } from "@/i18n";
 import { LatencyRating } from "@/components/LatencyRating";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { countryCodeToEmoji, type LinkTestNodeMeta } from "@/lib/linkTestNodeMeta";
+import { countryCodeToEmoji, countryFlagDataUrl, type LinkTestNodeMeta } from "@/lib/linkTestNodeMeta";
 import { cn } from "@/lib/utils";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
@@ -841,7 +841,7 @@ export function LinkTestProbeView({
   };
   const renderFlag = (meta?: LinkTestNodeMeta) => {
     const countryCode = String(meta?.countryCode || "").trim().toUpperCase();
-    const flagUrl = /^[A-Z]{2}$/.test(countryCode) ? `https://flagcdn.com/24x18/${countryCode.toLowerCase()}.png` : "";
+    const flagUrl = countryFlagDataUrl(countryCode);
     const metaEmoji = String(meta?.emoji || "").trim();
     const fallbackFlag = countryCodeToEmoji(countryCode)
       || (/^\p{Regional_Indicator}{2}$/u.test(metaEmoji) ? metaEmoji : "");

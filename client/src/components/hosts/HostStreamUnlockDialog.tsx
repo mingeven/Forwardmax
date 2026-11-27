@@ -1,3 +1,4 @@
+import { countryFlagDataUrl } from "@/lib/linkTestNodeMeta";
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Play, TvMinimalPlay } from "lucide-react";
 import { t } from "@/i18n";
@@ -89,7 +90,7 @@ function normalizeRegion(value: unknown) {
 }
 
 function regionFlagUrl(region: string) {
-  return `https://flagcdn.com/24x18/${region.toLowerCase()}.png`;
+  return countryFlagDataUrl(region);
 }
 
 function accessibleStatus(status: string) {

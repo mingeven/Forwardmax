@@ -1,3 +1,4 @@
+import { countryFlagDataUrl } from "@/lib/linkTestNodeMeta";
 import { t as translateText } from "@/i18n";
 import DeckGL from "@deck.gl/react";
 import { GeoJsonLayer, LineLayer, ScatterplotLayer, TextLayer } from "@deck.gl/layers";
@@ -89,7 +90,7 @@ function hostCountryCode(host: any) {
 
 function hostFlagUrl(host: any) {
   const countryCode = hostCountryCode(host).toLowerCase();
-  return /^[a-z]{2}$/.test(countryCode) ? `https://flagcdn.com/24x18/${countryCode}.png` : "";
+  return countryFlagDataUrl(countryCode);
 }
 
 function hostMapLabel(host: any) {

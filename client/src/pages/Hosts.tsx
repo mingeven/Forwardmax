@@ -1,3 +1,4 @@
+import { countryFlagDataUrl } from "@/lib/linkTestNodeMeta";
 import { getFormatLocale } from "@/i18n";
 import { hostNetworkSpeed, stampHostNetworkMetrics } from "@shared/hostNetworkSpeed";
 import { t as translateText } from "@/i18n";
@@ -244,7 +245,7 @@ function hostCountryCode(host: any) {
 
 function hostFlagUrl(host: any) {
   const countryCode = hostCountryCode(host).toLowerCase();
-  return /^[a-z]{2}$/.test(countryCode) ? `https://flagcdn.com/24x18/${countryCode}.png` : "";
+  return countryFlagDataUrl(countryCode);
 }
 
 function hostGlobeLabel(host: any) {
