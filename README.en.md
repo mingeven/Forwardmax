@@ -1,15 +1,17 @@
-# ForwardX Forwarding Management Panel
+# Forwardmax Network Forwarding Panel
+
+Forwardmax is based on ForwardX and retains its AGPL-3.0 license and third-party notices. Use the reviewed digest and test results in the [Forwardmax deployment guide](docs/project/DEPLOYMENT.md).
 
 [简体中文](README.md) | [English](README.en.md)
 
 Manage port forwarding, encrypted tunnels, failover, users and plans across Linux servers through lightweight agents. The panel manages configuration; forwarding runtimes on managed hosts carry business traffic. The panel does not store host SSH keys.
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
-[![Latest Release](https://img.shields.io/github/v/release/poouo/Forwardx?display_name=tag&sort=semver)](https://github.com/poouo/Forwardx/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/mingeven/Forwardmax?include_prereleases&display_name=tag&sort=semver)](https://github.com/mingeven/Forwardmax/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22+-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 
-[Documentation (Chinese)](https://poouo.github.io/Forwardx/) · [Downloads](https://github.com/poouo/Forwardx/releases/latest) · [English changelog](CHANGELOG.en.md) · [中文更新日志](CHANGELOG.md) · [Telegram Group](https://t.me/ForwardX_panel)
+[Documentation (Chinese)](docs/project/USER_MANUAL.md) · [Downloads](https://github.com/mingeven/Forwardmax/releases) · [English changelog](CHANGELOG.en.md) · [中文更新日志](CHANGELOG.md)
 
 > New features need a panel and Agent release that includes them. See [version guidance](docs/guide/releases.md) for how component versions line up.
 
@@ -37,9 +39,7 @@ Run the commands below as root, or replace `bash` after the pipe with `sudo bash
 
 ### Docker installation
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-panel-docker.sh | bash -s -- install --language en
-```
+[Verified installation and upgrade commands](docs/project/DEPLOYMENT.md)
 
 Installs to `/opt/forwardx-docker` with a container named `forwardx-panel`; the host port maps to container port `3000`. Database settings, the SQLite file and other data live in a Docker named volume mounted at `/data`, **not under the deployment directory**.
 
@@ -47,9 +47,7 @@ The official Docker installer automatically installs and enables host time synch
 
 ### Linux local installation
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-panel-local.sh | bash -s -- install --language en
-```
+[Verified installation and upgrade commands](docs/project/DEPLOYMENT.md)
 
 Installs to `/opt/forwardx-panel` with data in its `data` directory and a service named `forwardx-panel`. systemd, OpenRC and SysV are supported. The installer sets up Node.js 22+ and pnpm for you.
 
@@ -112,7 +110,7 @@ Downloading the install script and running it are two steps, and **both need the
 
 ```bash
 curl --proxy 'socks5h://127.0.0.1:1080' -fsSL \
-  https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-agent.sh \
+  https://panel.example.com/api/agent/install.sh \
   -o /tmp/forwardx-install-agent.sh
 
 PANEL_URL='https://panel.example.com' bash /tmp/forwardx-install-agent.sh \
@@ -142,13 +140,7 @@ fwxm agent upgrade
 
 For older deployments without `fwxm`:
 
-```bash
-# Docker panel
-curl -fsSL https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-panel-docker.sh | bash -s -- upgrade
-
-# Local panel
-curl -fsSL https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-panel-local.sh | bash -s -- upgrade
-```
+[Verified installation and upgrade commands](docs/project/DEPLOYMENT.md)
 
 An upgrade restarts the service or recreates the container, so the panel is briefly unavailable; upgrading an Agent can briefly interrupt forwarding on that host. The scripts keep your data and core settings but rewrite `.env` and the Compose file, so back up any custom variables, mounts or service settings and check them afterwards. Once the database schema has been upgraded you cannot simply switch back to the old program; restore the pre-upgrade backup to roll back.
 
@@ -172,7 +164,7 @@ See the [full index](docs/guide/index.md). The interface is available in Simplif
 
 ## Mobile clients
 
-Download the Android APK or the iOS `forwardx-ios-v<version>-unsigned.ipa` from [GitHub Releases](https://github.com/poouo/Forwardx/releases/latest). The IPA is **unsigned**: sign and install it yourself (iOS/iPadOS 15+). There is no App Store or TestFlight build.
+Download the Android APK or the iOS `forwardx-ios-v<version>-unsigned.ipa` from [GitHub Releases](https://github.com/mingeven/Forwardmax/releases). The IPA is **unsigned**: sign and install it yourself (iOS/iPadOS 15+). There is no App Store or TestFlight build.
 
 Android and iOS share one app version number, which is independent of the panel and Agent versions. See [mobile clients](docs/guide/mobile-app.md).
 

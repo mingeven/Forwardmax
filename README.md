@@ -1,15 +1,17 @@
-# ForwardX 转发管理面板
+# Forwardmax 转发管理平台
+
+Forwardmax 基于上游 ForwardX，保留 AGPL-3.0 许可证与第三方开源声明。 部署参考 [Forwardmax 部署文档](docs/project/DEPLOYMENT.md) 中的镜像摘要与验收范围。
 
 [简体中文](README.md) | [English](README.en.md)
 
 通过轻量 Agent 统一管理多台 Linux 服务器的端口转发、加密隧道、故障转移、用户与套餐。面板负责管理，业务流量由被管理主机上的运行时转发；面板不保存主机 SSH 密钥。
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
-[![Latest Release](https://img.shields.io/github/v/release/poouo/Forwardx?display_name=tag&sort=semver)](https://github.com/poouo/Forwardx/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/mingeven/Forwardmax?include_prereleases&display_name=tag&sort=semver)](https://github.com/mingeven/Forwardmax/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22+-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 
-[使用文档](https://poouo.github.io/Forwardx/) · [发布下载](https://github.com/poouo/Forwardx/releases/latest) · [中文更新日志](CHANGELOG.md) · [English changelog](CHANGELOG.en.md) · [Telegram 群组](https://t.me/ForwardX_panel)
+[使用文档](docs/project/USER_MANUAL.md) · [发布下载](https://github.com/mingeven/Forwardmax/releases) · [中文更新日志](CHANGELOG.md) · [English changelog](CHANGELOG.en.md)
 
 > 新功能需要对应版本的面板和 Agent，各组件的版本对应关系见 [版本说明](docs/guide/releases.md)。
 
@@ -37,9 +39,7 @@
 
 ### Docker 安装
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-panel-docker.sh | bash -s -- install --language zh-CN
-```
+[已校验的安装与升级命令](docs/project/DEPLOYMENT.md)
 
 默认安装到 `/opt/forwardx-docker`，容器名 `forwardx-panel`，宿主机端口映射到容器的 `3000`。数据库配置、SQLite 文件等数据保存在挂载到容器 `/data` 的 Docker 命名卷里，**不在部署目录下**。
 
@@ -47,9 +47,7 @@ curl -fsSL https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install
 
 ### Linux 本地安装
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-panel-local.sh | bash -s -- install --language zh-CN
-```
+[已校验的安装与升级命令](docs/project/DEPLOYMENT.md)
 
 默认安装到 `/opt/forwardx-panel`，数据在其中的 `data` 目录，服务名 `forwardx-panel`，支持 systemd / OpenRC / SysV。安装器会自动准备 Node.js 22+ 和 pnpm。
 
@@ -112,7 +110,7 @@ fwxm agent upgrade
 
 ```bash
 curl --proxy 'socks5h://127.0.0.1:1080' -fsSL \
-  https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-agent.sh \
+  https://panel.example.com/api/agent/install.sh \
   -o /tmp/forwardx-install-agent.sh
 
 PANEL_URL='https://panel.example.com' bash /tmp/forwardx-install-agent.sh \
@@ -142,13 +140,7 @@ fwxm agent upgrade
 
 没有 `fwxm` 的旧部署：
 
-```bash
-# Docker 面板
-curl -fsSL https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-panel-docker.sh | bash -s -- upgrade
-
-# 本地面板
-curl -fsSL https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install-panel-local.sh | bash -s -- upgrade
-```
+[已校验的安装与升级命令](docs/project/DEPLOYMENT.md)
 
 升级会重启服务或重建容器，期间面板不可用；升级 Agent 可能短暂中断该主机上的转发。脚本保留数据和核心配置，但会重写 `.env` 和 Compose 文件，自己加过的环境变量、挂载和服务配置要先备份，升级后核对。数据库结构升级后不能直接换回旧版程序，需要回退时请恢复升级前的备份。
 
@@ -170,7 +162,7 @@ curl -fsSL https://raw.githubusercontent.com/poouo/Forwardx/main/scripts/install
 
 ## 移动客户端
 
-在 [GitHub Releases](https://github.com/poouo/Forwardx/releases/latest) 下载 Android APK 或 iOS 的 `forwardx-ios-v版本-unsigned.ipa`。IPA **未签名**，需要自行签名后安装（iOS / iPadOS 15+），不提供 App Store 或 TestFlight 版本。
+在 [GitHub Releases](https://github.com/mingeven/Forwardmax/releases) 下载 Android APK 或 iOS 的 `forwardx-ios-v版本-unsigned.ipa`。IPA **未签名**，需要自行签名后安装（iOS / iPadOS 15+），不提供 App Store 或 TestFlight 版本。
 
 Android 和 iOS 使用同一个 App 版本号，与面板、Agent 的版本号无关。详见 [移动客户端](docs/guide/mobile-app.md)。
 

@@ -17,14 +17,11 @@ bash scripts/install-forwardmax-lab.sh preflight panel.example.com 192.0.2.10 19
 预检通过后在授权主控运行安装命令：
 
 ```bash
-sudo bash scripts/install-forwardmax-lab.sh install panel.example.com 192.0.2.10 198.51.100.20
+sudo bash scripts/install-forwardmax-lab.sh install panel.example.com 192.0.2.10 198.51.100.20 \
+  ghcr.io/mingeven/forwardmax@sha256:fb0bb4114f8f8da748d1ebb4da3e8616bd9c00423818a36d916d7f56864be863
 ```
 
-脚本使用独立的 Docker Compose 实例和持久存储。面板后端在独立容器网络，宿主仅发布 IPv4 的 HTTPS 反代及证书验证所需端口。默认镜像是**上游 ForwardX v2.3.305**，固定多架构摘要如下：
-
-```text
-ghcr.io/poouo/forwardx@sha256:1502c87b102ab7dffbe80db62e4fa4b4a806b6e37ae7da6418d550ed0adb0622
-```
+脚本使用独立的 Docker Compose 实例和持久存储。面板后端在独立容器网络，宿主仅发布 IPv4 的 HTTPS 反代及证书验证所需端口。上例使用 Forwardmax v2.3.307 测试镜像。此前基线使用的上游 ForwardX 固定摘要保留在第二阶段历史记录。
 
 用授权来源打开 `https://panel.example.com`，在网页向导选择 SQLite，保留默认路径 `/data/forwardx.db`，再通过向导设置唯一管理员密码。如向导要求重启服务，运行 `sudo bash scripts/install-forwardmax-lab.sh restart`。确认健康、重新登录并验证 HTTPS。如需允许其他来源访问或接入测试节点，执行 `sudo bash scripts/install-forwardmax-lab.sh open`。该命令在确认 SQLite 与管理员均已初始化后开放 IPv4 HTTPS 入口。安装过程中的来源限制用于保护首次初始化。
 
@@ -33,7 +30,9 @@ ghcr.io/poouo/forwardx@sha256:1502c87b102ab7dffbe80db62e4fa4b4a806b6e37ae7da6418
 已有 Caddy 或 Nginx 时使用共享模式。以下单条命令预备 Forwardmax 和两种反代配置，只绑定自己的 IPv4 回环端口。示例中 `192.0.2.10` 是 VPS 上的 IPv4，`198.51.100.20` 是管理员公网来源。端口省略时使用 9810。
 
 ```bash
-sudo bash scripts/install-forwardmax-lab.sh install admin.ops.panel.example.com 192.0.2.10 198.51.100.20 --mode shared --port 9810 --accept-test-risk
+sudo bash scripts/install-forwardmax-lab.sh install admin.ops.panel.example.com 192.0.2.10 198.51.100.20 \
+  ghcr.io/mingeven/forwardmax@sha256:fb0bb4114f8f8da748d1ebb4da3e8616bd9c00423818a36d916d7f56864be863 \
+  --mode shared --port 9810 --accept-test-risk
 ```
 
 可把 `install` 换为 `preflight` 先检查 Docker、Caddy/Nginx 的可见实例以及 TCP 80、443 和指定回环端口。选择未占用的端口。公网域名支持多级标签，国际化域名使用 Punycode。主机名大小写和 DNS 末尾的根点会规范化。
@@ -78,3 +77,25 @@ GitHub Actions 启用时，第二阶段分支推送触发 amd64/arm64 原生构�
 主控 HTTPS 和管理员登录通过后，在面板为 B、C 分别生成节点安装命令，核对命令中的主控域名、节点用途和版本。通过安全渠道在授权的节点执行。Agent 发起到主控的 HTTPS 控制连接。业务 TCP/UDP 监听及隧道端口根据单次测试配置记录。先核对 systemd 单元、在线状态和速率，再按[第二阶段验收清单](PHASE_02_ACCEPTANCE.md)执行有限负载和规则测试。日志采用 `journalctl -u <确认的Agent单元> --since <起始时间>`，提交前脱敏。
 
 原版部署、备份及节点说明见 [Docker 指南](../guide/deploy-docker.md)、[升级备份](../guide/upgrade-backup.md) 和 [Agent 指南](../guide/agent.md)。
+
+## 当前测试主控升级
+
+对已经初始化的 SQLite 测试面板，使用下面的完整命令。它锁定源码包 SHA-256、GHCR 镜像摘要和源码提交。升级期间主控会短暂停止以保存一致性数据库。共享 Caddy 站点和现有管理员继续使用原设置。脚本检查恢复后的数据库、管理员和 HTTPS。失败时查看输出中的备份 ID。[测试发布 v2.3.307](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.307)
+
+```bash
+(
+  set -euo pipefail
+  work="$(mktemp -d)"
+  trap 'rm -rf -- "$work"' EXIT
+  curl -4fsSL --retry 3 --proto '=https' --proto-redir '=https' \
+    https://github.com/mingeven/Forwardmax/releases/download/v2.3.307/forwardmax-source-2.3.307.tar.gz \
+    -o "$work/forwardmax-source-2.3.307.tar.gz"
+  printf '%s  %s\n' '62d729b496b3269ef5fd3f11156d0181b9ef889937d30be49c509a0963ca34ae' "$work/forwardmax-source-2.3.307.tar.gz" | sha256sum -c -
+  tar -xzf "$work/forwardmax-source-2.3.307.tar.gz" -C "$work"
+  sudo bash "$work/Forwardmax-2.3.307/scripts/upgrade-forwardmax-vps.sh" \
+    'ghcr.io/mingeven/forwardmax@sha256:fb0bb4114f8f8da748d1ebb4da3e8616bd9c00423818a36d916d7f56864be863' \
+    'b408379fd3d4afbec63439f35ad0dc67acae797c'
+)
+```
+
+进入面板后使用原有管理员登录。查看 `/api/database-health` 和面板版本。手动回退时在同一份源码内执行 `sudo bash scripts/install-forwardmax-lab.sh rollback 备份ID`，核对账户和 HTTPS 后执行 `sudo bash scripts/install-forwardmax-lab.sh open`。VPS 自带测试代理、现有其他容器及宿主机全局网络配置沿用现状。

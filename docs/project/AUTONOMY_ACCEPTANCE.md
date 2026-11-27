@@ -19,7 +19,14 @@
 | 兼容性 | CI 采用原生 AMD64/ARM64 runner，使用网络隔离的 Ubuntu 20.04/22.04/24.04 和 Debian 11/12/13 容器。验证实际 TCP/UDP 引擎路径、保持现有连接与规则配置恢复。 | 容器用户态兼容性与真实 VPS 宿主认证分别记录。 |
 | 升级恢复 | 运行了无网络 Agent 资产篡改拒绝以及失败恢复原文件的测试，临时维护数据验证了面板备份、镜像归档及摘要拒绝。 | 使用测试数据及 Docker 桩。测试 VPS 的原管理员、真实数据和反代恢复仍需在获授权的现场运行验证。 |
 
-已发布的 v2.3.306 自主测试工件由 GitHub 原生双架构流程和 12 项发行版用户态测试共同验证。CI [45975573743](https://github.com/mingeven/Forwardmax/actions/runs/45975573743)，[发布](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.306)。
+## 测试发布
+
+- 版本 v2.3.307，Agent v2.2.217，FXP v2.2.123，GOST `3.2.6-forwardx.2`。
+- 发布源码提交 `b408379fd3d4afbec63439f35ad0dc67acae797c`。原生 AMD64/ARM64 镜像、兼容性矩阵、发布工件及 GitHub 构建来源证明步骤通过。[CI](https://github.com/mingeven/Forwardmax/actions/runs/45976381914) [发布](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.307)
+- 多架构镜像 `ghcr.io/mingeven/forwardmax@sha256:fb0bb4114f8f8da748d1ebb4da3e8616bd9c00423818a36d916d7f56864be863`。已独立查询 GHCR 清单，确认同时包含 `linux/amd64` 与 `linux/arm64`。
+- 下载的源码归档 SHA-256 为 `62d729b496b3269ef5fd3f11156d0181b9ef889937d30be49c509a0963ca34ae`。源码、升级入口、发行清单和两个 SPDX 2.3 文件均对照发布摘要验证。两个 SPDX 文件分别列出 1350 个软件包。另行下载并检验 AMD64/ARM64 的六个 Agent、FXP、GOST 二进制与两份离线镜像归档。
+- 现有主控一键升级命令见 [部署](DEPLOYMENT.md#当前测试主控升级)。新节点使用 [面板生成的接入命令](USER_MANUAL.md#新增-agent)。
+
 
 ## 待验收
 
