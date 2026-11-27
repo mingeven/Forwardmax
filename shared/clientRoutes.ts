@@ -26,6 +26,10 @@ export const clientRoutes = [
   { path: "/affiliates", page: "Affiliates", dashboard: true },
   { path: "/affiliate-management", page: "Affiliates", dashboard: true, admin: true },
   { path: "/settings", page: "Settings", dashboard: true, admin: true },
+  { path: "/monitoring/hosts", page: "Monitoring", dashboard: true, admin: true },
+  { path: "/monitoring/rules", page: "Monitoring", dashboard: true, admin: true },
+  { path: "/monitoring/links", page: "Monitoring", dashboard: true, admin: true },
+  { path: "/monitoring/events", page: "Monitoring", dashboard: true, admin: true },
   { path: "/operations", page: "Operations", dashboard: true, admin: true },
   { path: "/custom-pages/", page: "CustomSidebarPage", dashboard: true, prefix: true },
 ] as const;

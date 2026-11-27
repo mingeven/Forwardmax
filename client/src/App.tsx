@@ -29,6 +29,7 @@ const CustomSidebarPage = pageComponent("CustomSidebarPage");
 const EmailSettingsPage = pageComponent("EmailSettings");
 const ForwardGroupsPage = pageComponent("ForwardGroups");
 const HomePage = pageComponent("Home");
+const MonitoringPage = pageComponent("Monitoring");
 const OperationsPage = pageComponent("Operations");
 const HomepagePreviewPage = pageComponent("HomepagePreview");
 const HostMonitorPage = pageComponent("HostMonitor");
@@ -139,6 +140,10 @@ function Router() {
       <Route path="/affiliates">{routeComponent(AffiliatesPage)}</Route>
       <Route path="/affiliate-management">{() => <AdminRoute component={() => <AffiliatesPage admin />} />}</Route>
       <Route path="/settings">{() => <AdminRoute component={SettingsPage} />}</Route>
+      <Route path="/monitoring/hosts">{() => <AdminRoute component={MonitoringPage} />}</Route>
+      <Route path="/monitoring/rules">{() => <AdminRoute component={MonitoringPage} />}</Route>
+      <Route path="/monitoring/links">{() => <AdminRoute component={MonitoringPage} />}</Route>
+      <Route path="/monitoring/events">{() => <AdminRoute component={MonitoringPage} />}</Route>
       <Route path="/operations">{() => <AdminRoute component={OperationsPage} />}</Route>
       <Route path="/custom-pages/:pageId">
         {(params) => <CustomSidebarPage pageId={params.pageId} />}

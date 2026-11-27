@@ -299,6 +299,7 @@ export async function monitorOverview(page = 0, ipPage = 0) {
 
 export async function cleanMonitorHistory() {
   const cutoff = Math.floor(Date.now() / 1000) - 30 * 86400;
+  await executeRaw(`DELETE FROM ${q("monitoring_events")} WHERE ${q("createdAt")} < ?`, [cutoff]);
   await executeRaw(`DELETE FROM ${q("operations_alert_events")} WHERE ${q("createdAt")} < ?`, [cutoff]);
   await executeRaw(`DELETE FROM ${q("operations_alert_state")} WHERE ${q("lastSeen")} < ?`, [cutoff]);
   await executeRaw(`DELETE FROM ${q("resource_alert_service_state")} WHERE ${q("lastSeen")} < ?`, [cutoff]);

@@ -64,6 +64,7 @@ import {
 import { effectiveTunnelProxyProtocolOptions, gostProxyProtocolMetadata, gostTunnelProxyProtocolPlan, resolveRuleProxyProtocolOptions } from "./gostProxyProtocol";
 import { planGostTunnelExitRelay, planGostTunnelHopRelay, planGostTunnelRuleProtocol } from "./gostTunnelProtocol";
 import { hostNetworkLive } from "./hostNetworkLive";
+import { monitoringLive } from "./monitoringLive";
 import {
   buildCountingChainCmds,
   buildCountingCleanupCmds,
@@ -1459,7 +1460,12 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
         });
     }
     const panelMigration = await getPanelMigrationAgentDirective(Number(host.id));
-    res.json(buildPresenceAgentHeartbeatResponse({ panelMigration, metricsWatching: isHostMetricsWatching(host.id) }));
+    const monitoringRequested = monitoringLive.watching(Number(host.id));
+    if (monitoringRequested && req.body?.monitoringSample) {
+      monitoringLive.record(Number(host.id), req.body.monitoringSample);
+    }
+    const presence = buildPresenceAgentHeartbeatResponse({ panelMigration, metricsWatching: isHostMetricsWatching(host.id) });
+    res.json(monitoringRequested ? { ...presence, monitoringRequested, nextPresenceInterval: 3 } : presence);
   } catch (error) {
     if (respondAgentDatabaseBusy(error, res)) return;
     console.error("[Agent Presence] Error:", error);

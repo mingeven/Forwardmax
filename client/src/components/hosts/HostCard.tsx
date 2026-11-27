@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import { t as translateText } from "@/i18n";
 import HostLoad from "./HostLoad";
 import { formatHostLoad } from "@shared/hostLoad";
@@ -417,6 +418,7 @@ export default function HostCard({
       )}
       {renewalCostBadge}
       <span className="ml-auto shrink-0 whitespace-nowrap text-right font-medium tabular-nums">{formatUptime(uptime)}</span>
+      <Link className="text-primary hover:underline" href={`/monitoring/hosts?hostId=${host.id}`}>{translateText("监控详情")}</Link>
     </div>
   );
   const agentNeedsUpdate = isAgentVersionBehind(host.agentVersion, latestAgentVersion);

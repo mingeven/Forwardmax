@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "feature/phase-02-*"
+      - "feature/phase-03-monitoring"
       - "feature/forwardmax-autonomy"
   pull_request:
     paths:
@@ -73,6 +74,7 @@ jobs:
             node --import tsx --test \
               server/linkSpeed.test.ts \
               server/runtimeFailoverIntegration.test.ts \
+              server/monitoringLive.test.ts \
               server/agentInstallation.test.ts \
               server/agentInstallScripts.test.ts \
               server/agentCrypto.test.ts \

@@ -1,3 +1,5 @@
+import { useSearch } from "wouter";
+import MonitoringCapacityForm from "@/components/MonitoringCapacityForm";
 import { countryFlagDataUrl } from "@/lib/linkTestNodeMeta";
 import { getFormatLocale } from "@/i18n";
 import { hostNetworkSpeed, stampHostNetworkMetrics } from "@shared/hostNetworkSpeed";
@@ -1021,7 +1023,7 @@ type HostViewMode = "card" | "compact-card" | "table" | "map" | "flat-map";
 type HostPageSize = 12 | 24 | 36 | 48;
 type HostManageTab = "hosts" | "groups" | "services" | "tokens";
 type HostManageFilterStats = { filtered: number; total: number };
-type HostDialogTab = "basic" | "other";
+type HostDialogTab = "basic" | "other" | "capacity";
 
 const HOST_MANAGE_TABS_ADMIN = ["hosts", "groups", "tokens", "services"] as const;
 const HOST_MANAGE_TABS_USER = ["hosts"] as const;
@@ -1045,6 +1047,7 @@ const HOST_MANAGE_FILTER_CONFIG: Record<HostManageTab, { placeholder: string; un
 const HOST_DIALOG_TABS = [
   { value: "basic", label: translateText("基础信息"), icon: Server },
   { value: "other", label: translateText("其他配置"), icon: Gauge },
+  { value: "capacity", label: translateText("带宽容量"), icon: RadioTower },
 ] as const;
 
 const HOST_MANAGE_TAB_STORAGE_KEY = "forwardx.hosts.manageTab";
@@ -1802,6 +1805,23 @@ function HostsContent() {
     }
   };
 
+  const hostSearchParams = useSearch();
+  const requestedHostId = Number(new URLSearchParams(hostSearchParams).get("hostId"));
+  const openedHostId = useRef(0);
+  useEffect(() => {
+    if (!Number.isSafeInteger(requestedHostId) || requestedHostId < 1) {
+      openedHostId.current = 0;
+      return;
+    }
+    if (requestedHostId !== openedHostId.current) {
+      openedHostId.current = requestedHostId;
+      void openMapHostEdit({ id: requestedHostId });
+    }
+  }, [requestedHostId]);
+
+  const hostCapacity = trpc.monitoring.hostCapacity.useQuery({ hostId: editingId ?? 1 }, {
+    enabled: showDialog && editingId !== null && hostDialogTab === "capacity",
+  });
   const handleSubmit = () => {
     if (form.agentPanelUrlEnabled && !form.agentPanelUrl.trim()) {
       toast.error(translateText("请填写 Agent 面板连接地址")); return;
@@ -3036,8 +3056,8 @@ function HostsContent() {
             onValueChange={(value) => setHostDialogTab(value as HostDialogTab)}
             className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] gap-3 overflow-hidden"
           >
-            <TabsList className="grid h-auto w-full grid-cols-2 gap-1 rounded-md bg-muted/50 p-1">
-              {HOST_DIALOG_TABS.map((item) => {
+            <TabsList className={`grid h-auto w-full gap-1 rounded-md bg-muted/50 p-1 ${editingId ? "grid-cols-3" : "grid-cols-2"}`}>
+              {HOST_DIALOG_TABS.filter(item => item.value !== "capacity" || editingId).map((item) => {
                 const Icon = item.icon;
                 return (
                   <TabsTrigger key={item.value} value={item.value} className="min-w-0 gap-2 px-3 py-1.5 text-sm">
@@ -3183,6 +3203,10 @@ function HostsContent() {
                 )}
               </TabsContent>
 
+              <TabsContent value="capacity" className="m-0 py-2 !animate-none">
+                {editingId && hostCapacity.data && <MonitoringCapacityForm key={editingId} hostId={editingId} config={hostCapacity.data} />}
+                {hostCapacity.error && <p className="text-sm text-destructive">{hostCapacity.error.message}</p>}
+              </TabsContent>
               <TabsContent value="other" className="m-0 !animate-none">
                 <section className="space-y-3">
                   <div className="mb-2 flex items-center justify-between gap-3">

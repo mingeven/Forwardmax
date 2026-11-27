@@ -28,6 +28,7 @@ const imports = {
   Affiliates: () => import("../pages/Affiliates"),
   Settings: () => import("../pages/Settings"),
   Operations: () => import("../pages/Operations"),
+  Monitoring: () => import("../pages/Monitoring"),
   CustomSidebarPage: () => import("../pages/CustomSidebarPage"),
   HostMonitor: () => import("../pages/HostMonitor"),
 } satisfies Record<ClientPage, () => Promise<{ default: ComponentType<any> }>>;

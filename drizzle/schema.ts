@@ -237,6 +237,7 @@ export type AuthSession = typeof authSessions.$inferSelect;
 export type InsertAuthSession = typeof authSessions.$inferInsert;
 
 export const hosts = table("hosts", {
+  monitoringConfig: text("monitoringConfig"),
   id: serial("id"),
   name: text("name").notNull(),
   ip: text("ip").notNull(),
@@ -391,6 +392,7 @@ export const ruleGroupMembers = table("rule_group_members", {
 });
 
 export const forwardRules = table("forward_rules", {
+  monitoringBusinessId: int("monitoringBusinessId"),
   id: serial("id"),
   hostId: int("hostId").notNull(),
   name: text("name").notNull(),
@@ -452,6 +454,28 @@ export const forwardRules = table("forward_rules", {
 });
 export type ForwardRule = typeof forwardRules.$inferSelect;
 export type InsertForwardRule = typeof forwardRules.$inferInsert;
+
+export const monitoringBusinesses = table("monitoring_businesses", {
+  id: serial("id"),
+  code: varchar("code", { length: 64 }).notNull().unique(),
+  name: text("name").notNull(),
+  studio: text("studio"),
+  notes: text("notes"),
+  normalMbps: real("normalMbps"),
+  peakMbps: real("peakMbps"),
+  enabled: boolean("enabled").notNull().default(true),
+  priority: int("priority").notNull().default(0),
+});
+
+export const monitoringEvents = table("monitoring_events", {
+  id: serial("id"),
+  businessId: int("businessId"),
+  ruleId: int("ruleId"),
+  hostId: int("hostId"),
+  type: varchar("type", { length: 32 }).notNull(),
+  details: text("details"),
+  createdAt: epoch("createdAt").notNull().default(nowDefault()),
+});
 
 export const forwardGroups = table("forward_groups", {
   id: serial("id"),

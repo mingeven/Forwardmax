@@ -30,6 +30,7 @@ import {
 import { useTheme } from "@/contexts/ThemeContext";
 import {
   LayoutDashboard,
+  Activity,
   LogOut,
   PanelLeft,
   Server,
@@ -96,6 +97,7 @@ import { ForwardXLogo } from "@/components/ForwardXLogo";
 import PanelStartView from "./PanelStartView";
 import { readSiteBranding } from "@/lib/siteBranding";
 import { readSidebarPresentation, saveSidebarPresentation } from "@/lib/sidebarPresentation";
+import { monitoringPages } from "@shared/monitoring";
 import { pendingPageTitle, SidebarPresentation } from "./SidebarPresentation";
 
 const TWO_FACTOR_SETUP_SECONDS = 5 * 60;
@@ -106,6 +108,7 @@ type SidebarNavItem = {
   menuKey?: SidebarMenuKey;
   iconSrc?: string;
   externalUrl?: string;
+  children?: { path: string; label: string }[];
 };
 
 const announcementsMenuItem: SidebarNavItem = { icon: Megaphone, label: translateText("公告"), path: "/announcements", menuKey: "announcements" };
@@ -1171,6 +1174,11 @@ function DashboardLayoutContent({
   ]);
   const primaryMenuItems = filterSidebarNavItems([
     ...visibleMainMenuItems,
+    ...(isAdmin ? [{
+      icon: Activity, label: translateText("实时监控"), menuKey: "monitoring" as const,
+      path: "/monitoring/hosts",
+      children: monitoringPages.map(page => ({ path: `/monitoring/${page.key}`, label: translateText(page.label) })),
+    }] : []),
     ...userStoreMenuItems,
     ...(!isAdmin ? [{ icon: Handshake, label: translateText(getSidebarMenuLabel("affiliates")), path: "/affiliates", menuKey: "affiliates" as const }] : []),
     ...visibleAnnouncementsMenuItems,
@@ -1201,7 +1209,7 @@ function DashboardLayoutContent({
   }, [sidebarReady, !!publicInfo, user?.id, user?.role, sidebarPresentationJson]);
 
   const currentPath = location.split("?")[0] || "/";
-  const activeMenuItem = allMenuItems.find((item) => item.path === currentPath);
+  const activeMenuItem = allMenuItems.flatMap(item => item.children ?? [item]).find(item => item.path === currentPath);
   const upgradeJob = upgradeStatus?.job;
   const displayUpgradeJob = useMemo(() => {
     if (upgradeRefreshScheduled) {
@@ -1315,7 +1323,7 @@ function DashboardLayoutContent({
     }
   };
   const renderSidebarItems = (items: SidebarNavItem[]) => items.map((item) => {
-    const isActive = currentPath === item.path;
+    const isActive = currentPath === item.path || !!item.children?.some(child => child.path === currentPath);
     const handleClick = () => {
       if (!item.externalUrl) {
         navigateFromSidebar(item.path);
@@ -1349,6 +1357,18 @@ function DashboardLayoutContent({
           )}
           <span className={cn(isDesktopCollapsed && "sr-only")}>{item.label}</span>
         </SidebarMenuButton>
+        {item.children && isActive && !isDesktopCollapsed && (
+          <ul className="ml-4 space-y-0.5 border-l border-sidebar-border py-1 pl-2">
+            {item.children.map(child => (
+              <li key={child.path}>
+                <SidebarMenuButton isActive={currentPath === child.path} aria-current={currentPath === child.path ? "page" : undefined}
+                  onClick={() => navigateFromSidebar(child.path)} className="h-8 whitespace-nowrap text-xs">
+                  {child.label}
+                </SidebarMenuButton>
+              </li>
+            ))}
+          </ul>
+        )}
       </SidebarMenuItem>
     );
   });

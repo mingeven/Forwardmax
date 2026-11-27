@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [2.3.308] - 2026-11-27
+
+- Add an independent monitoring center, business-to-rule assignments, capacity planning, and sample status.
+- Panel `2.3.308`, Agent `2.2.218`, ForwardX FXP runtime `2.2.123`.
+
 ## [2.3.307] - 2026-11-27
 
 - Render regional flags locally and remove obsolete third-party media and Agent download controls.

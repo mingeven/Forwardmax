@@ -141,6 +141,10 @@ func parseGostTrafficSnapshot(data []byte, states []localRuleState, runtimeEpoch
 }
 
 func gostNativeTrafficSnapshot(states []localRuleState) map[string]nativeTrafficSample {
+	return gostNativeTrafficSnapshotWithTimeout(states, 5*time.Second)
+}
+
+func gostNativeTrafficSnapshotWithTimeout(states []localRuleState, timeout time.Duration) map[string]nativeTrafficSample {
 	needed := false
 	for _, state := range states {
 		if strings.ToLower(strings.TrimSpace(state.ForwardType)) == "gost" {
@@ -162,7 +166,7 @@ func gostNativeTrafficSnapshot(states []localRuleState) map[string]nativeTraffic
 	}
 	api, closeIdle := localGostAPI(socket)
 	defer closeIdle()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	data, err := api.request(ctx, "GET", "", nil)
 	var samples map[string]nativeTrafficSample

@@ -37,7 +37,7 @@ import (
 	"golang.org/x/time/rate"
 )
 
-var Version = "2.2.217"
+var Version = "2.2.218"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -882,6 +882,7 @@ type heartbeatResp struct {
 	PresenceSupported       bool                     `json:"presenceSupported,omitempty"`
 	ReconciliationCoalesced bool                     `json:"reconciliationCoalesced,omitempty"`
 	NextPresenceInterval    int                      `json:"nextPresenceInterval,omitempty"`
+	MonitoringRequested     bool                     `json:"monitoringRequested,omitempty"`
 	MetricsOnly             bool                     `json:"metricsOnly,omitempty"`
 	RefreshMetrics          bool                     `json:"refreshMetrics,omitempty"`
 	TrafficReportInterval   int                      `json:"trafficReportInterval,omitempty"`
@@ -4212,6 +4213,9 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 			"networkIn": netBytes(0), "networkOut": netBytes(1), "uptime": uptime(),
 		}
 	}
+	if monitoringRequested.Load() {
+		payload["monitoringSample"] = collectMonitoringSample()
+	}
 	var resp heartbeatResp
 	// Use the short-lived presence client, but retain the shared clock recovery
 	// path so an authentication timestamp error cannot leave presence broken
@@ -4244,6 +4248,7 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 		return 0, requestGeneration, nil
 	}
 	agentPresenceSupported.Store(true)
+	monitoringRequested.Store(resp.MonitoringRequested)
 	presenceNetworkMetricsRequested.Store(resp.RefreshMetrics)
 	requestMetricsHeartbeat(resp.RefreshMetrics, time.Now())
 	if handlePanelMigrationDirective(cfg, resp.PanelMigration) {

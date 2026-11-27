@@ -1,0 +1,362 @@
+import { TRPCError } from "@trpc/server";
+import * as db from "../db";
+import { queryRaw, executeRaw, insertAndGetId, withDatabaseTransaction } from "../dbRuntime";
+import { quoteIdentifier as q } from "../dbCompat";
+import { createQueryCache } from "../queryCache";
+import { withKeyedTaskLock } from "../keyedTaskLock";
+import { isHostStatusOnline } from "../hostStatusNotifier";
+import { trafficAccountingHostIds, shouldAccountForwardRuleTraffic } from "../agentReportRoutes";
+import { monitoringLive } from "../monitoringLive";
+import { operationsDay } from "../../shared/operations";
+import { hostNetworkSpeed } from "../../shared/hostNetworkSpeed";
+import { defaultMonitoringCapacity, evaluateMonitoringCapacity, monitoringCapacitySchema, type MonitoringCapacity, type monitoringBusinessInput } from "../../shared/monitoring";
+import type { z } from "zod";
+
+const metadataCache = createQueryCache(4);
+const historyCache = createQueryCache({ maxEntries: 40, maxBytes: 4 * 1024 * 1024, sizeOf: value => Buffer.byteLength(JSON.stringify(value)) });
+const bool = (value: unknown) => value === true || value === 1 || value === "1";
+const names = (...fields: string[]) => fields.map(q).join(", ");
+const positiveIds = (ids: unknown[]) => Array.from(new Set(ids.map(Number).filter(id => Number.isSafeInteger(id) && id > 0)));
+const maxRules = 4096;
+const maxWatchedHosts = 96;
+
+type RuleMetadata = {
+  id: number; hostId: number; tunnelId: number | null; forwardGroupId: number | null; forwardGroupRuleId: number | null;
+  isForwardGroupTemplate: unknown; isEnabled: unknown; isRunning: unknown; name: string; forwardType: string;
+  protocol: string; targetIp: string; targetPort: number; monitoringBusinessId: number | null;
+  pendingDelete: unknown; runtimeDiagnostic: string | null;
+};
+type Business = { id: number } & Omit<z.infer<typeof monitoringBusinessInput>, "ruleIds">;
+type HostRow = { id: number; name: string; isOnline: boolean; lastHeartbeat: Date | null; agentVersion: string | null; monitoringConfig?: string | null };
+type HostGroupRow = { id: number; name: string; hostIds: number[] };
+type Tunnel = { id: number; name: string; entryGroupId: number | null; exitGroupId: number | null; entryHostId: number; exitHostId: number; mode: string; rateLimitMbps: number; isEnabled: unknown };
+
+async function inventory() {
+  return metadataCache.get("inventory", { ttlMs: 6000 }, async () => {
+    const [rawHosts, rules, tunnels, businesses, groups, groupMembers, hopRows, exitRows, hostGroups] = await Promise.all([
+      db.getHosts(),
+      queryRaw<RuleMetadata>(`SELECT ${names("id", "hostId", "tunnelId", "forwardGroupId", "forwardGroupRuleId", "isForwardGroupTemplate", "isEnabled", "isRunning", "name", "forwardType", "protocol", "targetIp", "targetPort", "monitoringBusinessId", "pendingDelete", "runtimeDiagnostic")} FROM ${q("forward_rules")} WHERE ${q("pendingDelete")} = FALSE ORDER BY ${q("id")} LIMIT 4097`),
+      queryRaw<Tunnel>(`SELECT ${names("id", "name", "entryGroupId", "exitGroupId", "entryHostId", "exitHostId", "mode", "rateLimitMbps", "isEnabled")} FROM ${q("tunnels")} ORDER BY ${q("id")} LIMIT 1024`),
+      queryRaw<Business>(`SELECT * FROM ${q("monitoring_businesses")} ORDER BY ${q("id")} LIMIT 2048`),
+      queryRaw<{ id: number; groupMode: string; isEnabled: unknown }>(`SELECT ${names("id", "groupMode", "isEnabled")} FROM ${q("forward_groups")} LIMIT 4096`),
+      queryRaw<{ groupId: number; hostId: number; memberType: string; ruleId: number | null }>(`SELECT ${names("groupId", "hostId", "memberType", "ruleId")} FROM ${q("forward_group_members")} WHERE ${q("isEnabled")} = TRUE LIMIT 8192`),
+      queryRaw<{ tunnelId: number; hostId: number }>(`SELECT ${names("tunnelId", "hostId")} FROM ${q("tunnel_hops")} LIMIT 8192`),
+      queryRaw<{ tunnelId: number; hostId: number }>(`SELECT ${names("tunnelId", "hostId")} FROM ${q("tunnel_exit_nodes")} WHERE ${q("isEnabled")} = TRUE LIMIT 8192`),
+      db.getHostGroups(),
+    ]);
+    const hosts = (rawHosts as HostRow[]).slice(0, 1024).map(host => ({
+      id: Number(host.id), name: String(host.name), isOnline: host.isOnline, lastHeartbeat: host.lastHeartbeat,
+      agentVersion: host.agentVersion, config: readMonitoringCapacity(host.monitoringConfig),
+    }));
+    const configs = new Map(groups.map(group => [group.id, group]));
+    const groupHostIds = new Map<number, number[]>();
+    for (const { groupId, hostId, memberType } of groupMembers) {
+      if (memberType !== "host" || !bool(configs.get(groupId)?.isEnabled)) continue;
+      const ids = groupHostIds.get(groupId) ?? [];
+      ids.push(hostId);
+      groupHostIds.set(groupId, ids);
+    }
+    const collectTunnelHosts = (rows: typeof hopRows) => {
+      const map = new Map<number, number[]>();
+      for (const row of rows) {
+        const ids = map.get(row.tunnelId) ?? [];
+        ids.push(row.hostId);
+        map.set(row.tunnelId, ids);
+      }
+      return map;
+    };
+    const hops = collectTunnelHosts(hopRows);
+    const extraExits = collectTunnelHosts(exitRows);
+    const entries = new Map(tunnels.map(tunnel => [tunnel.id, positiveIds([tunnel.entryHostId, ...(configs.get(Number(tunnel.entryGroupId))?.groupMode === "entry" ? groupHostIds.get(Number(tunnel.entryGroupId)) ?? [] : [])])]));
+    const exits = new Map(tunnels.map(tunnel => [tunnel.id, positiveIds([tunnel.exitHostId, ...(extraExits.get(tunnel.id) ?? []), ...(groupHostIds.get(Number(tunnel.exitGroupId)) ?? [])])]));
+    const contexts = await db.getForwardRuleTrafficContextsByIds(rules.slice(0, maxRules).map(rule => rule.id));
+    const businessRows = businesses.map(business => ({ ...business, enabled: bool(business.enabled) }));
+    return {
+      hosts, tunnels, rules: rules.slice(0, maxRules), businesses: businessRows, entries, exits, hops, extraExits,
+      hiddenRules: new Set(positiveIds(groupMembers.map(member => member.ruleId))),
+      contexts: new Map(contexts.map(context => [Number(context.rule.id), context])),
+      groups: (hostGroups as HostGroupRow[]).map(group => ({ id: Number(group.id), name: String(group.name), hostIds: group.hostIds as number[] })),
+      limited: rules.length > maxRules || rawHosts.length > hosts.length,
+    };
+  });
+}
+
+export function readMonitoringCapacity(raw: string | null | undefined) {
+  try { return monitoringCapacitySchema.parse(JSON.parse(raw || "{}")); }
+  catch { return defaultMonitoringCapacity; }
+}
+
+export async function getMonitoringCapacity(hostId: number) {
+  const host = await db.getHostById(hostId);
+  if (!host) throw new TRPCError({ code: "NOT_FOUND" });
+  return readMonitoringCapacity(host.monitoringConfig);
+}
+
+export async function setMonitoringCapacity(hostId: number, config: MonitoringCapacity) {
+  if (!await db.getHostById(hostId)) throw new TRPCError({ code: "NOT_FOUND" });
+  await db.updateHost(hostId, { monitoringConfig: JSON.stringify(config) });
+  metadataCache.clear();
+  return config;
+}
+
+const targets = (ids: number[]) => ids.map(() => "?").join(", ");
+
+export async function saveMonitoringBusiness(id: number | undefined, input: z.infer<typeof monitoringBusinessInput>) {
+  const { ruleIds, ...business } = input;
+  const ids = positiveIds(ruleIds);
+  if (ids.length !== ruleIds.length) throw new TRPCError({ code: "BAD_REQUEST", message: "Each logical rule can be listed once" });
+  const saved = await withKeyedTaskLock("monitoring-business", () => withDatabaseTransaction(async () => {
+    if (id && !(await queryRaw(`SELECT ${q("id")} FROM ${q("monitoring_businesses")} WHERE ${q("id")} = ?`, [id])).length)
+      throw new TRPCError({ code: "NOT_FOUND" });
+    if (ids.length) {
+      const allowed = await db.getForwardRuleTrafficContextsByIds(ids);
+      const visible = await queryRaw<{ id: number; monitoringBusinessId: number | null }>(
+        `SELECT ${names("id", "monitoringBusinessId")} FROM ${q("forward_rules")}
+         WHERE ${q("id")} IN (${targets(ids)}) AND ${q("pendingDelete")} = FALSE
+         AND NOT EXISTS (SELECT 1 FROM ${q("forward_group_members")} member WHERE member.${q("ruleId")} = ${q("forward_rules")}.${q("id")})`, ids);
+      if (visible.length !== ids.length || allowed.length !== ids.length || allowed.some(item => Number(item.rule.forwardGroupRuleId) > 0))
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Only current logical rules can be assigned" });
+      if (visible.some(row => row.monitoringBusinessId && Number(row.monitoringBusinessId) !== id))
+        throw new TRPCError({ code: "CONFLICT", message: "A rule already belongs to another business" });
+    }
+    const duplicate = await queryRaw<{ id: number }>(`SELECT ${q("id")} FROM ${q("monitoring_businesses")} WHERE ${q("code")} = ?`, [business.code]);
+    if (duplicate.some(row => Number(row.id) !== id)) throw new TRPCError({ code: "CONFLICT", message: "Business code is already in use" });
+    const fields = Object.keys(business);
+    if (id) {
+      await executeRaw(`UPDATE ${q("monitoring_businesses")} SET ${fields.map(field => `${q(field)} = ?`).join(", ")} WHERE ${q("id")} = ?`, [...Object.values(business), id]);
+      await executeRaw(`UPDATE ${q("forward_rules")} SET ${q("monitoringBusinessId")} = NULL WHERE ${q("monitoringBusinessId")} = ?`, [id]);
+    }
+    const businessId = id ?? await insertAndGetId("monitoring_businesses", business);
+    if (ids.length) await executeRaw(`UPDATE ${q("forward_rules")} SET ${q("monitoringBusinessId")} = ? WHERE ${q("id")} IN (${targets(ids)})`, [businessId, ...ids]);
+    return businessId;
+  }));
+  metadataCache.clear();
+  return saved;
+}
+
+type Inventory = Awaited<ReturnType<typeof inventory>>;
+
+function monitoredRules(data: Inventory, online: Set<number>) {
+  const children = new Map<number, RuleMetadata[]>();
+  for (const rule of data.rules) {
+    if (!rule.forwardGroupRuleId) continue;
+    const found = children.get(rule.forwardGroupRuleId) ?? [];
+    found.push(rule);
+    children.set(rule.forwardGroupRuleId, found);
+  }
+  const hosts = new Map(data.hosts.map(host => [host.id, host]));
+  const businesses = new Map(data.businesses.map(business => [business.id, business]));
+  return data.rules.filter(rule => !rule.forwardGroupRuleId && !data.hiddenRules.has(rule.id)).map(rule => {
+    const instances = bool(rule.isForwardGroupTemplate) ? children.get(rule.id) ?? [] : [rule];
+    const candidates = instances.flatMap(instance => {
+      const context = data.contexts.get(instance.id);
+      if (!context || !bool(instance.isEnabled) || !shouldAccountForwardRuleTraffic(context.rule, context.group)) return [];
+      if (instance.tunnelId && !context.tunnel) return [];
+      const eligible = trafficAccountingHostIds(context.rule, context.tunnel, new Set(data.entries.get(Number(instance.tunnelId))),
+        new Set(data.extraExits.get(Number(instance.tunnelId))));
+      return [...eligible].filter(id => id > 0).map(hostId => {
+        const sample = monitoringLive.rule(hostId, instance.id);
+        return { hostId, instanceId: instance.id, forwardType: instance.forwardType, sample };
+      });
+    });
+    const unique = [...new Map(candidates.map(row => [`${row.hostId}:${row.instanceId}`, row])).values()];
+    const fresh = unique.filter(row => row.sample.rate && online.has(row.hostId));
+    const carrying = fresh.filter(row => row.sample.rate!.rx + row.sample.rate!.tx > 0);
+    const chosen = carrying.length === 1 ? carrying[0] : carrying.length === 0
+      && (fresh.length === 1 && unique.length === 1) ? fresh[0] : null;
+    const rate = bool(rule.isEnabled) ? chosen?.sample.rate ?? null : null;
+    const tunnelIds = positiveIds([rule.tunnelId, ...instances.map(instance => instance.tunnelId)]);
+    const entryIds = positiveIds([ ...instances.map(instance => instance.hostId), ...tunnelIds.flatMap(id => data.entries.get(id) ?? []) ]);
+    const exitIds = positiveIds(tunnelIds.flatMap(id => data.exits.get(id) ?? []));
+    const relayIds = positiveIds(tunnelIds.flatMap(id => data.hops.get(id) ?? []));
+    const at = Math.max(0, ...unique.map(row => row.sample.at ?? 0)) || null;
+    const status = !bool(rule.isEnabled) ? "disabled" : rate ? "fresh"
+      : carrying.length > 1 ? "ambiguous" : unique.length > 0 && unique.every(row => !online.has(row.hostId)) ? "offline"
+      : unique.some(row => row.sample.status === "baseline") ? "baseline" : unique.some(row => row.sample.status === "stale") ? "stale"
+      : unique.length > 0 && unique.every(row => !["gost", "guard"].includes(row.forwardType)) ? "unsupported"
+      : unique.length > 0 && unique.every(row => {
+        const version = hosts.get(row.hostId)?.agentVersion;
+        return /^2\.2\.(\d+)$/.test(String(version || "")) && Number(String(version).split(".").at(-1)) < 218;
+      }) ? "unsupported" : "missing";
+    return {
+      id: rule.id, name: rule.name, forwardType: rule.forwardType, protocol: rule.protocol,
+      business: rule.monitoringBusinessId ? businesses.get(rule.monitoringBusinessId) ?? null : null,
+      status, at, entryIds, exitIds, relayIds, tunnelIds, target: rule.targetIp, targetPort: rule.targetPort,
+      observedEntry: rate && carrying.length === 1 && entryIds.includes(chosen!.hostId) ? chosen!.hostId : null,
+      observedInstance: rate ? chosen!.instanceId : null, accountingHostId: rate ? chosen!.hostId : null,
+      source: rate ? chosen!.sample.latest?.source ?? null : null,
+      bytesIn: rate ? chosen!.sample.latest!.rx : null, bytesOut: rate ? chosen!.sample.latest!.tx : null,
+      rx: rate?.rx ?? null, tx: rate?.tx ?? null, intervalMs: rate?.intervalMs ?? null,
+      isEnabled: bool(rule.isEnabled), isRunning: bool(rule.isRunning),
+      diagnostic: rule.runtimeDiagnostic ? String(rule.runtimeDiagnostic).slice(0, 240) : null,
+      burst: rate ? chosen!.sample.burst : null,
+      points: rate ? chosen!.sample.points : [],
+    };
+  });
+}
+
+const persistedBursts = new Map<string, number>();
+let lastBurstWrite = 0;
+let burstWriteRunning = false;
+
+function observeBursts(rules: ReturnType<typeof monitoredRules>) {
+  if (burstWriteRunning || Date.now() - lastBurstWrite < 15_000) return;
+  const pending = rules.flatMap(rule => rule.burst && !persistedBursts.has(`${rule.id}:${rule.burst.since}`) ? [rule] : []).slice(0, 32);
+  if (!pending.length) return;
+  const now = Date.now();
+  burstWriteRunning = true;
+  lastBurstWrite = now;
+  void withDatabaseTransaction(async () => {
+    for (const rule of pending) {
+      await insertAndGetId("monitoring_events", {
+        businessId: rule.business?.id ?? null, ruleId: rule.id, hostId: rule.accountingHostId,
+        type: "bandwidth_burst", details: JSON.stringify(rule.burst), createdAt: Math.floor(now / 1000),
+      });
+    }
+  }).then(() => {
+    for (const rule of pending) persistedBursts.set(`${rule.id}:${rule.burst!.since}`, now);
+    for (const [key, at] of persistedBursts) if (now - at > 3_600_000 || persistedBursts.size > 4096) persistedBursts.delete(key);
+  }).catch(error => console.warn("[Monitoring] event batch failed", error instanceof Error ? error.message : String(error)))
+    .finally(() => { burstWriteRunning = false; });
+}
+
+export async function getMonitoringSnapshot(view: "overview" | "hosts" | "rules" | "links" | "events", focus?: { hostId?: number; ruleId?: number; businessId?: number; linkId?: number }) {
+  const data = await inventory();
+  const online = new Set(data.hosts.filter(isHostStatusOnline).map(host => host.id));
+  const preferredHosts = focus?.hostId ? [focus.hostId] : [];
+  if (focus?.ruleId || focus?.businessId) {
+    const affected = data.rules.filter(rule => rule.id === focus.ruleId || rule.monitoringBusinessId === focus.businessId && !!focus.businessId);
+    preferredHosts.push(...affected.flatMap(rule => positiveIds([rule.hostId, ...(data.entries.get(Number(rule.tunnelId)) ?? []), ...(data.exits.get(Number(rule.tunnelId)) ?? [])])));
+  }
+  const scope = positiveIds([...preferredHosts, ...online]).filter(id => online.has(id)).slice(0, maxWatchedHosts);
+  if (view !== "events") monitoringLive.watch(scope);
+  const rules = monitoredRules(data, online);
+  observeBursts(rules);
+  const active = rules.filter(rule => rule.rx !== null && rule.rx + (rule.tx ?? 0) > 0);
+  const measured = rules.filter(rule => rule.status === "fresh");
+  const counts = new Map<number, { rules: Set<number>; businesses: Set<number> }>();
+  for (const rule of active) {
+    if (!rule.observedEntry) continue;
+    const row = counts.get(rule.observedEntry) ?? { rules: new Set(), businesses: new Set() };
+    row.rules.add(rule.id);
+    if (rule.business) row.businesses.add(rule.business.id);
+    counts.set(rule.observedEntry, row);
+  }
+  const hostDetails = view === "hosts" || view === "overview";
+  const persisted = hostDetails ? await metadataCache.get("host-rate", { ttlMs: 12_000 }, () => db.getLatestHostMetricRows(data.hosts.slice(0, 256).map(host => host.id))) : [];
+  const metrics = new Map(persisted.flatMap(metric => metric ? [[Number(metric.hostId), metric] as const] : []));
+  const hosts = data.hosts.map(host => {
+    const live = monitoringLive.host(host.id, host.config.interface);
+    const old = metrics.get(host.id);
+    const isOnline = online.has(host.id);
+    // An explicitly selected NIC never falls back to the old aggregate boundary.
+    const previous = !host.config.interface && live.at === null && old ? hostNetworkSpeed(old, null, { isOnline }) : null;
+    const rx = isOnline ? live.rate?.rx ?? (previous?.in != null ? previous.in * 8 / 1_000_000 : null) : null;
+    const tx = isOnline ? live.rate?.tx ?? (previous?.out != null ? previous.out * 8 / 1_000_000 : null) : null;
+    const status = !isOnline ? "offline" : rx !== null || tx !== null ? "fresh"
+      : live.status !== "missing" ? live.status : old?.recordedAt ? "stale" : "missing";
+    const capacity = evaluateMonitoringCapacity(host.config, rx, tx);
+    return {
+      id: host.id, name: host.name, online: isOnline, version: host.agentVersion, config: host.config, status,
+      at: live.at ?? (old?.recordedAt ? new Date(old.recordedAt).getTime() : null), rx, tx, capacity,
+      source: live.at !== null ? "interface" : previous !== null ? "legacy-nic" : null, interface: live.interface,
+      bytesIn: isOnline ? live.latest?.rx ?? null : null, bytesOut: isOnline ? live.latest?.tx ?? null : null,
+      drops: isOnline ? live.latest?.drops ?? null : null, errors: isOnline ? live.latest?.errors ?? null : null,
+      tcp: isOnline ? live.tcp : null,
+      publicNic: host.config.publicInterface && isOnline ? monitoringLive.host(host.id, host.config.publicInterface).rate : null,
+      privateNic: host.config.privateInterface && isOnline ? monitoringLive.host(host.id, host.config.privateInterface).rate : null,
+      points: focus?.hostId === host.id ? live.points : [],
+      activeRules: counts.get(host.id)?.rules.size ?? 0, activeBusinesses: counts.get(host.id)?.businesses.size ?? 0,
+    };
+  });
+  const links = view === "links" || view === "rules" ? data.tunnels.map(tunnel => ({
+    id: tunnel.id, name: tunnel.name, mode: tunnel.mode, enabled: bool(tunnel.isEnabled), configuredLimit: tunnel.rateLimitMbps || null,
+    entryIds: data.entries.get(tunnel.id) ?? [], exitIds: data.exits.get(tunnel.id) ?? [], relayIds: data.hops.get(tunnel.id) ?? [],
+  })) : [];
+  const probes = view === "links" && links.length
+    ? await metadataCache.get("link-probes", { ttlMs: 12_000 }, async () => Array.from((await db.getLatestTunnelLatencies(links.slice(0, 256).map(link => link.id))).entries())) : [];
+  const byLink = new Map(probes);
+  const today = new Map<number, number>();
+  if (view === "rules") {
+    const since = new Date(operationsDay(Date.now() / 1000) * 1000);
+    const usage = await metadataCache.get(`usage:${since.getTime()}`, { ttlMs: 30_000 },
+      () => db.getTrafficSummaryByRule({ since, includeLatency: false }));
+    for (const row of usage) today.set(row.ruleId, (today.get(row.ruleId) ?? 0) + row.bytesIn + row.bytesOut);
+  }
+  const affectedRules = rules.filter(rule => (!focus?.hostId || [ ...rule.entryIds, ...rule.exitIds, ...rule.relayIds ].includes(focus.hostId))
+    && (!focus?.linkId || rule.tunnelIds.includes(focus.linkId))
+    && (!focus?.businessId || rule.business?.id === focus.businessId) && (!focus?.ruleId || focus.ruleId === rule.id));
+  return {
+    at: Date.now(),
+    limited: data.limited || scope.length < online.size,
+    totals: {
+      upload: measured.length ? measured.reduce((sum, row) => sum + row.rx!, 0) : null,
+      download: measured.length ? measured.reduce((sum, row) => sum + row.tx!, 0) : null,
+      measured: measured.length, enabled: rules.filter(rule => rule.isEnabled).length,
+      active: active.length, businesses: new Set(active.flatMap(rule => rule.business ? [rule.business.id] : [])).size,
+      bursts: rules.filter(rule => rule.burst).length, problems: rules.filter(rule => rule.isEnabled && !!rule.diagnostic).length,
+      hosts: hosts.length, online: online.size, capacityUnknown: hosts.filter(host => host.capacity.rx.capacity === null || host.capacity.tx.capacity === null).length,
+      overloaded: hosts.filter(host => host.capacity.status === "critical" || host.capacity.status === "warning").length,
+    },
+    hosts: hostDetails ? hosts : hosts.map(({ id, name }) => ({ id, name })),
+    overviewHosts: view === "overview" ? hosts.filter(host => host.capacity.peak !== null)
+      .sort((a, b) => b.capacity.peak! - a.capacity.peak!).slice(0, 5) : [],
+    rules: view === "rules" || view === "events" ? (view === "events" ? affectedRules.filter(rule => rule.burst || rule.diagnostic) : affectedRules)
+      .map(rule => ({ ...rule, points: focus?.ruleId === rule.id || focus?.businessId ? rule.points : rule.points.slice(-6), todayBytes: today.get(rule.id) ?? null })) : [],
+    businesses: view === "rules" ? data.businesses : [],
+    groups: view === "hosts" ? data.groups : [],
+    links: links.map(link => {
+      const probe = byLink.get(link.id);
+      return { ...link, probe: probe ? {
+        latencyMs: probe.latencyMs, timeout: probe.isTimeout, at: probe.recordedAt,
+        sent: "probeCount" in probe ? Number(probe.probeCount) : 0, received: "probeSuccesses" in probe ? Number(probe.probeSuccesses) : 0,
+        stale: Date.now() - probe.recordedAt.getTime() > 180_000,
+      } : null };
+    }),
+  };
+}
+
+export async function getMonitoringHistory(ruleId: number, rangeHours: number) {
+  if (!await db.getForwardRuleById(ruleId)) throw new TRPCError({ code: "NOT_FOUND" });
+  const bucketMinutes = rangeHours <= 1 ? 1 : 30;
+  return historyCache.get(`rule:${ruleId}:${rangeHours}`, { ttlMs: 30_000 }, async () => {
+    const now = Date.now();
+    const [rows, day] = await Promise.all([
+      db.getTrafficSeriesByRule(ruleId, { bucketMinutes, since: new Date(now - rangeHours * 3_600_000) }),
+      db.getTrafficSummaryByRule({ ruleIds: [ruleId], since: new Date(now - 24 * 3_600_000), includeLatency: false }),
+    ]);
+    // The current bucket is incomplete and cannot use the full bucket denominator.
+    return {
+      bucketMinutes, rows: rows.filter(row => row.bucket.getTime() + bucketMinutes * 60_000 <= now),
+      dailyBytes: day.length ? day.reduce((sum, row) => sum + row.bytesIn + row.bytesOut, 0) : null,
+    };
+  });
+}
+
+export async function getMonitoringLinkHistory(linkId: number) {
+  if (!await db.getTunnelById(linkId)) throw new TRPCError({ code: "NOT_FOUND" });
+  return historyCache.get(`link:${linkId}`, { ttlMs: 30_000 }, async () => {
+    const rows = await db.getTunnelLatencySeries(linkId, { since: new Date(Date.now() - 86_400_000), limit: 400 });
+    const values = rows.filter(row => row.seriesKey === "total" && !row.isTimeout && row.latencyMs !== null);
+    const rtts = values.map(row => row.latencyMs!).sort((a, b) => a - b);
+    let difference = 0;
+    for (let i = 1; i < values.length; i++) difference += Math.abs(values[i].latencyMs! - values[i - 1].latencyMs!);
+    return { count: rtts.length, p95: rtts.length ? rtts[Math.ceil(rtts.length * 0.95) - 1] : null,
+      meanVariation: values.length >= 2 ? difference / (values.length - 1) : null,
+      rows: values.map(row => ({ at: row.recordedAt, rtt: row.latencyMs })) };
+  });
+}
+
+export async function listMonitoringEvents(page: number) {
+  const since = Math.floor(Date.now() / 1000) - 30 * 86_400;
+  const rows = await queryRaw<{ id: number; businessId: number | null; ruleId: number | null; hostId: number | null; type: string; details: string | null; createdAt: number }>(
+    `SELECT ${names("id", "businessId", "ruleId", "hostId", "type", "details", "createdAt")} FROM ${q("monitoring_events")}
+     WHERE ${q("createdAt")} >= ? ORDER BY ${q("id")} DESC LIMIT 21 OFFSET ?`, [since, page * 20]);
+  return { rows: rows.slice(0, 20), more: rows.length > 20 };
+}
+
+export async function markMonitoringBusiness(businessId: number, type: string) {
+  const exists = await queryRaw(`SELECT ${q("id")} FROM ${q("monitoring_businesses")} WHERE ${q("id")} = ?`, [businessId]);
+  if (!exists.length) throw new TRPCError({ code: "NOT_FOUND" });
+  return insertAndGetId("monitoring_events", { businessId, type });
+}

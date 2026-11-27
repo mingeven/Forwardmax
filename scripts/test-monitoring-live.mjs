@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import net from "node:net";
+import { setTimeout as wait } from "node:timers/promises";
+
+// Run inside a disposable image against an empty SQLite database. Data plane
+// and control plane stay on IPv4 loopback. No external targets are contacted.
+const base = "http://127.0.0.1:3000";
+const arch = process.arch === "x64" ? "amd64" : "arm64";
+const agentBinary = process.env.FORWARDMAX_MONITORING_TEST_AGENT || `/app/dist/agent/forwardx-agent-linux-${arch}`;
+let cookie = "";
+async function rpc(route, json, method = "GET") {
+  const headers = { "content-type": "application/json" };
+  if (cookie) headers.cookie = cookie;
+  const options = { headers, method, signal: AbortSignal.timeout(10_000) };
+  if (method === "POST") options.body = JSON.stringify({ json });
+  const input = method === "GET" && json ? "?input=" + encodeURIComponent(JSON.stringify({ json })) : "";
+  const response = await fetch(`${base}/api/trpc/${route}${input}`, options);
+  const body = await response.json();
+  assert.ok(response.ok, `${route} HTTP ${response.status}: ${body.error?.json?.message || ""}`);
+  const session = response.headers.get("set-cookie");
+  if (session) cookie = session.split(";", 1)[0];
+  return body.result.data.json;
+}
+const get = (route, input) => rpc(route, input);
+const post = (route, input) => rpc(route, input, "POST");
+async function retry(task, attempts = 30, delayMs = 500) {
+  let failure;
+  for (let index = 0; index < attempts; index++) {
+    try { return await task(); } catch (error) { failure = error; await wait(delayMs); }
+  }
+  throw failure;
+}
+function serverListen(server, port) {
+  return new Promise((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
+}
+
+await retry(() => get("setup.status"));
+const status = await get("setup.status");
+assert.equal(status.hasAdmin, false, "requires a disposable instance");
+if (!status.databaseConfigured) await post("setup.saveDatabase", { type: "sqlite", sqlite: { path: "/data/forwardx.db" } });
+const email = "monitoring@fixture.invalid";
+const password = randomBytes(24).toString("hex");
+await post("setup.createAdmin", { email, password, name: "Monitoring Lab" });
+await post("auth.login", { username: email, password });
+assert.ok(cookie);
+if (process.env.FORWARDMAX_MONITORING_SCREENSHOT === "1") fs.writeFileSync("/tmp/forwardmax-monitoring-browser-cookie", cookie, { mode: 0o600 });
+const discovery = await post("agentTokens.configureDiscovery", { enabled: true });
+const discovered = await fetch(base + "/api/agent/discover", {
+  method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + discovery.key },
+  body: JSON.stringify({ registrationId: randomBytes(32).toString("hex"), hostname: "IPv4 lab" }),
+});
+assert.ok(discovered.ok);
+const registration = await discovered.json();
+fs.writeFileSync("/tmp/forwardmax-monitoring-agent.json", JSON.stringify({ panelUrl: base, token: registration.token }), { mode: 0o600 });
+if (!fs.existsSync("/usr/local/bin/forwardx-runtime")) {
+  fs.symlinkSync(`/app/dist/agent/forwardx-runtime-linux-${arch}`, "/usr/local/bin/forwardx-runtime");
+}
+const logfile = fs.openSync("/tmp/forwardmax-monitoring-agent.log", "w", 0o600);
+let agent;
+const startAgent = () => {
+  agent = spawn(agentBinary, ["-config", "/tmp/forwardmax-monitoring-agent.json"], { stdio: ["ignore", logfile, logfile] });
+};
+startAgent();
+const targetPort = 49192;
+const sourcePort = 49193;
+let received = 0;
+const target = net.createServer(socket => {
+  socket.on("data", data => { received += data.length; });
+  socket.on("error", () => {});
+});
+let socket;
+try {
+  const host = await retry(async () => {
+    const state = await get("monitoring.snapshot", { view: "hosts" });
+    const host = state.hosts.find(row => row.online);
+    assert.ok(host, "Agent not reported online");
+    return host;
+  });
+  await post("monitoring.capacity", {
+    hostId: host.id, config: {
+      ratedIn: 50, ratedOut: 50, limitIn: 49, limitOut: 49, reserve: 5, interface: "lo", roles: ["entry"], warning: 70, critical: 90,
+    },
+  });
+  await serverListen(target, targetPort);
+  const rule = await post("rules.create", {
+    hostId: host.id, name: "Loopback TCP stream", forwardType: "gost", protocol: "tcp", sourcePort, targetIp: "127.0.0.1", targetPort,
+  });
+  const ruleId = Number(rule.id);
+  assert.ok(ruleId > 0);
+  const businessId = await post("monitoring.saveBusiness", {
+    name: "Lab stream", code: "LAB-01", studio: "Local fixture", notes: "", normalMbps: 7, peakMbps: 12, enabled: true, priority: 5, ruleIds: [ruleId],
+  });
+  await post("monitoring.markBusiness", { businessId, type: "live_started" });
+  if (process.env.FORWARDMAX_MONITORING_SCREENSHOT === "1")
+    fs.writeFileSync("/tmp/forwardmax-monitoring-ui-ids", JSON.stringify({ hostId: host.id, ruleId, businessId }));
+  // Register the watch lease and wait for GOST to bring up the configured listener.
+  await get("monitoring.snapshot", { view: "rules" });
+  socket = await retry(() => new Promise((resolve, reject) => {
+    const connection = net.createConnection({ host: "127.0.0.1", port: sourcePort });
+    connection.once("connect", () => resolve(connection));
+    connection.once("error", reject);
+  }));
+  socket.on("error", () => {});
+  const chunk = Buffer.alloc(8192, 65);
+  let rateMbps = 7;
+  let expectedBytes = 0, sent = 0, last = performance.now();
+  const timer = setInterval(() => {
+    const now = performance.now();
+    expectedBytes += (now - last) * rateMbps * 125;
+    last = now;
+    for (let count = 0; !socket.destroyed && count < 12 && sent + chunk.length <= expectedBytes; count++) {
+      sent += chunk.length;
+      if (!socket.write(chunk)) break;
+    }
+  }, 20);
+  const measurements = [];
+  try {
+    const started = performance.now();
+    const phases = process.env.FORWARDMAX_MONITORING_FAST === "1" ? [18_000, 12_000] : [27_000, 15_000];
+    let burst = false, baseline = 0, peak = 0;
+    let sourceAt = null;
+    let updateDelay;
+    let lastBytes = received;
+    let previousRead = started;
+    let period = 0;
+    const phaseEnd = started + phases[0] + phases[1];
+    while (performance.now() < phaseEnd) {
+      await wait(1000);
+      if (performance.now() - started >= phases[0] && period === 0) {
+        rateMbps = 12;
+        period = 1;
+      }
+      const snapshot = await get("monitoring.snapshot", { view: "rules", ruleId });
+      const current = snapshot.rules[0];
+      assert.ok(current && current.business?.id === businessId);
+      const readAt = performance.now();
+      const reference = (received - lastBytes) * 8 / (readAt - previousRead) / 1000;
+      lastBytes = received;
+      previousRead = readAt;
+      if (current.rx !== null && current.at !== sourceAt) {
+        sourceAt = current.at;
+        const elapsed = readAt - started;
+        measurements.push({ targetMbps: rateMbps, elapsedMs: Math.round(elapsed),
+          sampleAgeMs: snapshot.at - current.at, referenceMbps: Number(reference.toFixed(3)), rx: current.rx, tx: current.tx });
+        if (elapsed > 7000 && elapsed < phases[0] - 600) baseline = current.rx;
+        if (period === 1 && elapsed >= phases[0] + 4500) peak = Math.max(peak, current.rx);
+        if (current.burst) {
+          burst = true;
+          updateDelay ??= Math.round(elapsed - phases[0]);
+        }
+      }
+    }
+    assert.ok(Math.abs(baseline - 7) / 7 <= 0.075, `baseline ${baseline}`);
+    assert.ok(peak >= 11.1 && peak <= 12.95, `peak ${peak}`);
+    assert.ok(burst, "expected a sustained directional burst");
+    assert.ok(received > 0 && !socket.destroyed, "the same TCP connection must survive sampling and the rate change");
+    console.log(JSON.stringify({ baseline, peak, burst, burstAfterMs: updateDelay, received, measurements }));
+    if (process.env.FORWARDMAX_MONITORING_SCREENSHOT === "1") {
+      const end = performance.now() + 25_000;
+      while (performance.now() < end) {
+        await get("monitoring.snapshot", { view: "rules", ruleId });
+        await wait(1200);
+      }
+    }
+  } finally { clearInterval(timer); }
+} finally {
+  socket?.destroy();
+  target.close();
+  agent?.kill("SIGTERM");
+  fs.closeSync(logfile);
+}

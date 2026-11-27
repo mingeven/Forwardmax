@@ -1,3 +1,4 @@
+import MonitoringDashboard from "@/components/MonitoringDashboard";
 import { getFormatLocale } from "@/i18n";
 import { t as translateText } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -661,6 +662,8 @@ function DashboardContent() {
             {translateText(dashboardRefreshFailed ? "部分数据更新失败，保留上次结果" : "系统在线")}</Badge>
         </div>
       </div>
+
+      {isAdmin && <MonitoringDashboard />}
 
       <div className={`grid grid-cols-2 gap-3 sm:gap-4 ${isAdmin ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
         {isAdmin && (

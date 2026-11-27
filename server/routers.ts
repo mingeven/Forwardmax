@@ -12,6 +12,7 @@ import { googleRouter } from "./routers/google";
 import { billingRouter } from "./routers/billing";
 import { dashboardRouter } from "./routers/dashboard";
 import { operationsRouter } from "./routers/operations";
+import { monitoringRouter } from "./routers/monitoring";
 import { forwardGroupsRouter } from "./routers/forwardGroups";
 import { hostsRouter } from "./routers/hosts";
 import { lookingGlassRouter } from "./routers/lookingGlass";
@@ -38,6 +39,7 @@ export const appRouter = router({
   google: googleRouter,
   dashboard: dashboardRouter,
   operations: operationsRouter,
+  monitoring: monitoringRouter,
   users: usersRouter,
   hosts: hostsRouter,
   lookingGlass: lookingGlassRouter,
