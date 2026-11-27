@@ -603,11 +603,16 @@ func logListenerConnGateRejection(role string, cfg config, remoteAddr net.Addr, 
 }
 
 func main() {
+	configPath := flag.String("config", "", "config file")
+	showVersion := flag.Bool("version", false, "show the installed runtime version")
+	flag.Parse()
+	if *showVersion {
+		fmt.Printf("forwardx-fxp %s\n", fxpRuntimeVersion)
+		return
+	}
 	defer v3Outbound.Close()
 	configureFXPLogging()
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
-	configPath := flag.String("config", "", "config file")
-	flag.Parse()
 	if *configPath == "" {
 		log.Fatal("missing -config")
 	}

@@ -43,6 +43,7 @@ import { hasQueuedPluginAgentTasks, takePluginAgentTasks } from "./pluginAgentTa
 import { hasQueuedStreamUnlockAgentTasks, takeStreamUnlockAgentTasks } from "./streamUnlockAgentTasks";
 import { getAgentPluginInventory, updateAgentPluginInventory } from "./agentPluginInventory";
 import { updateAgentToolInventory } from "./agentToolInventory";
+import { updateAgentHostCompatibility } from "./agentHostCompatibility";
 import { recordAgentConnectionStats } from "./agentConnectionStats";
 import { getAgentHostFromRequest, getAgentPresenceHostFromRequest, getResolvedAgentToken } from "./agentAuth";
 import { normalizeAgentText, normalizeNetworkInterface } from "./agentInputValidation";
@@ -1507,6 +1508,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
     logHostName = String((host as any).name || "").trim();
     updateAgentPluginInventory(logHostId, req.body?.pluginVersions, req.body?.pluginSyncSignatures);
     updateAgentToolInventory(logHostId, req.body?.forwardTools, req.body?.forwardToolsCheckedAt);
+    updateAgentHostCompatibility(logHostId, req.body?.hostCompatibility);
     recordAgentConnectionStats(logHostId, req.body?.connectionStats);
     recordIpSwitchAgentCapability(logHostId, req.body?.ipSwitchSupported);
 

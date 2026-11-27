@@ -349,15 +349,6 @@ do_uninstall() {
     if [ "$pid" = "$$" ] || [ "$pid" = "$PPID" ]; then continue; fi
     kill "$pid" 2>/dev/null || true
   done
-  for pid in $(pgrep -f "[r]ealm -l" 2>/dev/null || true); do
-    if [ "$pid" = "$$" ] || [ "$pid" = "$PPID" ]; then continue; fi
-    kill "$pid" 2>/dev/null || true
-  done
-  for pid in $(pgrep -f "[s]ocat.*LISTEN" 2>/dev/null || true); do
-    if [ "$pid" = "$$" ] || [ "$pid" = "$PPID" ]; then continue; fi
-    kill "$pid" 2>/dev/null || true
-  done
-
   for SVC in /etc/systemd/system/forwardx-socat-*.service /etc/systemd/system/forwardx-realm-*.service /etc/systemd/system/forwardx-gost-*.service /etc/systemd/system/forwardx-nginx.service /etc/systemd/system/forwardx-udp2raw-*.service /etc/systemd/system/forwardx-runtime.service /etc/systemd/system/forwardx-tunnel-runtime.service /etc/systemd/system/forwardx-gost.service /etc/systemd/system/forwardx-tunnels.service; do
     if [ -f "$SVC" ]; then
       SVCNAME="$(basename "$SVC" .service)"
@@ -374,7 +365,7 @@ do_uninstall() {
   rm -f "$GO_AGENT_BIN" "$FXP_BIN" "$RUNTIME_BIN" "$NGINX_BIN" /usr/local/bin/forwardx-udp2raw
   rm -rf "$CONFIG_DIR" "$LEGACY_CONFIG_DIR" "$LOG_DIR" "$STATE_DIR" /etc/forwardx/runtime /etc/forwardx/realm /etc/forwardx-runtime /etc/forwardx-tunnel-runtime /etc/forwardx-gost /etc/forwardx-tunnels /etc/forwardx/nginx
 
-  echo "[完成] Agent 已卸载"
+  echo "[完成] Agent 已卸载。未标记的 NAT 规则需先通过面板关闭对应转发。"
 }
 
 configure_proxy "$@" || { echo '[ERROR] Invalid installation options or proxy configuration; cancelled.' >&2; exit 1; }

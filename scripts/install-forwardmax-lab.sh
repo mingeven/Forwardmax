@@ -4,14 +4,17 @@ umask 077
 
 lab=/opt/forwardmax-lab
 upstream=ghcr.io/poouo/forwardx@sha256:1502c87b102ab7dffbe80db62e4fa4b4a806b6e37ae7da6418d550ed0adb0622
-source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../deploy" && pwd)"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source_dir="$(cd -- "$script_dir/../deploy" && pwd)"
+source "$script_dir/lib/forwardmax-lab-host.sh"
 docker_cli=(docker --host unix:///var/run/docker.sock)
 compose=("${docker_cli[@]}" compose --project-directory "$lab" --env-file "$lab/lab.env" -f "$lab/lab-panel.compose.yml")
 
 usage() {
   cat <<'USAGE'
-Forwardmax isolated Ubuntu lab
+Forwardmax isolated Ubuntu/Debian lab
 
+  preflight [DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4]
   install DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 [IMAGE@sha256:DIGEST]
   open
   restart
@@ -25,6 +28,9 @@ Forwardmax isolated Ubuntu lab
 Install defaults to the fixed upstream ForwardX v2.3.305 digest and limits initial
 HTTPS access to ADMIN_SOURCE_IPV4. Complete the SQLite and administrator
 wizard in your browser, then use open to enable access for test nodes.
+Preflight reads host readiness without installing packages or starting services.
+Ubuntu 20.04 and Debian 11 require preinstalled compatible Docker/Compose and
+FORWARDMAX_LEGACY_MAINTENANCE=1 to confirm active OS and engine maintenance.
 Uninstall leaves the panel data, TLS state, backups and settings intact.
 USAGE
 }
@@ -60,54 +66,9 @@ valid_image() {
 }
 
 engine_ready() {
-  "${docker_cli[@]}" info >/dev/null 2>&1 &&
-    "${docker_cli[@]}" compose version --short | grep -Eq '^v?2\.|^v?[3-9][0-9]*\.'
-}
-
-install_dependencies() {
-  local packages=() dependency
-  if ! command -v docker >/dev/null; then
-    packages+=(docker.io docker-compose-v2)
-  elif ! "${docker_cli[@]}" compose version >/dev/null 2>&1; then
-    apt-get update
-    if apt-cache show docker-compose-plugin >/dev/null 2>&1; then
-      packages+=(docker-compose-plugin)
-    else
-      packages+=(docker-compose-v2)
-    fi
-  fi
-  for dependency in curl dig ip ss flock; do
-    command -v "$dependency" >/dev/null && continue
-    case "$dependency" in
-      curl) packages+=(curl ca-certificates) ;;
-      dig) packages+=(dnsutils) ;;
-      ip|ss) [[ " ${packages[*]} " == *" iproute2 "* ]] || packages+=(iproute2) ;;
-      flock) packages+=(util-linux) ;;
-    esac
-  done
-  if (( ${#packages[@]} )); then
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y "${packages[@]}"
-  fi
-  if ! engine_ready || ! systemctl is-enabled --quiet docker.service; then
-    systemctl enable --now docker.service
-  fi
-  engine_ready || fail "The local Docker daemon and Docker Compose v2 are required."
-}
-
-check_resources() {
-  # Ubuntu's os-release is system package metadata.
-  source /etc/os-release
-  [[ "$ID" == ubuntu && ( "$VERSION_ID" == 22.04 || "$VERSION_ID" == 24.04 ) ]] || fail "Install requires Ubuntu 22.04 or 24.04 LTS."
-  case "$(uname -m)" in
-    x86_64|aarch64) ;;
-    *) fail "Only amd64 and arm64 are supported." ;;
-  esac
-  local memory workspace_free
-  memory="$(awk '/MemTotal:/ { print $2 }' /proc/meminfo)"
-  workspace_free="$(df -Pk /opt | awk 'NR==2 {print $4}')"
-  (( memory >= 900000 && workspace_free >= 3145728 )) || fail "Install requires at least 1 GiB RAM and 3 GiB free on /opt."
-  printf 'Host: Ubuntu %s, %s, %s CPU(s), %s MiB RAM\n' "$VERSION_ID" "$(uname -m)" "$(nproc)" "$((memory / 1024))"
+  lab_version_at_least "$("${docker_cli[@]}" version --format '{{.Server.Version}}' 2>/dev/null)" "$lab_min_engine" &&
+    lab_version_at_least "$("${docker_cli[@]}" compose version --short 2>/dev/null)" "$lab_min_compose" &&
+    [[ "$("${docker_cli[@]}" info --format '{{json .SecurityOptions}}' 2>/dev/null)" != *rootless* ]]
 }
 
 check_network() {
@@ -128,7 +89,7 @@ check_ports() {
   local listeners published
   listeners="$(ss -H -ltn '( sport = :80 or sport = :443 )')"
   [[ -z "$listeners" ]] || fail "TCP 80 or 443 already has a listener. Use a dedicated lab VPS."
-  published="$("${docker_cli[@]}" ps --format '{{.Ports}}')"
+  published="$("${docker_cli[@]}" ps --format '{{.Ports}}' 2>/dev/null || true)"
   if grep -Eq ':(80|443)->' <<< "$published"; then
     fail "Another Docker container publishes TCP 80 or 443."
   fi
@@ -254,8 +215,8 @@ install_lab() {
   if [[ -n "$requested_image" ]]; then
     valid_image "$requested_image" || fail "Use a reviewed registry/repository@sha256:<64 hex> image reference."
   fi
-  check_resources
-  install_dependencies
+  lab_host_report || fail "The host did not meet lab readiness requirements. See the checks above."
+  lab_install_dependencies
   docker_root="$("${docker_cli[@]}" info --format '{{.DockerRootDir}}')"
   docker_free="$(df -Pk "$docker_root" | awk 'NR==2 {print $4}')"
   (( docker_free >= 3145728 )) || fail "Docker needs at least 3 GiB free."
@@ -295,16 +256,39 @@ install_lab() {
 action="${1:-help}"
 case "$action" in
   help|-h|--help) usage; exit 0 ;;
+  preflight) (( $# == 1 || $# == 4 )) || { usage >&2; exit 2; } ;;
   install) (( $# == 4 || $# == 5 )) || { usage >&2; exit 2; } ;;
   upgrade|rollback) (( $# == 2 )) || { usage >&2; exit 2; } ;;
   open|restart|status|logs|backup|uninstall) (( $# == 1 )) || { usage >&2; exit 2; } ;;
   *) usage >&2; exit 2 ;;
 esac
+if [[ "$action" == preflight ]]; then
+  result=0
+  lab_host_report || result=$?
+  if (( $# == 4 )); then
+    domain="$2"
+    bind="$3"
+    admin="$4"
+    valid_domain "$domain" && valid_ipv4 "$bind" && valid_ipv4 "$admin" ||
+      fail "Supply a public DNS name and two IPv4 literals."
+    if command -v dig >/dev/null && command -v ip >/dev/null; then
+      check_network
+    else
+      printf '[NOTICE] DNS/address validation requires dnsutils and iproute2. Install will check after installing dependencies.\n' >&2
+    fi
+    if command -v ss >/dev/null && [[ ! -f "$lab/lab.env" ]]; then
+      check_ports
+    fi
+  fi
+  exit "$result"
+fi
 (( EUID == 0 )) || fail "Run this command with sudo."
 if [[ "$action" == install && ! -e "$lab" ]]; then
   install -d -m 700 "$lab"
 fi
-[[ -d "$lab" && ! -L "$lab" ]] || fail "Lab directory is missing or invalid."
+[[ -d "$lab" && ! -L "$lab" && "$(stat -c %u:%a "$lab")" == 0:700 ]] ||
+  fail "Lab directory is missing or is not a private root-owned directory."
+[[ ! -L "$lab/.lock" ]] || fail "Lab lock is a symbolic link."
 exec 9>"$lab/.lock"
 flock -n 9 || fail "Another lab operation is in progress."
 

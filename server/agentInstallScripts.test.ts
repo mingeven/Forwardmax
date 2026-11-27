@@ -73,83 +73,65 @@ test("only explicit installation rotates identity; normal upgrades preserve reti
   assert.doesNotMatch(upgrade, /rm -f "\$CONFIG_DIR\/installation\.json"/);
 });
 
-test("install and upgrade provision optional conntrack and verify persistent source accounting", () => {
+test("install and upgrade check forwarding without writing host-wide settings", () => {
   const script = generateInstallScript("https://panel.example.com");
-  const packages = scriptSection(script, "install_conntrack_optional() {", "persist_source_accounting_setting() {");
+  const packages = scriptSection(script, "install_conntrack_optional() {", "report_kernel_forwarding() {");
   assert.match(packages, /apt-get install -y -qq conntrack/);
   for (const manager of ["dnf", "yum", "zypper", "apk", "pacman"]) {
     assert.match(packages, new RegExp(`${manager}[^\\n]*conntrack-tools`));
   }
   assert.match(packages, /APK SOCKS downloads are unsupported; not downloading conntrack directly/);
-  assert.match(packages, /Agent 将继续安装/);
   const deps = scriptSection(script, "install_deps() {", "install_realm() {");
   assert.match(deps, /\n  install_conntrack_optional\n/);
   const install = scriptSection(script, "do_install() {", "do_upgrade() {");
   const upgrade = scriptSection(script, "do_upgrade() {", "# ============ 入口 ============");
-  assert.match(install, /\n  ensure_source_accounting\n/);
-  assert.match(upgrade, /\n    install_deps\n    ensure_source_accounting\n/);
-  assert.doesNotMatch(install, /sysctl -p|内核参数就绪/);
-  const verify = scriptSection(script, "ensure_source_accounting() {", "install_deps() {");
-  assert.match(verify, /modprobe nf_conntrack/);
-  assert.match(verify, /sysctl -w net.netfilter.nf_conntrack_acct=1/);
-  assert.equal((verify.match(/sysctl -n net.netfilter.nf_conntrack_acct/g) || []).length, 2);
-  assert.match(verify, /\/etc\/sysctl.d\/99-forwardx-source-accounting.conf/);
-  assert.match(verify, /\/etc\/modules-load.d\/forwardx-source-accounting.conf/);
-  assert.doesNotMatch(verify, /conntrack -(?:F|D)|systemctl restart|reboot/);
+  for (const operation of [install, upgrade]) {
+    assert.match(operation, /check_agent_platform/);
+    assert.match(operation, /report_kernel_forwarding/);
+  }
+  const report = scriptSection(script, "report_kernel_forwarding() {", "install_apt_agent_deps() {");
+  assert.match(report, /sysctl -n net\.ipv4\.ip_forward/);
+  assert.match(report, /sysctl -n net\.netfilter\.nf_conntrack_acct/);
+  assert.doesNotMatch(script, /sysctl -w|\/etc\/sysctl\.conf|net\.ipv6\.conf\.all\.forwarding|modprobe nf_conntrack/);
 });
 
-test("source accounting shell enables, reads back and persists, while restricted kernels only warn", t => {
+test("APT helper installs missing dependencies while an optional failure can continue", t => {
   const bash = ["bash", "C:/Program Files/Git/bin/bash.exe"].find(candidate =>
     spawnSync(candidate, ["--version"], { encoding: "utf8", timeout: 5000 }).status === 0);
   if (!bash) { t.skip("Bash unavailable for shell execution tests"); return; }
   const generated = generateInstallScript("https://panel.example.com");
-  const syntax = spawnSync(bash, ["-n"], { input: generated, encoding: "utf8", timeout: 10000 });
-  assert.equal(syntax.status, 0, syntax.stderr);
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "forwardx-accounting-"));
-  try {
-    const shellDirectory = directory.replace(/\\/g, "/");
-    const script = generateInstallScript("https://panel.example.com");
-    const helpers = scriptSection(script, "persist_source_accounting_setting() {", "install_deps() {")
-      .replaceAll("/etc/sysctl.d", `${shellDirectory}/sysctl.d`)
-      .replaceAll("/etc/modules-load.d", `${shellDirectory}/modules-load.d`);
-    const harness = `
-      sysctl() {
-        if [ "$1" = "-n" ]; then cat "$TEST_DIR/state"; return 0; fi
-        printf 'write\\n' >> "$TEST_DIR/writes"
-        if [ "$TEST_MODE" = "denied" ]; then echo 'permission denied' >&2; return 1; fi
-        if [ "$TEST_MODE" != "ineffective" ]; then printf '1' > "$TEST_DIR/state"; fi
-      }
-      modprobe() { return 0; }
-      ${helpers}
-      ensure_source_accounting
-      ensure_source_accounting
-      echo 'INSTALL_CONTINUED'
-    `;
-    for (const mode of ["success", "denied", "ineffective"]) {
-      fs.writeFileSync(path.join(directory, "state"), "0");
-      fs.writeFileSync(path.join(directory, "writes"), "");
-      const result: SpawnSyncReturns<string> = spawnSync(bash, ["-e", "-s"], { input: harness, encoding: "utf8", timeout: 10000,
-        env: { ...process.env, TEST_DIR: shellDirectory, TEST_MODE: mode } });
-      assert.equal(result.status, 0, result.stderr || result.stdout);
-      assert.match(result.stdout, /INSTALL_CONTINUED/);
-      if (mode === "success") {
-        assert.match(result.stdout, /已验证 nf_conntrack_acct=1/);
-        assert.equal(fs.readFileSync(path.join(directory, "sysctl.d/99-forwardx-source-accounting.conf"), "utf8"), "net.netfilter.nf_conntrack_acct=1\n");
-        assert.equal(fs.readFileSync(path.join(directory, "modules-load.d/forwardx-source-accounting.conf"), "utf8"), "nf_conntrack\n");
-        assert.equal(fs.readFileSync(path.join(directory, "writes"), "utf8"), "write\n", "already-enabled accounting is not repeatedly changed");
-      } else {
-        assert.match(result.stdout, /来源流量计数未开启/);
-        assert.doesNotMatch(result.stdout, /已验证 nf_conntrack_acct=1/);
-      }
+  const helper = scriptSection(generated, "install_apt_agent_deps() {", "install_deps() {")
+    .replace("[ -s /etc/ssl/certs/ca-certificates.crt ]", "true");
+  const run = (missing: string, fail: string) => spawnSync(bash, ["-e", "-s"], {
+    input: `command() {
+      case " $MISSING " in *" $2 "*) return 1 ;; *) return 0 ;; esac
     }
-    // Persistence failure must not hide that the live setting succeeded.
-    fs.writeFileSync(path.join(directory, "state"), "1");
-    const failure = spawnSync(bash, ["-e", "-s"], { input: `${helpers}\nsysctl() { printf '1'; }\npersist_source_accounting_setting() { return 1; }\nensure_source_accounting\necho INSTALL_CONTINUED`,
-      encoding: "utf8", timeout: 10000, env: { ...process.env, TEST_DIR: shellDirectory } });
-    assert.equal(failure.status, 0, failure.stderr);
-    assert.match(failure.stdout, /启动配置保存失败/);
-    assert.match(failure.stdout, /INSTALL_CONTINUED/);
-  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+    apt-get() {
+      printf 'apt %s\\n' "$*"
+      if [[ "$*" == *"$FAIL"* ]]; then return 1; fi
+    }
+    ${helper}
+    install_apt_agent_deps
+    `,
+    encoding: "utf8", timeout: 10000,
+    env: { ...process.env, MISSING: missing, FAIL: fail },
+  });
+  let result = run("", "-never-match-");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "");
+
+  result = run("jq ip socat", "socat");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^apt update -qq$/m);
+  assert.match(result.stdout, /^apt install -y -qq --no-install-recommends --no-upgrade jq$/m);
+  assert.match(result.stdout, /^apt install -y -qq --no-install-recommends --no-upgrade socat iproute2$/m);
+  assert.match(result.stdout, /部分可选转发工具安装失败/);
+  assert.doesNotMatch(result.stdout, /systemd|sources\.list/);
+
+  result = run("jq ip", "jq");
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /安装必要依赖失败: jq/);
+  assert.doesNotMatch(result.stdout, /iproute2/);
 });
 
 test("Agent uninstall removes pre-DNAT limit hooks with full selectors before deleting counter chains", () => {
@@ -161,6 +143,11 @@ test("Agent uninstall removes pre-DNAT limit hooks with full selectors before de
   const flush = script.indexOf('for CH in $LIMIT_CHAINS; do $BIN -w 5 -t mangle -F');
   const remove = script.indexOf('for CH in $LIMIT_CHAINS; do $BIN -w 5 -t mangle -X');
   assert.ok(flush > 0 && remove > flush);
+  const uninstall = scriptSection(script, "do_uninstall() {", "install_conntrack_optional() {");
+  assert.doesNotMatch(uninstall, /-t nat|MASQUERADE/);
+  const bootstrap = fs.readFileSync("scripts/install-agent.sh", "utf8");
+  assert.doesNotMatch(bootstrap, /pgrep -f "\[r\]ealm|pgrep -f "\[s\]ocat/);
+
 });
 
 test("panel GitHub accelerator settings reach the Mimic installer", () => {
@@ -235,17 +222,53 @@ test("Agent upgrade atomically normalizes config before replacing and restarting
   const upgrade = scriptSection(script, "do_upgrade() {", "# ============ 入口 ============");
 
   const runtimeIndex = upgrade.indexOf("if ! install_runtime; then");
-  const configIndex = upgrade.indexOf("if ! normalize_upgrade_agent_config; then");
-  const serviceIndex = upgrade.indexOf("    write_agent_service");
-  const restartIndex = upgrade.indexOf("    start_agent_service");
-  const registerIndex = upgrade.indexOf("    if ! register_agent_once; then");
+  const configIndex = upgrade.indexOf("if ! normalize_upgrade_agent_config || ! fwx_agent_proxy_save; then");
+  const replaceIndex = upgrade.indexOf('mv -f "$AGENT_CANDIDATE" "$GO_AGENT_BIN"');
+  const serviceIndex = upgrade.indexOf("  write_agent_service");
+  const restartIndex = upgrade.indexOf("  start_agent_service");
+  const registerIndex = upgrade.indexOf("  if ! register_agent_once; then");
 
   assert.ok(runtimeIndex >= 0, "upgrade must finish runtime dependencies before config normalization");
   assert.ok(configIndex > runtimeIndex, "config normalization must follow dependency installation");
-  assert.ok(serviceIndex > configIndex, "service definition must be replaced after config normalization");
+  assert.ok(replaceIndex > configIndex, "staged Agent must be installed after runtime and config validation");
+  assert.ok(serviceIndex > replaceIndex, "service definition must be replaced after the binary is installed");
   assert.ok(restartIndex > serviceIndex, "service restart must follow service definition replacement");
   assert.ok(registerIndex > restartIndex, "upgrade must re-register after the new service is running");
   assert.doesNotMatch(upgrade, /\n\s*migrate_legacy_config\s*\n/);
+});
+
+test("failed GOST runtime upgrade leaves the installed Agent and FXP in place", t => {
+  const bash = ["bash", "C:/Program Files/Git/bin/bash.exe"].find(candidate =>
+    spawnSync(candidate, ["--version"], { encoding: "utf8", timeout: 5000 }).status === 0);
+  if (!bash) { t.skip("Bash unavailable for shell execution tests"); return; }
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "forwardx-stage-agent-"));
+  try {
+    const goAgent = path.join(directory, "agent");
+    const fxp = path.join(directory, "fxp");
+    fs.writeFileSync(goAgent, "old agent");
+    fs.writeFileSync(fxp, "old FXP");
+    const upgrade = scriptSection(generateInstallScript("https://panel.example.com"), "do_upgrade() {", "# ============ 入口 ============");
+    const result = spawnSync(bash, ["-e", "-s"], {
+      input: `id() { echo 0; }
+        check_agent_platform() { :; }
+        read_config_value() { echo fixture; }
+        install_deps() { :; }
+        report_kernel_forwarding() { :; }
+        detect_arch() { echo amd64; }
+        download_release_binary() { printf 'new binary' > "$2"; }
+        install_runtime() { return 1; }
+        ${upgrade}
+        do_upgrade`,
+      encoding: "utf8", timeout: 10000,
+      env: { ...process.env, TOKEN: "", RELEASE_VERSION: "2.3.305", PANEL_URL: "https://panel.example.com",
+        GO_AGENT_BIN: goAgent.replace(/\\/g, "/"), FXP_BIN: fxp.replace(/\\/g, "/") },
+    });
+    assert.equal(result.status, 1, result.stdout + result.stderr);
+    assert.match(result.stdout, /gost runtime 安装失败，保留现有 Agent/);
+    assert.equal(fs.readFileSync(goAgent, "utf8"), "old agent");
+    assert.equal(fs.readFileSync(fxp, "utf8"), "old FXP");
+    assert.deepEqual(fs.readdirSync(directory).sort(), ["agent", "fxp"]);
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("Agent binary downloads fail when the downloaded file cannot be installed", () => {
@@ -311,7 +334,7 @@ test("Agent upgrade keeps a usable existing FXP when its asset is unavailable", 
     upgrade,
     /if ! RELEASE_VERSION="\$FXP_RELEASE_VERSION" download_release_binary "forwardx-fxp-linux-\$\{GO_ARCH\}" "\$FXP_BIN" "ForwardX FXP" "0"; then/,
   );
-  assert.match(upgrade, /保留现有 runtime/);
+  assert.match(upgrade, /保留可用的旧 FXP/);
   assert.doesNotMatch(upgrade, /download_release_binary "forwardx-fxp-linux-\$\{GO_ARCH\}" "\$FXP_BIN" "ForwardX FXP" "0" \|\| true/);
 });
 

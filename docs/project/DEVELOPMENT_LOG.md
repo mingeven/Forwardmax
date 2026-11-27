@@ -34,3 +34,10 @@
 GitHub Actions 首轮构建失败。补齐 runner 架构识别和日志后，第二轮暴露了 Node slim 缺少系统 CA bundle 的问题。Dockerfile 从已有的固定 Go 基础镜像引入受信 CA，再通过经 TLS 及签名验证的 Debian 源安装证书包。提交 `ca75073fb0e267362d30892c6530191f7c49d9c4` 的 amd64、arm64 原生构建、SQLite、Agent/FXP/GOST 和面板健康检查均通过。[GitHub Actions #45904576152](https://github.com/mingeven/Forwardmax/actions/runs/45904576152)
 
 VPS 验收状态和测量方法见 [PHASE_02_ACCEPTANCE](PHASE_02_ACCEPTANCE.md)。
+
+## 第二阶段补充兼容性验证（2026-11-27）
+
+- 以 Go 1.24.13 重建 Agent 与 FXP，核对固定 GOST 运行时。六个 Linux 工件的 SHA-256、静态 ELF 和架构元数据通过。amd64 工件为 v1，arm64 工件为 v8.0。
+- 72 项 Agent 鉴权、安装身份、心跳与恢复相关的现有回归通过。
+- 在 Ubuntu 20.04/22.04/24.04 和 Debian 11/12/13 的 amd64 容器内，Agent、FXP 与 GOST 均通过。每套跑 15 项必跑测试，包含 12 条真实 IPv4 TCP/UDP 转发路径及状态/协议回归。
+- 真实 VPS、公网 IPv4 全路径、systemd 宿主重启、跨发行版混合版本及长链路带宽验收待授权。[兼容性矩阵](COMPATIBILITY.md)

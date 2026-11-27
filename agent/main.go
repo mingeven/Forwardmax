@@ -3894,6 +3894,7 @@ func heartbeat(cfg Config, forceReconcile ...bool) (heartbeatResult, error) {
 	}
 	payload["loadAverage"] = systemLoadAverage()
 	payload["connectionStats"] = systemConnectionStats()
+	payload["hostCompatibility"] = hostCompatibilitySnapshot()
 	pluginVersions, pluginSyncSignatures := installedPluginInventory()
 	forwardTools, forwardToolsCheckedAt := forwardToolInventory()
 	payload["forwardTools"] = forwardTools

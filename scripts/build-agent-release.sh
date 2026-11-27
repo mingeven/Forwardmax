@@ -66,7 +66,7 @@ build_one() {
   echo "[agent] building linux/$goarch -> $out"
   (
     cd "$ROOT_DIR/agent"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" \
+    CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" GOAMD64=v1 GOARM64=v8.0 \
       go build -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "$OUT_DIR/$out" .
   )
 }
@@ -80,7 +80,7 @@ build_fxp() {
   echo "[fxp] building linux/$goarch -> $out"
   (
     cd "$ROOT_DIR/forwardx-fxp"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" \
+    CGO_ENABLED=0 GOOS=linux GOARCH="$goarch" GOAMD64=v1 GOARM64=v8.0 \
       go build -trimpath -ldflags "-s -w" -o "$OUT_DIR/$out" .
   )
 }
@@ -89,6 +89,21 @@ build_fxp amd64 forwardx-fxp-linux-amd64
 build_fxp arm64 forwardx-fxp-linux-arm64
 
 bash "$ROOT_DIR/scripts/fetch-runtime.sh"
+
+for arch in amd64 arm64; do
+  cpu_baseline='GOAMD64=v1'
+  if [[ "$arch" == arm64 ]]; then cpu_baseline='GOARM64=v8.0'; fi
+  for component in agent fxp runtime; do
+    artifact="$OUT_DIR/forwardx-$component-linux-$arch"
+    build_metadata="$(go version -m "$artifact")"
+    for setting in CGO_ENABLED=0 GOOS=linux "GOARCH=$arch" "$cpu_baseline"; do
+      if ! grep -Fxq "$(printf '\tbuild\t%s' "$setting")" <<< "$build_metadata"; then
+        echo "[agent] unexpected build metadata in $artifact: expected $setting" >&2
+        exit 1
+      fi
+    done
+  done
+done
 
 NOTICE_FILE="$ROOT_DIR/THIRD_PARTY_NOTICES.md"
 if [ ! -f "$NOTICE_FILE" ]; then

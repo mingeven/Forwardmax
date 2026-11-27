@@ -37,6 +37,9 @@ import { getMonitorSettings, saveMonitorSettings, getResourceAlertPolicy, saveRe
 import { operationsMonitorSchema, resourceAlertPolicySchema, resourceAlertServiceSchema } from "../../shared/operationsMonitor";
 import { normalizeHostProbeMethod, urlProbeOptionsSchema } from "../../shared/urlProbe";
 import { getAgentConnectionStats } from "../agentConnectionStats";
+import { getAgentHostCompatibility } from "../agentHostCompatibility";
+import { getAgentToolAvailability } from "../agentToolInventory";
+import { FORWARD_TYPES } from "../../shared/forwardTypes";
 import { resolveAgentAdvertisedPanelUrl } from "../agentPanelUrl";
 import { normalizeAgentPanelUrl } from "../../shared/agentPanelUrl";
 import { enqueueStreamUnlockAgentTask, getStreamUnlockAgentTaskStatus, latestStreamUnlockAgentTask } from "../streamUnlockAgentTasks";
@@ -1099,6 +1102,16 @@ export const hostsRouter = router({
           }
         }
         return ctx.user.role === "admin" ? host : compactHostForList(host);
+      }),
+    compatibility: protectedProcedure
+      .input(z.object({ hostId: z.number().int().positive() }))
+      .query(async ({ input, ctx }) => {
+        const host = await requireHostAccess(ctx, input.hostId);
+        return {
+          ...getAgentHostCompatibility(host.id, host.osInfo),
+          agentVersion: host.agentVersion,
+          tools: FORWARD_TYPES.map(type => ({ type, ...getAgentToolAvailability(host.id, type) })),
+        };
       }),
     create: adminProcedure
       .input(z.object({

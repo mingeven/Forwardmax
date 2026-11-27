@@ -176,9 +176,13 @@ jobs:
           if-no-files-found: error
           retention-days: 2
 
+  compatibility:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
+    uses: ./.github/workflows/linux-compatibility.yml
+
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
-    needs: container
+    needs: [container, compatibility]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

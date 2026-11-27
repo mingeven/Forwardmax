@@ -38,6 +38,7 @@ import HostGroupManager, { compareHostGroupDisplayOrder, type HostGroupView, typ
 import HostProbeServiceManager, { type HostProbeServiceViewMode } from "@/components/hosts/HostProbeServiceManager";
 import HostProbeServiceLatencyDialog from "@/components/hosts/HostProbeServiceLatencyDialog";
 import HostStreamUnlockDialog from "@/components/hosts/HostStreamUnlockDialog";
+import HostCompatibilityDialog from "@/components/hosts/HostCompatibilityDialog";
 import {
   compareVersions,
   formatBytes,
@@ -1385,6 +1386,7 @@ function HostsContent() {
   const [upgradeHost, setUpgradeHost] = useState<any>(null);
   const [probeLatencyHost, setProbeLatencyHost] = useState<any>(null);
   const [streamUnlockHost, setStreamUnlockHost] = useState<any>(null);
+  const [compatibilityHost, setCompatibilityHost] = useState<{ id: number; name: string } | null>(null);
   const [resetTrafficHost, setResetTrafficHost] = useState<any>(null);
   const [resetTrafficHostId, setResetTrafficHostId] = useState<number | null>(null);
   const [trafficCorrectionHost, setTrafficCorrectionHost] = useState<any>(null);
@@ -2113,6 +2115,7 @@ function HostsContent() {
       onCorrectTraffic={user?.role === "admin" ? requestCorrectHostTraffic : undefined}
       onViewProbeLatency={setProbeLatencyHost}
       onStreamUnlock={setStreamUnlockHost}
+      onViewCompatibility={setCompatibilityHost}
       resetTrafficPending={resetTrafficHostId === host.id && resetHostTrafficMutation.isPending}
       traffic={hostTrafficById.get(host.id)}
       metrics={hostLatestMetricSeriesById.get(host.id) ?? null}
@@ -2289,6 +2292,7 @@ function HostsContent() {
         onResetTraffic={user?.role === "admin" ? requestResetHostTraffic : undefined}
         onCorrectTraffic={user?.role === "admin" ? requestCorrectHostTraffic : undefined}
         onViewProbeLatency={setProbeLatencyHost}
+        onViewCompatibility={setCompatibilityHost}
         resetTrafficPending={resetTrafficHostId === host.id && resetHostTrafficMutation.isPending}
         canUpgrade={user?.role === "admin"} className="flex items-center justify-end gap-0.5" buttonClassName="h-8 w-8"
       />;
@@ -2821,6 +2825,11 @@ function HostsContent() {
         onOpenChange={(open) => !open && setProbeLatencyHost(null)}
         host={probeLatencyHost}
         services={probeServices as any[]}
+      />
+      <HostCompatibilityDialog
+        host={compatibilityHost}
+        latestAgentVersion={latestAgentVersion}
+        onOpenChange={(open) => { if (!open) setCompatibilityHost(null); }}
       />
       <HostStreamUnlockDialog
         host={streamUnlockHost}

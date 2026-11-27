@@ -23,6 +23,7 @@ import {
   Download,
   Gauge,
   HardDrive,
+  Info,
   RotateCcw,
   Loader2,
   MemoryStick,
@@ -105,6 +106,7 @@ type HostCardProps = {
   onCorrectTraffic?: (host: any) => void;
   onViewProbeLatency?: (host: any) => void;
   onStreamUnlock?: (host: any) => void;
+  onViewCompatibility?: (host: any) => void;
   resetTrafficPending?: boolean;
   traffic?: { bytesIn?: number | null; bytesOut?: number | null } | null;
   metrics?: any[] | null;
@@ -120,7 +122,7 @@ type HostCardProps = {
 
 type HostActionButtonsProps = Pick<
   HostCardProps,
-  "host" | "onEdit" | "onDelete" | "onUpgrade" | "onResetTraffic" | "onCorrectTraffic" | "onViewProbeLatency" | "onStreamUnlock" | "resetTrafficPending" | "canUpgrade"
+  "host" | "onEdit" | "onDelete" | "onUpgrade" | "onResetTraffic" | "onCorrectTraffic" | "onViewProbeLatency" | "onStreamUnlock" | "onViewCompatibility" | "resetTrafficPending" | "canUpgrade"
 > & {
   className?: string;
   buttonClassName?: string;
@@ -135,6 +137,7 @@ export function HostActionButtons({
   onCorrectTraffic,
   onViewProbeLatency,
   onStreamUnlock,
+  onViewCompatibility,
   resetTrafficPending = false,
   canUpgrade,
   className = "flex shrink-0 items-center justify-end gap-1",
@@ -201,6 +204,12 @@ export function HostActionButtons({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-40 min-w-40">
+          {onViewCompatibility && (
+            <DropdownMenuItem onSelect={() => onViewCompatibility(host)}>
+              <Info />
+              <span>{translateText("主机兼容性")}</span>
+            </DropdownMenuItem>
+          )}
           {onResetTraffic && (
             <DropdownMenuItem
               disabled={resetTrafficPending}
@@ -247,6 +256,7 @@ export default function HostCard({
   onCorrectTraffic,
   onViewProbeLatency,
   onStreamUnlock,
+  onViewCompatibility,
   resetTrafficPending = false,
   traffic = null,
   metrics: externalMetrics,
@@ -492,7 +502,7 @@ export default function HostCard({
   if (theme?.card) {
     const actions = <div data-theme-part="host-actions">
       <div className="flex min-w-0 items-center gap-2"><span className="sr-only">{hostName}</span>{dragHandle}</div>
-      <HostActionButtons host={host} onEdit={onEdit} onDelete={onDelete} onUpgrade={onUpgrade} onResetTraffic={onResetTraffic} onCorrectTraffic={onCorrectTraffic} onViewProbeLatency={onViewProbeLatency} onStreamUnlock={onStreamUnlock} resetTrafficPending={resetTrafficPending} canUpgrade={canUpgrade} />
+      <HostActionButtons host={host} onEdit={onEdit} onDelete={onDelete} onUpgrade={onUpgrade} onResetTraffic={onResetTraffic} onCorrectTraffic={onCorrectTraffic} onViewProbeLatency={onViewProbeLatency} onStreamUnlock={onStreamUnlock} onViewCompatibility={onViewCompatibility} resetTrafficPending={resetTrafficPending} canUpgrade={canUpgrade} />
     </div>;
     return <Card data-theme-host-card="true" data-theme-host-status={isOnline ? "online" : "offline"} data-theme-card-mode={compact ? "compact" : "standard"} aria-label={hostName} className={cn("host-card-shell min-w-0 overflow-hidden border-border/40 bg-card/60", dragHandle && "group/sortable", sortableClassName)}>
       {theme.actionsPlacement !== "footer" && <CardHeader className="pb-2">{actions}</CardHeader>}
@@ -526,6 +536,7 @@ export default function HostCard({
               onCorrectTraffic={onCorrectTraffic}
               onViewProbeLatency={onViewProbeLatency}
               onStreamUnlock={onStreamUnlock}
+              onViewCompatibility={onViewCompatibility}
               resetTrafficPending={resetTrafficPending}
               canUpgrade={canUpgrade}
             />
@@ -545,6 +556,7 @@ export default function HostCard({
               onCorrectTraffic={onCorrectTraffic}
               onViewProbeLatency={onViewProbeLatency}
               onStreamUnlock={onStreamUnlock}
+              onViewCompatibility={onViewCompatibility}
               resetTrafficPending={resetTrafficPending}
               canUpgrade={canUpgrade}
             />
