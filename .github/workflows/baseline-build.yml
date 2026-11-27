@@ -173,11 +173,19 @@ jobs:
           set -euo pipefail
           instance="$(docker run -d --network none --memory 1g --cpus 2 -e DATABASE_TYPE=sqlite forwardmax:ci)"
           trap 'docker rm -fv "$instance" >/dev/null' EXIT
-          if ! docker exec -i -e FORWARDMAX_MONITORING_FAST=1 -e FORWARDMAX_REQUIRE_LIMITS=1 -e FORWARDMAX_VERIFY_DISCONNECT=1 "$instance" node --input-type=module - < scripts/test-monitoring-live.mjs; then
+          if ! docker exec -i -e FORWARDMAX_MONITORING_FAST=1 -e FORWARDMAX_REQUIRE_LIMITS=1 -e FORWARDMAX_VERIFY_DISCONNECT=1 "$instance" node --input-type=module - < scripts/test-monitoring-live.mjs \
+              | tee "$RUNNER_TEMP/monitoring-live-$ARCH.jsonl"; then
             docker logs --tail 35 "$instance" >&2
             docker exec "$instance" tail -35 /tmp/forwardmax-monitoring-agent.log >&2 || true
             exit 1
           fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: monitoring-live-${{ matrix.arch }}
+          path: ${{ runner.temp }}/monitoring-live-${{ matrix.arch }}.jsonl
+          if-no-files-found: ignore
 
       - name: Verify shared proxy and Compose isolation
         run: bash scripts/test-lab-shared-compose.sh forwardmax:ci

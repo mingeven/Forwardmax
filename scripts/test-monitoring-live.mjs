@@ -56,6 +56,22 @@ function fixturePanelPid() {
   return candidates[0];
 }
 
+function fixtureFootprint() {
+  const memory = pid => Number(fs.readFileSync(`/proc/${pid}/status`, "utf8").match(/^VmRSS:\s+(\d+) kB$/m)?.[1]);
+  const sqliteBytes = Object.fromEntries(["", "-wal", "-shm"].map(suffix => {
+    const name = "forwardx.db" + suffix;
+    try { return [name, fs.statSync("/data/" + name).size]; }
+    catch (error) { if (error.code === "ENOENT") return [name, 0]; throw error; }
+  }));
+  const loopback = fs.readFileSync("/proc/net/dev", "utf8").split("\n").find(line => line.trimStart().startsWith("lo:"));
+  assert.ok(loopback, "requires the fixture IPv4 loopback interface");
+  const usage = fs.readFileSync("/sys/fs/cgroup/cpu.stat", "utf8").match(/^usage_usec (\d+)$/m);
+  assert.ok(usage, "requires actual cgroup CPU accounting");
+  return { sqliteBytes, cpuUsageMicroseconds: Number(usage[1]), loopbackRXBytes: Number(loopback.split(":")[1].trim().split(/\s+/)[0]),
+    cgroupMemoryPeak: Number(fs.readFileSync("/sys/fs/cgroup/memory.peak", "utf8").trim()),
+    panelRSSKiB: memory(fixturePanelPid()), agentRSSKiB: memory(agent.pid) };
+}
+
 await retry(() => get("setup.status"));
 const status = await get("setup.status");
 assert.equal(status.hasAdmin, false, "requires a disposable instance");
@@ -89,6 +105,7 @@ let received = 0;
 const target = net.createServer(socket => {
   socket.on("data", data => { received += data.length; });
   socket.on("error", () => {});
+  const beforeFootprint = process.env.FORWARDMAX_VERIFY_DISCONNECT === "1" ? fixtureFootprint() : null;
 });
 let socket;
 try {
@@ -229,6 +246,15 @@ try {
         console.log(JSON.stringify({ scenario: scenario.name, continuedBytes: received - pre,
           recoveryMs: Date.now() - resumedAt, interruptedTCP: Number(socket.destroyed) }));
       }
+    }
+    if (beforeFootprint) {
+      const after = fixtureFootprint();
+      console.log(JSON.stringify({
+        footprint: { before: beforeFootprint, after,
+          cpuMicroseconds: after.cpuUsageMicroseconds - beforeFootprint.cpuUsageMicroseconds,
+          aggregateLoopbackRXBytes: after.loopbackRXBytes - beforeFootprint.loopbackRXBytes },
+        elapsedMs: Math.round(performance.now() - started), interruptedTCP: Number(socket.destroyed),
+      }));
     }
     if (process.env.FORWARDMAX_MONITORING_SCREENSHOT === "1") {
       const end = performance.now() + 25_000;
