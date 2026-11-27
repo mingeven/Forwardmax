@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           pnpm exec esbuild scripts/benchmark-monitoring-runtimes.mjs --bundle --platform=node --format=esm --outfile="$RUNNER_TEMP/monitoring-load.mjs"
           docker run --rm --network none --cpus 2 --memory 1g \
-            -e FORWARDMAX_REQUIRE_LIMITS=1 \
+            -e FORWARDMAX_REQUIRE_LIMITS=1 -e FORWARDMAX_MONITORING_SOAK_ROUNDS=150 \
             -v "$RUNNER_TEMP/monitoring-load.mjs:/tmp/monitoring-load.mjs:ro" \
             --entrypoint node "$GOST_TEST_IMAGE" /tmp/monitoring-load.mjs /app/dist/agent/forwardx-runtime-linux-amd64 \
             | tee "$RUNNER_TEMP/monitoring-load.jsonl"

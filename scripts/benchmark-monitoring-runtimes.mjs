@@ -14,6 +14,8 @@ const close = [];
 const activeClients = [];
 const processes = [];
 const configured = 120;
+const soakRounds = Number(process.env.FORWARDMAX_MONITORING_SOAK_ROUNDS || 0);
+assert.ok(Number.isInteger(soakRounds) && soakRounds >= 0 && soakRounds <= 300, "invalid soak duration");
 const bytes = new Array(configured).fill(0);
 const start = Date.now();
 const monotonicStart = performance.now();
@@ -115,7 +117,7 @@ async function window(sockets, active, phase, rounds) {
     runtimeRSSKiB: final.map(row => row.rssKiB),
     runtimeCpuTicks: final.map((row, id) => row.ticks - initial[id].ticks), unixAPIRxBytes: apiBytes - startApi }));
   assert.ok(error < 0.05, "receiver and native listener rate differ by 5% or more");
-  if (phase === "burst") assert.equal(events, active);
+  if (phase === "burst" || phase === "soak") assert.equal(events, active);
 }
 try {
   const cgroupCpu = (await fs.readFile("/sys/fs/cgroup/cpu.max", "utf8")).trim();
@@ -165,6 +167,10 @@ try {
   live.acknowledge(live.pending(1024).map(([id]) => id));
   targetRate = 12;
   await window(sockets, 24, "burst", 5);
+  if (soakRounds > 0) {
+    targetRate = 7;
+    await window(sockets, 24, "soak", soakRounds);
+  }
 } finally {
   clearInterval(timer);
   for (const row of activeClients) row.socket.destroy();
