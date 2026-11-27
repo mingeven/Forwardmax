@@ -2,12 +2,12 @@
 
 支持目标按角色列出。以下组合同属 Linux amd64（x86_64）和 arm64（aarch64）。实际可部署状态还取决于宿主补丁、内核、虚拟化、容器配置和可用网络权限。
 
-| 发行版 | 主控目标 | Agent 与 GOST/FXP 目标 | 宿主维护条件 |
+| 发行版 | 主控目标 | Agent 与 GOST/FXP 目标 | 宿主维护提示 |
 | --- | --- | --- | --- |
-| Ubuntu 20.04 LTS | 条件兼容，使用已安装且仍受维护的 Docker / Compose | 优先保障 | 标准维护已结束，需要启用适用的 Ubuntu Pro/ESM |
+| Ubuntu 20.04 LTS | 满足 Docker / Compose 等技术检查时可用于测试 | 优先保障 | 标准维护已结束，生产前核实实际 Ubuntu Pro/ESM 覆盖 |
 | Ubuntu 22.04 LTS | 首选 | 主要验收系统 | 保持标准安全更新 |
 | Ubuntu 24.04 LTS | 常规目标 | 主要验收系统 | 保持标准安全更新 |
-| Debian 11 | 条件兼容，使用已安装且仍受维护的 Docker / Compose | 扩展目标 | Debian 免费 LTS 已结束，需要仍有效的延长维护方案 |
+| Debian 11 | 满足 Docker / Compose 等技术检查时可用于测试 | 扩展目标 | Debian 免费 LTS 已结束，生产前核实实际延长维护覆盖 |
 | Debian 12 | 扩展目标 | 扩展目标 | Debian LTS，核对所需包的维护覆盖 |
 | Debian 13 | 扩展目标 | 扩展目标 | 保持 Debian 安全更新 |
 
@@ -15,7 +15,7 @@
 
 ## 最低运行依赖
 
-- 主控使用 IPv4、systemd、Linux 5.4 或更新版本及本地 rootful Docker。技术最低版本为 Docker Engine 24 和 Compose 2.20。采用仍获安全维护的 Docker/Compose 和系统包，按已验证的多架构镜像摘要拉取。Ubuntu 20.04 和 Debian 11 的主控还要求确认发行版及已安装引擎仍有有效安全维护。独立主控优先选 Ubuntu 22.04/24.04，原节点可以继续承担 Agent。
+- 主控使用 IPv4、systemd、Linux 5.4 或更新版本及本地 rootful Docker。技术最低版本为 Docker Engine 24 和 Compose 2.20。采用仍获安全维护的 Docker/Compose 和系统包，按已验证的多架构镜像摘要拉取。Ubuntu 20.04 和 Debian 11 显示维护风险提示，测试安装可用 `--accept-test-risk` 显式确认知情。独立主控优先选 Ubuntu 22.04/24.04，原节点可以继续承担 Agent。
 - Agent、FXP 和固定 Go GOST 运行时使用静态 Linux 工件。amd64 最低 Go 架构等级为 `GOAMD64=v1`，arm64 为 `GOARM64=v8.0`。核心二进制无需宿主 glibc、Python、Node.js 或 Docker。安装需要受信 HTTPS 和进程管理，网络探测、计数及特定引擎功能另需与该功能匹配的内核、工具和权限。第三方引擎单独核对动态链接库及许可证。
 - 宿主保持其原有软件源，并核对软件包候选与安全维护。现场验证需要业务 TCP/UDP 监听、各跳 IPv4 路由和可控目标。宿主全局 IPv6 或防火墙策略由运维方管理。
 - 面板兼容状态表示版本和上报信息的判断。维护保障与补丁覆盖以节点实际配置为准。旧 Agent 缺失的字段按未知处理。运行时清单、系统维护和升级状态均需核对现场配置。

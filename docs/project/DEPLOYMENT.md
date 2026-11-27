@@ -1,6 +1,6 @@
 # 第二阶段隔离部署
 
-首轮优先使用 Ubuntu 22.04 LTS 的独立主控、入口 B 和出口 C。Ubuntu 24.04 同为常规主控目标，Debian 12/13 为扩展目标。Ubuntu 20.04 优先用于 Agent。Ubuntu 20.04 和 Debian 11 主控采用条件兼容政策，详见[系统兼容性](COMPATIBILITY.md)。主控建议 2 核 4 GiB。准备主控域名、DNS A 记录、主控公网 IPv4 和 VPS 网卡上的绑定 IPv4（云厂商做 NAT 时两者可不同）。管理员首次访问需要一个可识别的公网来源 IPv4。域名直接指向主控，使用 DNS-only 记录且无 AAAA。独立模式检查 TCP 80/443 可用，共享模式沿用现有 HTTPS 入口与证书策略。入口和出口仅放行此次测试所需的链路端口。云安全组由获授权的一方配置。
+首轮优先使用 Ubuntu 22.04 LTS 的独立主控、入口 B 和出口 C。Ubuntu 24.04 同为常规主控目标，Debian 12/13 为扩展目标。Ubuntu 20.04 优先用于 Agent。Ubuntu 20.04 和 Debian 11 满足技术检查时可用于测试主控，详见[系统兼容性](COMPATIBILITY.md)。主控建议 2 核 4 GiB。准备主控域名、DNS A 记录、主控公网 IPv4 和 VPS 网卡上的绑定 IPv4（云厂商做 NAT 时两者可不同）。管理员首次访问需要一个可识别的公网来源 IPv4。域名直接指向主控，使用 DNS-only 记录且无 AAAA。独立模式检查 TCP 80/443 可用，共享模式沿用现有 HTTPS 入口与证书策略。入口和出口仅放行此次测试所需的链路端口。云安全组由获授权的一方配置。
 
 ## 独立安装与初始化
 
@@ -10,7 +10,9 @@
 bash scripts/install-forwardmax-lab.sh preflight panel.example.com 192.0.2.10 198.51.100.20
 ```
 
-预检会记录系统、架构、内核、libc、Docker、Compose、网络与软件包状态。Ubuntu 20.04 或 Debian 11 已满足系统和现有 Docker 的安全维护条件时，通过环境变量 `FORWARDMAX_LEGACY_MAINTENANCE=1` 确认。分别在预检和安装时传入该变量，安装时使用 `sudo env FORWARDMAX_LEGACY_MAINTENANCE=1 bash …`。如果当前 APT 源没有满足要求的组件，使用既有运维渠道安排依赖，或把主控放在 Ubuntu 22.04/24.04。
+预检会记录系统、架构、内核、libc、Docker、Compose、网络与软件包状态。Ubuntu 20.04 和 Debian 11 会显示安全维护风险。测试安装可用 `--accept-test-risk` 显式确认知情，Ubuntu Pro/ESM 的启用状态与该参数均不影响技术检查结果。生产部署前核实实际安全更新覆盖。如果当前 APT 源没有满足要求的组件，通过既有运维渠道安排依赖。
+
+1 GB 主机可使用固定镜像做轻量测试。总内存低于 2 GiB 或当前可用内存低于 512 MiB 时显示内存预警。与其他项目共用机器时关注可用内存并控制测试负载。
 
 预检通过后在授权主控运行安装命令：
 
@@ -31,7 +33,7 @@ ghcr.io/poouo/forwardx@sha256:1502c87b102ab7dffbe80db62e4fa4b4a806b6e37ae7da6418
 已有 Caddy 或 Nginx 时使用共享模式。以下单条命令预备 Forwardmax 和两种反代配置，只绑定自己的 IPv4 回环端口。示例中 `192.0.2.10` 是 VPS 上的 IPv4，`198.51.100.20` 是管理员公网来源。端口省略时使用 9810。
 
 ```bash
-sudo bash scripts/install-forwardmax-lab.sh install admin.ops.panel.example.com 192.0.2.10 198.51.100.20 --mode shared --port 9810
+sudo bash scripts/install-forwardmax-lab.sh install admin.ops.panel.example.com 192.0.2.10 198.51.100.20 --mode shared --port 9810 --accept-test-risk
 ```
 
 可把 `install` 换为 `preflight` 先检查 Docker、Caddy/Nginx 的可见实例以及 TCP 80、443 和指定回环端口。选择未占用的端口。公网域名支持多级标签，国际化域名使用 Punycode。主机名大小写和 DNS 末尾的根点会规范化。

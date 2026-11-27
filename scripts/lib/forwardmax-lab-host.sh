@@ -14,7 +14,7 @@ lab_version_at_least() {
 lab_platform_policy() {
   case "$1:$2" in
     ubuntu:22.04|ubuntu:24.04|debian:12|debian:13) printf 'standard\n' ;;
-    ubuntu:20.04|debian:11) printf 'maintained-legacy\n' ;;
+    ubuntu:20.04|debian:11) printf 'legacy\n' ;;
     *) printf 'unsupported\n' ;;
   esac
 }
@@ -67,6 +67,7 @@ lab_apt_has_insecure_settings() {
 
 lab_host_report() {
   local ID= VERSION_ID= PRETTY_NAME=
+  local host_memory host_memory_available
   if [[ -r /etc/os-release ]]; then
     # This file is root-owned system metadata on the supported distributions.
     source /etc/os-release
@@ -80,7 +81,10 @@ lab_host_report() {
   if command -v systemd-detect-virt >/dev/null 2>&1; then
     host_virtualization="$(systemd-detect-virt 2>/dev/null || true)"
   fi
-  host_memory="$(awk '/MemTotal:/ { print $2 }' /proc/meminfo)"
+  read -r host_memory host_memory_available < <(
+    awk '$1 == "MemTotal:" { total = $2 } $1 == "MemAvailable:" { available = $2 }
+      END { print total + 0, available + 0 }' /proc/meminfo
+  )
   host_free="$(df -Pk /opt | awk 'NR==2 {print $4}')"
   local docker_storage=''
   engine_bin="$(command -v docker || true)"
@@ -126,8 +130,11 @@ lab_host_report() {
   esac
   printf 'Architecture: %s (%s) | kernel: %s | libc: %s\n' "$host_arch" "$cpu_features" "$host_kernel" "${host_libc:-unknown}"
   printf 'PID 1: %s | virtualization: %s\n' "${host_init:-unknown}" "$host_virtualization"
-  printf 'Resources: %s CPU(s), %s MiB RAM, %s MiB free on /opt\n' \
-    "$(nproc)" "$((host_memory / 1024))" "$((host_free / 1024))"
+  printf 'Resources: %s CPU(s), %s MiB RAM (%s MiB available), %s MiB free on /opt\n' \
+    "$(nproc)" "$((host_memory / 1024))" "$((host_memory_available / 1024))" "$((host_free / 1024))"
+  if (( host_memory < 2 * 1024 * 1024 || host_memory_available < 512 * 1024 )); then
+    printf '[WARN] Low memory for lab use. Keep test load light and monitor memory available to other services.\n' >&2
+  fi
   if [[ -n "$docker_storage" ]]; then
     printf 'Docker data filesystem: %s MiB free\n' "$((docker_storage / 1024))"
   fi
@@ -177,8 +184,17 @@ lab_host_report() {
   fi
 
   local blocked=0
+  if [[ "$host_policy" == legacy ]]; then
+    case "$ID" in
+      ubuntu) printf '[WARN] Ubuntu 20.04 standard security maintenance has ended. Check actual Ubuntu Pro/ESM coverage before production use.\n' >&2 ;;
+      debian) printf '[WARN] Debian 11 free LTS has ended. Check actual extended security coverage before production use.\n' >&2 ;;
+    esac
+  fi
+  if [[ "${accept_test_risk:-no}" == yes ]]; then
+    printf '[NOTICE] Test-environment risk acknowledged. All technical checks still apply.\n'
+  fi
   if [[ "$host_policy" == unsupported ]]; then
-    printf '[BLOCKED] Supported OS: Ubuntu 22.04/24.04, Debian 12/13, or maintained Ubuntu 20.04/Debian 11.\n' >&2
+    printf '[BLOCKED] Lab OS targets: Ubuntu 20.04/22.04/24.04 and Debian 11/12/13.\n' >&2
     blocked=1
   fi
   if [[ ! "$host_arch" =~ ^(x86_64|aarch64)$ ]] || ! lab_version_at_least "$host_kernel" 5.4; then
@@ -193,19 +209,15 @@ lab_host_report() {
     printf '[BLOCKED] This VPS installer requires systemd as PID 1.\n' >&2
     blocked=1
   fi
-  if (( host_memory < 900000 || host_free < 3145728 )) || [[ -n "$docker_storage" && "$docker_storage" -lt 3145728 ]]; then
-    printf '[BLOCKED] The lab needs about 1 GiB RAM and 3 GiB free on both /opt and the Docker data filesystem.\n' >&2
-    blocked=1
-  fi
-  if [[ "$host_policy" == maintained-legacy && ( "${FORWARDMAX_LEGACY_MAINTENANCE:-}" != 1 || -z "$engine_bin" ) ]]; then
-    printf '[BLOCKED] Ubuntu 20.04 and Debian 11 require a preinstalled compatible Docker/Compose and FORWARDMAX_LEGACY_MAINTENANCE=1 to confirm active OS and engine maintenance.\n' >&2
+  if (( host_free < 3145728 )) || [[ -n "$docker_storage" && "$docker_storage" -lt 3145728 ]]; then
+    printf '[BLOCKED] The lab needs 3 GiB free on both /opt and the Docker data filesystem.\n' >&2
     blocked=1
   fi
   if [[ "$requires_engine" == no ]]; then
     if ! lab_version_at_least "$engine_client" "$lab_min_engine" ||
       ! lab_version_at_least "$compose_release" "$lab_min_compose" ||
       { [[ -n "$engine_server" ]] && ! lab_version_at_least "$engine_server" "$lab_min_engine"; }; then
-      printf '[BLOCKED] Existing Docker is retained. Use a maintained Engine >=%s and Compose >=%s from trusted sources.\n' \
+      printf '[BLOCKED] Existing Docker is retained. Required: Engine >=%s and Compose >=%s from trusted sources.\n' \
         "$lab_min_engine" "$lab_min_compose" >&2
       blocked=1
     fi
@@ -256,5 +268,5 @@ lab_install_dependencies() {
   if ! engine_ready || ! systemctl is-enabled --quiet docker.service; then
     systemctl enable --now docker.service
   fi
-  engine_ready || fail "A maintained rootful Docker Engine >=$lab_min_engine and Compose >=$lab_min_compose are required."
+  engine_ready || fail "Rootful Docker Engine >=$lab_min_engine and Compose >=$lab_min_compose are required."
 }

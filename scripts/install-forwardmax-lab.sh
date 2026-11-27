@@ -20,8 +20,8 @@ usage() {
   cat <<'USAGE'
 Forwardmax isolated Ubuntu/Debian lab
 
-  preflight [DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4] [--mode standalone|shared] [--port PORT]
-  install DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 [IMAGE@sha256:DIGEST] [--mode standalone|shared] [--port PORT]
+  preflight [DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4] [--mode standalone|shared] [--port PORT] [--accept-test-risk]
+  install DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 [IMAGE@sha256:DIGEST] [--mode standalone|shared] [--port PORT] [--accept-test-risk]
   open
   restart
   status
@@ -38,8 +38,8 @@ Preflight reads host readiness without installing packages or starting services.
 Standalone owns TCP 80/443. Shared mode owns 127.0.0.1:9810 by default.
 Shared install writes private Caddy/Nginx snippets for the proxy owner to apply.
 Detach the dedicated shared proxy route before confirming uninstall.
-Ubuntu 20.04 and Debian 11 require preinstalled compatible Docker/Compose and
-FORWARDMAX_LEGACY_MAINTENANCE=1 to confirm active OS and engine maintenance.
+Ubuntu 20.04 and Debian 11 show security maintenance warnings. Use
+--accept-test-risk to explicitly acknowledge test use. Technical checks still apply.
 Uninstall leaves the panel data, TLS state, backups and settings intact.
 USAGE
 }
@@ -77,12 +77,14 @@ valid_internal_port() {
 parse_deploy_args() {
   requested_mode=standalone
   requested_port=9810
+  accept_test_risk=no
   local port_set=no
   deploy_args=()
   while (( $# )); do
     case "$1" in
       --mode) (( $# >= 2 )) || fail "Missing mode."; requested_mode="$2"; shift 2 ;;
       --port) (( $# >= 2 )) || fail "Missing internal port."; requested_port="$2"; port_set=yes; shift 2 ;;
+      --accept-test-risk) accept_test_risk=yes; shift ;;
       --*) fail "Unsupported option $1." ;;
       *) deploy_args+=("$1"); shift ;;
     esac
