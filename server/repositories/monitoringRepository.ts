@@ -188,7 +188,8 @@ function monitoredRules(data: Inventory, online: Set<number>) {
       bytesIn: rate ? chosen!.sample.latest!.rx : null, bytesOut: rate ? chosen!.sample.latest!.tx : null,
       rx: rate?.rx ?? null, tx: rate?.tx ?? null, intervalMs: rate?.intervalMs ?? null,
       currentTCP: rate ? chosen?.sample.latest?.currentTCP ?? null : null,
-      currentUDP: rate ? chosen?.sample.latest?.currentUDP ?? null : null,
+      // Upgraded panels must also ignore the unreliable count from older Agents.
+      currentUDP: null as number | null,
       errorsTotal: rate ? chosen?.sample.latest?.errorsTotal ?? null : null,
       isEnabled: bool(rule.isEnabled), isRunning: bool(rule.isRunning),
       diagnostic: rule.runtimeDiagnostic ? String(rule.runtimeDiagnostic).slice(0, 240) : null,

@@ -77,3 +77,18 @@ test("separates contracted capacity from limits and shared usable headroom", () 
   assert.equal(shared.rx.usedPercent, null);
   assert.equal(shared.tx.schedulable, 70);
 });
+
+test("legacy UDP connection claims are ignored while native TCP counts remain available", () => {
+  let now = start;
+  const live = new MonitoringLive(() => now);
+  const report = (tick: number) => {
+    const payload = sample(tick, tick * 100, 0);
+    return { ...payload, rules: [{ ...payload.rules[0], currentTCP: 1, currentUDP: 0 }] };
+  };
+  assert.equal(live.record(1, report(0)), true);
+  now += 3000;
+  assert.equal(live.record(1, report(3000)), true);
+  const observed = live.rule(1, 8);
+  assert.equal(observed.latest?.currentTCP, 1);
+  assert.ok(observed.latest && !Object.hasOwn(observed.latest, "currentUDP"));
+});

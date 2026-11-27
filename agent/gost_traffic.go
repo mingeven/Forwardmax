@@ -61,7 +61,6 @@ type nativeTrafficSample struct {
 	epoch       string
 	source      string
 	currentTCP  *uint64
-	currentUDP  *uint64
 	errorsTotal *uint64
 }
 
@@ -135,11 +134,10 @@ func parseGostTrafficSnapshot(data []byte, states []localRuleState, runtimeEpoch
 			sample.counters.In += stats.InputBytes
 			sample.counters.Out += stats.OutputBytes
 			sample.counters.Connections += stats.TotalConns
-			switch protocol {
-			case "tcp":
+			// GOST reports zero currentConns for UDP even while forwarding packets.
+			// Its UDP counter cannot be used to infer active associations.
+			if protocol == "tcp" {
 				sample.currentTCP = stats.CurrentConns
-			case "udp":
-				sample.currentUDP = stats.CurrentConns
 			}
 			if stats.TotalErrs == nil || ^uint64(0)-errorTotal < *stats.TotalErrs {
 				errorsKnown = false

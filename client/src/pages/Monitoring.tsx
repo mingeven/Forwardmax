@@ -251,7 +251,7 @@ function RuleDetail({ rule, hostName, linkName }: { rule: Rule; hostName: (id: n
         <div><dt className="text-muted-foreground">{t("配置出口")}</dt><dd>{rule.exitIds.map(id => <Link key={id} className="mr-2 text-primary hover:underline" href={monitorLink("hosts", { hostId: id })}>{hostName(id)}</Link>)}{!rule.exitIds.length && "—"}</dd></div>
         <div><dt className="text-muted-foreground">{t("配置落地")}</dt><dd className="break-all">{rule.target}:{rule.targetPort}</dd></div>
         <div><dt className="text-muted-foreground">{t("计量边界")}</dt><dd>{rule.source ?? "—"}{rule.observedInstance ? ` #${rule.observedInstance}` : ""}</dd></div>
-        <div><dt className="text-muted-foreground">{t("活跃 TCP / UDP 会话")}</dt><dd>{rule.currentTCP ?? "—"} / {rule.currentUDP ?? "—"}</dd></div>
+        <div><dt className="text-muted-foreground">{t("活跃 TCP / UDP 会话")}</dt><dd>{rule.currentTCP ?? "—"} / {rule.currentUDP ?? t("未提供")}</dd></div>
         <div><dt className="text-muted-foreground">{t("运行时累计错误")}</dt><dd>{rule.errorsTotal ?? "—"}</dd></div>
         <div><dt className="text-muted-foreground">{t("规则重传与 RTT")}</dt><dd>{t("暂不支持")}</dd></div>
       </dl>

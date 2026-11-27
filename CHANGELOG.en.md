@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [2.3.310] - 2026-11-27
+
+- Report UDP session counts as unavailable after loopback verification of GOST counters.
+- Panel `2.3.310`, Agent `2.2.220`, ForwardX FXP runtime `2.2.123`.
+
 ## [2.3.309] - 2026-11-27
 
 - Show GOST TCP/UDP session counts, runtime errors and linked paths on the monitoring center.
