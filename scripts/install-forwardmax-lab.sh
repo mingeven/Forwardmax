@@ -7,15 +7,21 @@ upstream=ghcr.io/poouo/forwardx@sha256:1502c87b102ab7dffbe80db62e4fa4b4a806b6e37
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source_dir="$(cd -- "$script_dir/../deploy" && pwd)"
 source "$script_dir/lib/forwardmax-lab-host.sh"
+source "$script_dir/lib/forwardmax-lab-proxy.sh"
 docker_cli=(docker --host unix:///var/run/docker.sock)
-compose=("${docker_cli[@]}" compose --project-directory "$lab" --env-file "$lab/lab.env" -f "$lab/lab-panel.compose.yml")
+
+configure_compose() {
+  local manifest=lab-panel.compose.yml
+  if [[ "$mode" == shared ]]; then manifest=lab-panel.shared.compose.yml; fi
+  compose=("${docker_cli[@]}" compose --project-name forwardmax-lab --project-directory "$lab" --env-file "$lab/lab.env" -f "$lab/$manifest")
+}
 
 usage() {
   cat <<'USAGE'
 Forwardmax isolated Ubuntu/Debian lab
 
-  preflight [DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4]
-  install DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 [IMAGE@sha256:DIGEST]
+  preflight [DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4] [--mode standalone|shared] [--port PORT]
+  install DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 [IMAGE@sha256:DIGEST] [--mode standalone|shared] [--port PORT]
   open
   restart
   status
@@ -23,12 +29,15 @@ Forwardmax isolated Ubuntu/Debian lab
   backup
   upgrade IMAGE@sha256:DIGEST
   rollback BACKUP_ID
-  uninstall
+  uninstall [--proxy-detached]
 
 Install defaults to the fixed upstream ForwardX v2.3.305 digest and limits initial
 HTTPS access to ADMIN_SOURCE_IPV4. Complete the SQLite and administrator
 wizard in your browser, then use open to enable access for test nodes.
 Preflight reads host readiness without installing packages or starting services.
+Standalone owns TCP 80/443. Shared mode owns 127.0.0.1:9810 by default.
+Shared install writes private Caddy/Nginx snippets for the proxy owner to apply.
+Detach the dedicated shared proxy route before confirming uninstall.
 Ubuntu 20.04 and Debian 11 require preinstalled compatible Docker/Compose and
 FORWARDMAX_LEGACY_MAINTENANCE=1 to confirm active OS and engine maintenance.
 Uninstall leaves the panel data, TLS state, backups and settings intact.
@@ -54,11 +63,35 @@ valid_ipv4() {
 valid_domain() {
   local name="$1"
   local label labels
-  [[ "$name" == *.* && "$name" != *. && "${#name}" -le 253 && "$name" =~ [a-z]$ ]] || return 1
+  [[ "$name" == *.* && "$name" != *..* && "$name" != *. && "${#name}" -le 253 && "${name##*.}" =~ [a-z] ]] || return 1
   IFS=. read -r -a labels <<< "$name"
   for label in "${labels[@]}"; do
     [[ "$label" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || return 1
   done
+}
+
+valid_internal_port() {
+  [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && (( $1 <= 65535 && $1 != 80 && $1 != 443 ))
+}
+
+parse_deploy_args() {
+  requested_mode=standalone
+  requested_port=9810
+  local port_set=no
+  deploy_args=()
+  while (( $# )); do
+    case "$1" in
+      --mode) (( $# >= 2 )) || fail "Missing mode."; requested_mode="$2"; shift 2 ;;
+      --port) (( $# >= 2 )) || fail "Missing internal port."; requested_port="$2"; port_set=yes; shift 2 ;;
+      --*) fail "Unsupported option $1." ;;
+      *) deploy_args+=("$1"); shift ;;
+    esac
+  done
+  [[ "$requested_mode" == standalone || "$requested_mode" == shared ]] || fail "Choose --mode standalone or shared."
+  if [[ "$port_set" == yes && "$requested_mode" != shared ]]; then
+    fail "--port sets the shared reverse-proxy upstream port. Use it with --mode shared."
+  fi
+  valid_internal_port "$requested_port" || fail "Choose a TCP port from 1 to 65535 other than 80 or 443."
 }
 
 valid_image() {
@@ -85,13 +118,45 @@ check_network() {
   printf 'DNS A records for %s: %s\n' "$domain" "$records"
 }
 
+port_in_use() {
+  local port="$1"
+  [[ -n "$(ss -H -ltn "( sport = :$port )")" ]] ||
+    grep -Eq ":${port}->" <<< "$published_ports"
+}
+
+report_proxy_environment() {
+  local proxy installed active port detected container_info listeners
+  published_ports="$("${docker_cli[@]}" ps --format '{{.Ports}}' 2>/dev/null || true)"
+  container_info="$("${docker_cli[@]}" ps --format '{{.Image}} {{.Names}}' 2>/dev/null || true)"
+  listeners="$(ss -H -ltnp '( sport = :80 or sport = :443 )' 2>/dev/null || true)"
+  for proxy in caddy nginx; do
+    installed=not-found active=not-detected detected=not-detected
+    if command -v "$proxy" >/dev/null; then installed=found; fi
+    if systemctl is-active --quiet "$proxy.service" 2>/dev/null || grep -Fq "\"$proxy\"" <<< "$listeners"; then active=found; fi
+    if grep -Eiq "(^|[[:space:]/])$proxy([[:space:]:@./_-]|$)" <<< "$container_info"; then detected=found; fi
+    printf '%s: binary=%s service/listener=%s container=%s\n' "$proxy" "$installed" "$active" "$detected"
+  done
+  printf 'Deployment mode: %s\n' "$mode"
+  if command -v ss >/dev/null; then
+    for port in 80 443 "$internal_port"; do
+      if port_in_use "$port"; then
+        printf 'TCP %s: occupied\n' "$port"
+      else
+        printf 'TCP %s: no listener detected\n' "$port"
+      fi
+    done
+  else
+    printf 'Port inspection requires ss from iproute2.\n'
+  fi
+}
+
 check_ports() {
-  local listeners published
-  listeners="$(ss -H -ltn '( sport = :80 or sport = :443 )')"
-  [[ -z "$listeners" ]] || fail "TCP 80 or 443 already has a listener. Use a dedicated lab VPS."
-  published="$("${docker_cli[@]}" ps --format '{{.Ports}}' 2>/dev/null || true)"
-  if grep -Eq ':(80|443)->' <<< "$published"; then
-    fail "Another Docker container publishes TCP 80 or 443."
+  if [[ "$mode" == shared ]]; then
+    if port_in_use "$internal_port"; then
+      fail "TCP $internal_port is already occupied. Choose another shared --port."
+    fi
+  elif port_in_use 80 || port_in_use 443; then
+    fail "TCP 80 or 443 is already occupied. Use --mode shared with your existing reverse proxy."
   fi
 }
 
@@ -103,8 +168,9 @@ saved_value() {
 write_state() {
   local pending
   pending="$(mktemp "$lab/.env.XXXXXX")" || return 1
-  printf 'DOMAIN=%s\nBIND_IPV4=%s\nADMIN_SOURCE_IPV4=%s\nALLOWED_IPV4=%s\nPANEL_IMAGE=%s\n' \
-    "$domain" "$bind" "$admin" "$allowed" "$image" > "$pending" && mv -fT -- "$pending" "$lab/lab.env"
+  printf 'DOMAIN=%s\nBIND_IPV4=%s\nADMIN_SOURCE_IPV4=%s\nALLOWED_IPV4=%s\nPANEL_IMAGE=%s\nDEPLOY_MODE=%s\nINTERNAL_PORT=%s\nPROXY_TOKEN=%s\n' \
+    "$domain" "$bind" "$admin" "$allowed" "$image" "$mode" "$internal_port" "$proxy_token" > "$pending" &&
+    mv -fT -- "$pending" "$lab/lab.env"
 }
 
 check_image() {
@@ -170,6 +236,29 @@ wait_https() {
   return 1
 }
 
+wait_ingress() {
+  if [[ "$mode" == standalone ]]; then
+    wait_https
+    return
+  fi
+
+  local attempt code
+  local url="http://127.0.0.1:$internal_port/api/database-health"
+  for ((attempt=0; attempt<30; attempt++)); do
+    if code="$(curl -4 --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 4 "$url" 2>/dev/null)" &&
+      [[ "$code" == 403 ]] &&
+      code="$(printf 'X-Forwardmax-Proxy-Token: %s\nX-Forwarded-For: %s\n' "$proxy_token" "$admin" |
+        curl -4 --noproxy '*' -H @- -sS -o /dev/null -w '%{http_code}' --max-time 4 "$url" 2>/dev/null)" &&
+      [[ "$code" == 200 ]]; then
+      printf 'Verified protected IPv4 upstream: 127.0.0.1:%s\n' "$internal_port"
+      return 0
+    fi
+    sleep 1
+  done
+  printf '[ERROR] Shared IPv4 upstream readiness failed. Run logs to diagnose.\n' >&2
+  return 1
+}
+
 backup_stopped() {
   local path
   path="$(mktemp -d "$lab/backups/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")" || return 1
@@ -209,24 +298,30 @@ restore_stopped() {
 }
 
 install_lab() {
-  local requested_domain="$1" requested_bind="$2" requested_admin="$3" requested_image="${4:-}" docker_root docker_free
-  valid_domain "$requested_domain" || fail "Use a lowercase public DNS name such as lab.example.com."
+  local requested_domain="${1,,}" requested_bind="$2" requested_admin="$3" requested_image="${4:-}" docker_root docker_free
+  requested_domain="${requested_domain%.}"
+  valid_domain "$requested_domain" || fail "Use a public DNS name such as lab.example.com, in ASCII or Punycode."
   valid_ipv4 "$requested_bind" && valid_ipv4 "$requested_admin" || fail "Bind and admin source addresses must be IPv4 literals."
   if [[ -n "$requested_image" ]]; then
     valid_image "$requested_image" || fail "Use a reviewed registry/repository@sha256:<64 hex> image reference."
+  fi
+  if [[ -f "$lab/lab.env" ]]; then
+    [[ "$domain" == "$requested_domain" && "$bind" == "$requested_bind" && "$admin" == "$requested_admin" ]] ||
+      fail "Existing lab uses a different endpoint or setup source. Existing settings were retained."
+    [[ "$mode" == "$requested_mode" && "$internal_port" == "$requested_port" ]] ||
+      fail "Existing lab uses a different deployment mode or internal port. Existing settings were retained."
+    [[ -z "$requested_image" || "$image" == "$requested_image" ]] ||
+      fail "Use upgrade to change the existing lab image."
+  elif [[ -e "$lab/data" ]]; then
+    fail "Existing data has no lab metadata. Inspect it before installing."
   fi
   lab_host_report || fail "The host did not meet lab readiness requirements. See the checks above."
   lab_install_dependencies
   docker_root="$("${docker_cli[@]}" info --format '{{.DockerRootDir}}')"
   docker_free="$(df -Pk "$docker_root" | awk 'NR==2 {print $4}')"
   (( docker_free >= 3145728 )) || fail "Docker needs at least 3 GiB free."
-  if [[ -f "$lab/lab.env" ]]; then
-    [[ "$domain" == "$requested_domain" && "$bind" == "$requested_bind" && "$admin" == "$requested_admin" ]] ||
-      fail "Existing lab uses a different endpoint or setup source. Existing settings were retained."
-    [[ -z "$requested_image" || "$image" == "$requested_image" ]] ||
-      fail "Use upgrade to change the existing lab image."
-  else
-    [[ ! -e "$lab/data" ]] || fail "Existing data has no lab metadata. Inspect it before installing."
+  report_proxy_environment
+  if [[ ! -f "$lab/lab.env" ]]; then
     domain="$requested_domain"
     bind="$requested_bind"
     admin="$requested_admin"
@@ -234,39 +329,68 @@ install_lab() {
     image="${requested_image:-$upstream}"
     check_network
     check_ports
-    if [[ -n "$("${docker_cli[@]}" ps -aq --filter label=com.docker.compose.project=forwardmax-lab)" ]]; then
-      fail "A Docker project named forwardmax-lab already exists without installer metadata."
+    if [[ -n "$("${docker_cli[@]}" ps -aq --filter label=com.docker.compose.project=forwardmax-lab)" ||
+          -n "$("${docker_cli[@]}" network ls -q --filter label=com.docker.compose.project=forwardmax-lab)" ||
+          -n "$("${docker_cli[@]}" volume ls -q --filter label=com.docker.compose.project=forwardmax-lab)" ]] ||
+      "${docker_cli[@]}" network inspect forwardmax-lab_default >/dev/null 2>&1 ||
+      "${docker_cli[@]}" volume inspect forwardmax-lab_caddy-data >/dev/null 2>&1 ||
+      "${docker_cli[@]}" volume inspect forwardmax-lab_caddy-config >/dev/null 2>&1; then
+      fail "Docker resources for forwardmax-lab already exist without installer metadata."
     fi
-    install -m 600 "$source_dir/lab-panel.compose.yml" "$source_dir/lab-panel.Caddyfile" "$lab/"
+    if [[ "$mode" == shared ]]; then
+      proxy_token="$(od -An -N32 -tx1 /dev/urandom | tr -d '[:space:]')"
+      [[ "$proxy_token" =~ ^[a-f0-9]{64}$ ]] || fail "Cannot generate a shared proxy token."
+      install -m 600 "$source_dir/lab-panel.shared.compose.yml" "$source_dir/lab-panel.shared.Caddyfile" "$lab/"
+      lab_render_shared_proxy_templates "$lab" "$domain" "$bind" "$internal_port" "$proxy_token"
+    else
+      install -m 600 "$source_dir/lab-panel.compose.yml" "$source_dir/lab-panel.Caddyfile" "$lab/"
+    fi
     write_state
   fi
+  configure_compose
   mkdir -p "$lab/data" "$lab/backups"
   "${compose[@]}" config --quiet
   check_image "$image" || fail "Panel image failed platform validation."
   "${compose[@]}" up -d
   wait_panel ready
   if [[ "$image" == "$upstream" ]]; then printf 'Image: upstream ForwardX v2.3.305 (%s)\n' "$image"; else printf 'Image: %s\n' "$image"; fi
+  if [[ "$mode" == shared ]]; then
+    printf 'Shared proxy: apply the dedicated Caddy or Nginx snippet in %s. Verify https://%s/ after applying it.\n' "$lab" "$domain"
+  fi
   if [[ "$allowed" != 0.0.0.0/0 ]]; then
     printf 'Open https://%s/ from %s and complete SQLite and administrator setup.\n' "$domain" "$admin"
     printf 'After setup, run this installer with open to admit the test agents.\n'
   fi
-  wait_https
+  wait_ingress
 }
 
 action="${1:-help}"
 case "$action" in
   help|-h|--help) usage; exit 0 ;;
-  preflight) (( $# == 1 || $# == 4 )) || { usage >&2; exit 2; } ;;
-  install) (( $# == 4 || $# == 5 )) || { usage >&2; exit 2; } ;;
+  preflight|install)
+    parse_deploy_args "${@:2}"
+    set -- "$action" "${deploy_args[@]}"
+    if [[ "$action" == preflight ]]; then
+      (( $# == 1 || $# == 4 )) || { usage >&2; exit 2; }
+    else
+      (( $# == 4 || $# == 5 )) || { usage >&2; exit 2; }
+    fi
+    ;;
   upgrade|rollback) (( $# == 2 )) || { usage >&2; exit 2; } ;;
-  open|restart|status|logs|backup|uninstall) (( $# == 1 )) || { usage >&2; exit 2; } ;;
+  uninstall) (( $# == 1 )) || { [[ $# == 2 && "$2" == --proxy-detached ]] || { usage >&2; exit 2; }; } ;;
+  open|restart|status|logs|backup) (( $# == 1 )) || { usage >&2; exit 2; } ;;
   *) usage >&2; exit 2 ;;
 esac
+mode="${requested_mode:-standalone}"
+internal_port="${requested_port:-9810}"
+proxy_token=""
 if [[ "$action" == preflight ]]; then
   result=0
   lab_host_report || result=$?
+  report_proxy_environment
   if (( $# == 4 )); then
-    domain="$2"
+    domain="${2,,}"
+    domain="${domain%.}"
     bind="$3"
     admin="$4"
     valid_domain "$domain" && valid_ipv4 "$bind" && valid_ipv4 "$admin" ||
@@ -276,10 +400,8 @@ if [[ "$action" == preflight ]]; then
     else
       printf '[NOTICE] DNS/address validation requires dnsutils and iproute2. Install will check after installing dependencies.\n' >&2
     fi
-    if command -v ss >/dev/null && [[ ! -f "$lab/lab.env" ]]; then
-      check_ports
-    fi
   fi
+  if command -v ss >/dev/null && [[ ! -f "$lab/lab.env" ]]; then check_ports; fi
   exit "$result"
 fi
 (( EUID == 0 )) || fail "Run this command with sudo."
@@ -298,13 +420,22 @@ if [[ -f "$lab/lab.env" ]]; then
   admin="$(saved_value ADMIN_SOURCE_IPV4)"
   allowed="$(saved_value ALLOWED_IPV4)"
   image="$(saved_value PANEL_IMAGE)"
+  mode="$(saved_value DEPLOY_MODE)"
+  mode="${mode:-standalone}"
+  internal_port="$(saved_value INTERNAL_PORT)"
+  internal_port="${internal_port:-9810}"
+  proxy_token="$(saved_value PROXY_TOKEN)"
   valid_domain "$domain" && valid_ipv4 "$bind" && valid_ipv4 "$admin" && valid_image "$image" &&
+    valid_internal_port "$internal_port" && [[ "$mode" == standalone || "$mode" == shared ]] &&
     [[ "$allowed" == "$admin" || "$allowed" == 0.0.0.0/0 ]] || fail "Invalid saved lab settings."
+  if [[ "$mode" == shared && ! "$proxy_token" =~ ^[a-f0-9]{64}$ ]]; then fail "Invalid saved shared proxy token."; fi
+  configure_compose
 elif [[ "$action" != install ]]; then
   fail "No lab metadata found. Run install first."
 fi
 # Ensure parent-shell environment variables cannot override the state file.
-unset DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 ALLOWED_IPV4 PANEL_IMAGE COMPOSE_PROJECT_NAME
+unset DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 ALLOWED_IPV4 PANEL_IMAGE DEPLOY_MODE INTERNAL_PORT PROXY_TOKEN
+unset COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_REMOVE_ORPHANS
 
 case "$action" in
   install) install_lab "$2" "$3" "$4" "${5:-}" ;;
@@ -313,15 +444,16 @@ case "$action" in
     allowed=0.0.0.0/0
     write_state
     "${compose[@]}" up -d https
-    wait_https
+    wait_ingress
     ;;
   restart)
     "${compose[@]}" restart panel
     wait_panel ready
-    wait_https
+    wait_ingress
     ;;
   status)
-    printf 'Panel: https://%s/\nImage: %s\nAllowed IPv4: %s\n' "$domain" "$image" "$allowed"
+    printf 'Panel: https://%s/\nImage: %s\nAllowed IPv4: %s\nDeployment mode: %s\n' "$domain" "$image" "$allowed" "$mode"
+    if [[ "$mode" == shared ]]; then printf 'Shared upstream: 127.0.0.1:%s\n' "$internal_port"; fi
     "${compose[@]}" ps
     probe_panel ready
     ;;
@@ -358,7 +490,7 @@ case "$action" in
       allowed="$previous_access"
       write_state
       "${compose[@]}" up -d https
-      wait_https
+      wait_ingress
       exit 0
     fi
     "${compose[@]}" stop panel
@@ -386,6 +518,9 @@ case "$action" in
     printf 'Restored under setup IP restriction. Run open after verifying the administrator and data.\n'
     ;;
   uninstall)
+    if [[ "$mode" == shared && "${2:-}" != --proxy-detached ]]; then
+      fail "Remove the Forwardmax site from the shared proxy, then run uninstall --proxy-detached."
+    fi
     "${compose[@]}" down
     printf 'Lab containers removed. Data, TLS volumes, backups and settings retained.\n'
     ;;

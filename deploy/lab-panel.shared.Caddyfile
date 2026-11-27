@@ -1,0 +1,34 @@
+{
+	admin off
+	auto_https off
+	default_bind 0.0.0.0
+}
+
+:8080 {
+	# Caddy's request-header placeholder joins repeated fields with commas.
+	# An exact token and a single canonical IPv4 literal are required.
+	@denied expression `!
+		("{$LAB_PROXY_TOKEN}".matches("^[a-f0-9]{64}$") &&
+		{http.request.header.X-Forwardmax-Proxy-Token} == "{$LAB_PROXY_TOKEN}" &&
+		{http.request.header.X-Forwarded-For}.matches("^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])[.]){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])$") &&
+		("{$LAB_ALLOWED_IPV4}" == "0.0.0.0/0" || {http.request.header.X-Forwarded-For} == "{$LAB_ALLOWED_IPV4}"))`
+
+	route {
+		respond @denied "Forwardmax lab proxy access is restricted" 403
+		vars lab_client_ipv4 {http.request.header.X-Forwarded-For}
+		reverse_proxy panel:3000 {
+			header_up Host {$LAB_DOMAIN}
+			header_up X-Forwarded-For {http.vars.lab_client_ipv4}
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-Host {$LAB_DOMAIN}
+			header_up X-Forwarded-Port 443
+			header_up -X-Forwardmax-Proxy-Token
+			header_up -X-Forwarded-Prefix
+			header_up -Forwarded
+			header_up -X-Real-IP
+			header_up -CF-Visitor
+			header_up -CF-Connecting-IP
+			header_up -CF-IPCountry
+		}
+	}
+}

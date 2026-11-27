@@ -159,6 +159,9 @@ jobs:
           fi
           curl --max-time 5 --fail --silent --show-error "http://$address/" > /dev/null
 
+      - name: Verify shared proxy and Compose isolation
+        run: bash scripts/test-lab-shared-compose.sh forwardmax:ci
+
       - name: Save the tested image
         if: github.event_name == 'workflow_dispatch' && inputs.publish && github.repository == 'mingeven/Forwardmax'
         working-directory: ${{ runner.temp }}

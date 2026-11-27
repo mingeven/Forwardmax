@@ -1,8 +1,8 @@
 # 第二阶段隔离部署
 
-首轮优先使用 Ubuntu 22.04 LTS 的独立主控、入口 B 和出口 C。Ubuntu 24.04 同为常规主控目标，Debian 12/13 为扩展目标。Ubuntu 20.04 优先用于 Agent。Ubuntu 20.04 和 Debian 11 主控采用条件兼容政策，详见[系统兼容性](COMPATIBILITY.md)。主控建议 2 核 4 GiB。准备主控域名、DNS A 记录、主控公网 IPv4 和 VPS 网卡上的绑定 IPv4（云厂商做 NAT 时两者可不同）。管理员首次访问需要一个可识别的公网来源 IPv4。域名直接指向主控，使用 DNS-only 记录且无 AAAA。确认 TCP 80/443 对证书签发及访问可用，入口和出口仅放行此次测试所需的链路端口。云安全组由获授权的一方配置。
+首轮优先使用 Ubuntu 22.04 LTS 的独立主控、入口 B 和出口 C。Ubuntu 24.04 同为常规主控目标，Debian 12/13 为扩展目标。Ubuntu 20.04 优先用于 Agent。Ubuntu 20.04 和 Debian 11 主控采用条件兼容政策，详见[系统兼容性](COMPATIBILITY.md)。主控建议 2 核 4 GiB。准备主控域名、DNS A 记录、主控公网 IPv4 和 VPS 网卡上的绑定 IPv4（云厂商做 NAT 时两者可不同）。管理员首次访问需要一个可识别的公网来源 IPv4。域名直接指向主控，使用 DNS-only 记录且无 AAAA。独立模式检查 TCP 80/443 可用，共享模式沿用现有 HTTPS 入口与证书策略。入口和出口仅放行此次测试所需的链路端口。云安全组由获授权的一方配置。
 
-## 一键安装与初始化
+## 独立安装与初始化
 
 在选定的第二阶段版本检出中先执行只读预检，替换示例值：
 
@@ -25,6 +25,24 @@ ghcr.io/poouo/forwardx@sha256:1502c87b102ab7dffbe80db62e4fa4b4a806b6e37ae7da6418
 ```
 
 用授权来源打开 `https://panel.example.com`，在网页向导选择 SQLite，保留默认路径 `/data/forwardx.db`，再通过向导设置唯一管理员密码。如向导要求重启服务，运行 `sudo bash scripts/install-forwardmax-lab.sh restart`。确认健康、重新登录并验证 HTTPS。如需允许其他来源访问或接入测试节点，执行 `sudo bash scripts/install-forwardmax-lab.sh open`。该命令在确认 SQLite 与管理员均已初始化后开放 IPv4 HTTPS 入口。安装过程中的来源限制用于保护首次初始化。
+
+## 多项目服务器共享反向代理
+
+已有 Caddy 或 Nginx 时使用共享模式。以下单条命令预备 Forwardmax 和两种反代配置，只绑定自己的 IPv4 回环端口。示例中 `192.0.2.10` 是 VPS 上的 IPv4，`198.51.100.20` 是管理员公网来源。端口省略时使用 9810。
+
+```bash
+sudo bash scripts/install-forwardmax-lab.sh install admin.ops.panel.example.com 192.0.2.10 198.51.100.20 --mode shared --port 9810
+```
+
+可把 `install` 换为 `preflight` 先检查 Docker、Caddy/Nginx 的可见实例以及 TCP 80、443 和指定回环端口。选择未占用的端口。公网域名支持多级标签，国际化域名使用 Punycode。主机名大小写和 DNS 末尾的根点会规范化。
+
+安装后由现有反代管理员选用 `/opt/forwardmax-lab/lab-panel.host.Caddyfile` 或 `/opt/forwardmax-lab/lab-panel.host.nginx.conf`，将它作为一个独立站点纳入现有配置。文件含专用令牌，复制时保持仅管理员及对应代理进程可读。面板 HTTPS 由该代理终止，代理需要能访问宿主机的 IPv4 回环上游，例如宿主机上的服务或已使用宿主网络的容器。普通 Docker 桥接容器的回环属于它自身。
+
+1. 检查域名、监听和独立配置文件名，确保新站点的 IPv4 绑定符合现有代理策略。现有站点和监听保持原配置。Caddy 使用既有证书签发机制，Nginx 示例使用已有证书路径与 `ngx_http_realip_module`，按实际证书位置调整新站点并核对模块。
+2. 校验整个 Caddy 或 Nginx 配置，然后由代理管理员应用自己的变更。从约定的管理员 IPv4 打开新增域名完成 SQLite 和管理员初始化。其他 IPv4 在 `open` 前收到 403。回环代理也验证站点专用令牌及单一 IPv4 来源。
+3. 用 `curl -4fsS https://<域名>/api/database-health` 验证经过共享代理的真实 HTTPS 路径。初始化完成后，使用现有 `open` 命令允许测试节点从 IPv4 接入。开放只更新 Forwardmax 自己的代理容器。
+
+两种模式均使用独立的 `forwardmax-lab` Compose 项目、容器、IPv4 桥接网络和 `/opt/forwardmax-lab` 状态目录。重复安装保留原模式及端口。对于共享模式，先从现有代理中移除 Forwardmax 对应站点并应用，再执行 `sudo bash scripts/install-forwardmax-lab.sh uninstall --proxy-detached`。这样可避免该域名继续转到回环端口随后运行的其他应用。
 
 ## 维护与恢复
 
