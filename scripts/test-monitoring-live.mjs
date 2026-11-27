@@ -67,8 +67,9 @@ function fixtureFootprint() {
   assert.ok(loopback, "requires the fixture IPv4 loopback interface");
   const usage = fs.readFileSync("/sys/fs/cgroup/cpu.stat", "utf8").match(/^usage_usec (\d+)$/m);
   assert.ok(usage, "requires actual cgroup CPU accounting");
+  const peakPath = "/sys/fs/cgroup/memory.peak";
   return { sqliteBytes, cpuUsageMicroseconds: Number(usage[1]), loopbackRXBytes: Number(loopback.split(":")[1].trim().split(/\s+/)[0]),
-    cgroupMemoryPeak: Number(fs.readFileSync("/sys/fs/cgroup/memory.peak", "utf8").trim()),
+    cgroupMemoryPeak: fs.existsSync(peakPath) ? Number(fs.readFileSync(peakPath, "utf8").trim()) : null,
     panelRSSKiB: memory(fixturePanelPid()), agentRSSKiB: memory(agent.pid) };
 }
 
@@ -105,7 +106,6 @@ let received = 0;
 const target = net.createServer(socket => {
   socket.on("data", data => { received += data.length; });
   socket.on("error", () => {});
-  const beforeFootprint = process.env.FORWARDMAX_VERIFY_DISCONNECT === "1" ? fixtureFootprint() : null;
 });
 let socket;
 try {
@@ -132,7 +132,7 @@ try {
   await post("monitoring.markBusiness", { businessId, type: "live_started" });
   if (process.env.FORWARDMAX_MONITORING_SCREENSHOT === "1")
     fs.writeFileSync("/tmp/forwardmax-monitoring-ui-ids", JSON.stringify({ hostId: host.id, ruleId, businessId }));
-  // Register the watch lease and wait for GOST to bring up the configured listener.
+  // Wait for GOST to bring up the configured listener.
   await get("monitoring.snapshot", { view: "rules" });
   socket = await retry(() => new Promise((resolve, reject) => {
     const connection = net.createConnection({ host: "127.0.0.1", port: sourcePort });
@@ -140,6 +140,7 @@ try {
     connection.once("error", reject);
   }));
   socket.on("error", () => {});
+  const beforeFootprint = process.env.FORWARDMAX_VERIFY_DISCONNECT === "1" ? fixtureFootprint() : null;
   const chunk = Buffer.alloc(8192, 65);
   let rateMbps = 7;
   let expectedBytes = 0, sent = 0, last = performance.now();

@@ -50,4 +50,12 @@ jobs:
         env:
           FORWARDMAX_TEST_MONITORING_MYSQL: mysql://root:fwx-monitoring-ci@127.0.0.1:3306/forwardmax_monitoring_acceptance
           FORWARDMAX_TEST_MONITORING_POSTGRES: postgresql://postgres:fwx-monitoring-ci@127.0.0.1:5432/forwardmax_monitoring_acceptance
-        run: node --import tsx --test server/monitoringDatabaseSwitch.integration.test.ts
+        run: |
+          set -euo pipefail
+          output="$RUNNER_TEMP/monitoring-db-switch.log"
+          if ! node --import tsx --test server/monitoringDatabaseSwitch.integration.test.ts | tee "$output"; then
+            while IFS= read -r message; do
+              printf '::error title=Monitoring database acceptance::%s\n' "$message"
+            done < <(awk '/^not ok |DatabaseSwitch.*failed stage=|^ *error: /' "$output")
+            exit 1
+          fi

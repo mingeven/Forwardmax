@@ -18,7 +18,11 @@ for (const kind of ["mysql", "postgresql"] as const) {
     const credentials = { host: url.hostname, port: Number(url.port), database: url.pathname.slice(1),
       user: decodeURIComponent(url.username), password: decodeURIComponent(url.password) };
     const target = { type: kind, [kind]: credentials };
+    const sourcePath = path.join(scratch, "source.sqlite");
+    const configPath = path.join(scratch, "config.json");
     try {
+      // The schema dialect is resolved during module loading.
+      fs.writeFileSync(configPath, JSON.stringify({ type: "sqlite", sqlite: { path: sourcePath } }), { mode: 0o600 });
       const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", String.raw`
         import assert from 'node:assert/strict';
         import {setTimeout as wait} from 'node:timers/promises';
@@ -26,7 +30,6 @@ for (const kind of ["mysql", "postgresql"] as const) {
         import {ensureDatabaseSchema} from './server/dbSchema.ts';
         import {startDatabaseSwitch,getDatabaseSwitchJob} from './server/databaseSwitch.ts';
         const config={type:'sqlite',sqlite:{path:process.env.FORWARDMAX_TEST_MONITORING_SOURCE}};
-        r.writeDatabaseConfig(config);
         await r.connectDatabase(config);
         await ensureDatabaseSchema();
         await r.executeRaw("INSERT INTO users (id,username,password,role) VALUES (1,'fixture','fixture','admin')");
@@ -46,7 +49,7 @@ for (const kind of ["mysql", "postgresql"] as const) {
           await wait(125);
         }
       `], { timeout: 60_000, encoding: "utf8", env: { ...process.env, DATABASE_TYPE: "", SQLITE_PATH: "",
-        DATABASE_CONFIG_PATH: path.join(scratch, "config.json"), FORWARDMAX_TEST_MONITORING_SOURCE: path.join(scratch, "source.sqlite"),
+        DATABASE_CONFIG_PATH: configPath, FORWARDMAX_TEST_MONITORING_SOURCE: sourcePath,
         FORWARDMAX_TEST_MONITORING_TARGET: JSON.stringify(target), FORWARDMAX_TEST_MONITORING_KIND: kind } });
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /monitoring database switch completed/);
