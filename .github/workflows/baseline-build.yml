@@ -173,7 +173,7 @@ jobs:
           set -euo pipefail
           instance="$(docker run -d --network none --memory 1g --cpus 2 -e DATABASE_TYPE=sqlite forwardmax:ci)"
           trap 'docker rm -fv "$instance" >/dev/null' EXIT
-          if ! docker exec -i -e FORWARDMAX_MONITORING_FAST=1 -e FORWARDMAX_REQUIRE_LIMITS=1 "$instance" node --input-type=module - < scripts/test-monitoring-live.mjs; then
+          if ! docker exec -i -e FORWARDMAX_MONITORING_FAST=1 -e FORWARDMAX_REQUIRE_LIMITS=1 -e FORWARDMAX_VERIFY_DISCONNECT=1 "$instance" node --input-type=module - < scripts/test-monitoring-live.mjs; then
             docker logs --tail 35 "$instance" >&2
             docker exec "$instance" tail -35 /tmp/forwardmax-monitoring-agent.log >&2 || true
             exit 1

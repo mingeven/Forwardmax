@@ -44,6 +44,18 @@ function serverListen(server, port) {
   return new Promise((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
 }
 
+function fixturePanelPid() {
+  const candidates = fs.readdirSync("/proc").flatMap(name => {
+    if (!/^\d+$/.test(name) || Number(name) === process.pid) return [];
+    try {
+      const [cmd, entry] = fs.readFileSync(`/proc/${name}/cmdline`, "utf8").split("\0");
+      return cmd.split("/").at(-1) === "node" && entry === "dist/index.js" ? [Number(name)] : [];
+    } catch { return []; }
+  });
+  assert.equal(candidates.length, 1, "requires a disposable container with exactly one Forwardmax panel");
+  return candidates[0];
+}
+
 await retry(() => get("setup.status"));
 const status = await get("setup.status");
 assert.equal(status.hasAdmin, false, "requires a disposable instance");
@@ -186,6 +198,37 @@ try {
         Number(event.createdAt) >= secondStarted), "a new burst must be persisted after logout");
       assert.ok(received > before && !socket.destroyed, "the original stream continues while logged out");
       console.log(JSON.stringify({ continuouslyForwardedBytes: received - before, postLogoutBurst: true }));
+    }
+    if (process.env.FORWARDMAX_VERIFY_DISCONNECT === "1") {
+      assert.equal(process.env.FORWARDMAX_REQUIRE_LIMITS, "1", "fault injection belongs only in the constrained fixture");
+      const panelPid = fixturePanelPid();
+      const scenarios = [
+        { name: "isolated Agent paused", pid: agent.pid, checkStale: true },
+        { name: "isolated panel paused", pid: panelPid, checkStale: false },
+      ];
+      for (const scenario of scenarios) {
+        const pre = received;
+        process.kill(scenario.pid, "SIGSTOP");
+        try {
+          await wait(16_000);
+          if (scenario.checkStale) {
+            const snapshot = await get("monitoring.snapshot", { view: "rules", ruleId });
+            assert.equal(snapshot.rules[0].status, "stale");
+            assert.equal(snapshot.rules[0].rx, null);
+          }
+          assert.ok(received > pre + 1_000_000 && !socket.destroyed, "control plane fault must preserve the stream");
+        } finally {
+          process.kill(scenario.pid, "SIGCONT");
+        }
+        const resumedAt = Date.now();
+        await retry(async () => {
+          const snapshot = await get("monitoring.snapshot", { view: "rules", ruleId });
+          assert.ok(snapshot.rules[0].status === "fresh" && snapshot.rules[0].at >= resumedAt &&
+            snapshot.rules[0].rx > 0, "resumed monitoring must publish a new sample");
+        }, 30, 650);
+        console.log(JSON.stringify({ scenario: scenario.name, continuedBytes: received - pre,
+          recoveryMs: Date.now() - resumedAt, interruptedTCP: Number(socket.destroyed) }));
+      }
     }
     if (process.env.FORWARDMAX_MONITORING_SCREENSHOT === "1") {
       const end = performance.now() + 25_000;
