@@ -92,3 +92,46 @@ test("legacy UDP connection claims are ignored while native TCP counts remain av
   assert.equal(observed.latest?.currentTCP, 1);
   assert.ok(observed.latest && !Object.hasOwn(observed.latest, "currentUDP"));
 });
+
+test("warns on the first large sample and records independent growth and new-traffic events", () => {
+  let now = start;
+  const live = new MonitoringLive(() => now);
+  let total = 0, newTotal = 0;
+  for (let round = 0; round <= 10; round++) {
+    const growth = round >= 9;
+    now = start + round * 2000;
+    total += (growth ? 12 : 7) * 250_000;
+    newTotal += growth ? 7 * 250_000 : 0;
+    const payload = sample(now - start, total, 0);
+    live.record(1, { ...payload, active: true, rules: [
+      payload.rules[0], { ...payload.rules[0], id: 9, rx: newTotal },
+    ] });
+    if (round === 9) {
+      assert.equal(live.rule(1, 8).warning?.onset, "growth");
+      assert.equal(live.rule(1, 9).warning?.onset, "new_traffic");
+      assert.equal(live.pending().length, 0);
+    }
+  }
+  assert.equal(live.active(1), true);
+  assert.deepEqual(live.pending().map(([, event]) => [event.instanceId, event.type]), [[8, "bandwidth_burst"], [9, "bandwidth_burst"]]);
+  live.acknowledge(live.pending().map(([id]) => id));
+  assert.equal(live.pending().length, 0);
+});
+
+test("requires attributable TCP evidence for congestion and confirms and recovers on consecutive samples", () => {
+  let now = start;
+  const live = new MonitoringLive(() => now);
+  for (let round = 0; round < 10; round++) {
+    now = start + round * 2000;
+    const payload = sample(now - start, round * 1_750_000, 0);
+    const degraded = round >= 5 && round <= 6;
+    live.record(1, { ...payload, tcp: { current: 100, failed: 50, retransmits: 999 },
+      rules: [{ ...payload.rules[0], clientTCP: { sockets: 1, sendQueueBytes: degraded ? 100_000 : 0,
+        rttMs: degraded ? 210 : 12, retransmits: degraded ? 5 : 0 } }] });
+    if (round === 4) assert.equal(live.pending().length, 0);
+    if (round === 5) assert.ok(live.rule(1, 8).congestionWarning);
+    if (round === 6) assert.ok(live.rule(1, 8).congestion);
+  }
+  assert.deepEqual(live.pending().map(([, event]) => event.type), ["tcp_congestion", "tcp_recovered"]);
+  assert.equal(live.rule(1, 8).congestion, null);
+});

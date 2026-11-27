@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -95,6 +96,9 @@ func testControlledFXPAddsRules(t *testing.T, mode string) {
 	}
 	start(exit, exitPort)
 	start(group, firstPort)
+	monitorConfig := filepath.Join(dir, "entry")
+	stopMonitor := startFXPMonitoring(monitorConfig)
+	defer stopMonitor()
 	if version == "v3" {
 		t.Cleanup(func() { closeV3TestEndpoint(exitPort, entry(1, firstPort)) })
 	}
@@ -140,12 +144,48 @@ func testControlledFXPAddsRules(t *testing.T, mode string) {
 		}
 	}
 	check()
+	monitorTransport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", monitorConfig+".monitor.sock")
+	}}
+	defer monitorTransport.CloseIdleConnections()
+	monitorClient := &http.Client{Transport: monitorTransport, Timeout: time.Second}
+	checkCounters := func() fxpMonitorRow {
+		t.Helper()
+		for i := 0; i < 20; i++ {
+			resp, getErr := monitorClient.Get("http://unix/counters")
+			if getErr != nil {
+				t.Fatal(getErr)
+			}
+			var rows []fxpMonitorRow
+			decodeErr := json.NewDecoder(resp.Body).Decode(&rows)
+			_ = resp.Body.Close()
+			if decodeErr != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("read native counters: HTTP %d: %v", resp.StatusCode, decodeErr)
+			}
+			for _, row := range rows {
+				if row.Port == firstPort && row.TCP > 0 && row.UDP != nil && *row.UDP > 0 && row.In >= 21 && row.Out >= 21 {
+					if !slices.Contains(row.Peers, net.JoinHostPort("127.0.0.1", strconv.Itoa(exitPort))) {
+						t.Fatalf("actual TCP peer missing from %+v", row)
+					}
+					return row
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatal("real TCP and UDP echo did not appear in native counters")
+		return fxpMonitorRow{}
+	}
+	before := checkCounters()
 	exit.UDPTargets = append(exit.UDPTargets, udpTarget{RuleID: 2, TargetIP: "127.0.0.1", TargetPort: targetPort})
 	post(exit, http.StatusNoContent)
 	group.Entries = append(group.Entries, entry(2, secondPort))
 	post(group, http.StatusNoContent)
 	post(group, http.StatusNoContent) // lost-reply retry is idempotent
 	check()
+	after := checkCounters()
+	if before.Epoch != after.Epoch || after.In < before.In+9 || after.Out < before.Out+9 {
+		t.Fatalf("additive update interrupted original telemetry identity: before=%+v after=%+v", before, after)
+	}
 	newUDP, err := net.DialUDP("udp", nil, &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: secondPort})
 	if err != nil {
 		t.Fatal(err)

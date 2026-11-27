@@ -140,7 +140,7 @@ const (
 	fxpUDPIdleTimeout    = 5 * time.Minute
 	fxpProtocolSampleMax = 512
 	fxpMasterContext     = "forwardx-fxp-v2 master"
-	fxpRuntimeVersion    = "2.2.123"
+	fxpRuntimeVersion    = "2.2.124"
 	fxpFallbackRetry     = 5 * time.Second
 	fxpFallbackDial      = 3 * time.Second
 	fxpShutdownDrain     = 5 * time.Second
@@ -653,6 +653,9 @@ func main() {
 		log.Printf("fxp V3 transport=%s role=%s tunnel=%d auth=forwardx-aead mux=%v maxStreamsPerSession=128 maxPhysicalSessions=%d maxBusinessConnections=%d", cfg.V3Transport, cfg.Role, cfg.TunnelID, v3MuxEnabled(cfg), v3PoolSessionLimit, fxpListenerMaxConnections)
 	}
 	ctx := shutdownContext()
+	if cfg.Role == "entry" || cfg.Role == "entry-group" {
+		defer startFXPMonitoring(*configPath)()
+	}
 	if cfg.ControlSocket != "" && (cfg.Role == "entry-group" || cfg.Role == "exit") {
 		err = runControlledFXP(ctx.done, cfg)
 		if err != nil && !errors.Is(err, net.ErrClosed) {
@@ -734,7 +737,7 @@ func protocolHas(cfg config, network string) bool {
 
 func dialTCP(host string, port int, timeout time.Duration) (net.Conn, error) {
 	d := net.Dialer{Timeout: timeout, KeepAlive: fxpTCPKeepAlive}
-	conn, err := d.Dial("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	conn, err := d.Dial("tcp4", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return nil, err
 	}
@@ -854,6 +857,7 @@ type entryRuntime struct {
 }
 
 func prepareEntryRuntime(cfg config) (*entryRuntime, error) {
+	cfg.monitor = newFXPEntryMonitor(cfg)
 	runtime := &entryRuntime{cfg: cfg, servers: make([]entryServer, 0, 2)}
 	gate := newConnGate(cfg.MaxConnections, cfg.MaxIPs)
 	selector := newExitEndpointSelector(cfg.Exits, exitEndpoint{Host: cfg.ExitHost, Port: cfg.ExitPort, UDPPort: cfg.UDPExitPort, Key: cfg.Key}, cfg.ExitStrategy)
@@ -876,12 +880,12 @@ func prepareEntryRuntime(cfg config) (*entryRuntime, error) {
 	}
 	if protocolHas(cfg, "udp") {
 		port := udpListenPort(cfg)
-		addr, err := net.ResolveUDPAddr("udp", listenAddress(cfg.ListenHost, port))
+		addr, err := net.ResolveUDPAddr("udp4", listenAddress(cfg.ListenHost, port))
 		if err != nil {
 			runtime.close()
 			return nil, err
 		}
-		udpConn, err := net.ListenUDP("udp", addr)
+		udpConn, err := net.ListenUDP("udp4", addr)
 		if err != nil {
 			runtime.close()
 			return nil, fmt.Errorf("entry udp listen :%d: %w", port, err)
@@ -918,6 +922,14 @@ func (runtime *entryRuntime) serve(done <-chan struct{}) error {
 	default:
 	}
 	cfg := runtime.cfg
+	fxpEntryMonitors.Lock()
+	fxpEntryMonitors.entries[cfg.monitor] = struct{}{}
+	fxpEntryMonitors.Unlock()
+	defer func() {
+		fxpEntryMonitors.Lock()
+		delete(fxpEntryMonitors.entries, cfg.monitor)
+		fxpEntryMonitors.Unlock()
+	}()
 	for _, protocol := range []string{"tcp", "udp"} {
 		if protocolHas(cfg, protocol) {
 			port := cfg.ListenPort
@@ -1128,9 +1140,17 @@ func handleEntryTCP(client net.Conn, cfg config, selector *exitEndpointSelector,
 	})
 	exit, sec, endpoint, err := dialSelectedSecureHello(selector, cfg, selectionKey, hello)
 	if err != nil {
+		if cfg.monitor != nil {
+			cfg.monitor.failures.Add(1)
+		}
 		return fmt.Errorf("dial exit and hello: %w", err)
 	}
 	defer exit.Close()
+	if cfg.monitor != nil {
+		cfg.monitor.tcp.Add(1)
+		defer cfg.monitor.tcp.Add(^uint64(0))
+		defer cfg.monitor.addPeer(exit)()
+	}
 	fxpVerbosef("entry tcp routed tunnel=%d rule=%d client=%s exit=%s:%d target=%s:%d", cfg.TunnelID, cfg.RuleID, client.RemoteAddr(), endpoint.Host, endpoint.Port, cfg.TargetIP, cfg.TargetPort)
 	policy := protocolPolicy{BlockHTTP: cfg.BlockHTTP, BlockSocks: cfg.BlockSocks, BlockTLS: cfg.BlockTLS}
 	reportBlock := func(proto string) {
@@ -1146,10 +1166,10 @@ func handleEntryTCP(client net.Conn, cfg config, selector *exitEndpointSelector,
 			return err
 		}
 	}
-	counter := &trafficCounter{}
+	counter := &trafficCounter{monitor: cfg.monitor}
 	// Count the accepted FXP client session even when it carries no payload.
 	counter.connections.Store(1)
-	counter.in.Add(uint64(len(first)))
+	counter.addIn(uint64(len(first)))
 	stopReporting := startTrafficReporter(cfg, counter)
 	defer stopReporting()
 	return proxyPlainSecureWithPolicy(client, sec, inLimiter, outLimiter, counter, policy, reportBlock, first)
@@ -1512,7 +1532,7 @@ func serveEntryUDP(conn *net.UDPConn, cfg config, selector *exitEndpointSelector
 	policy := defaultFXPUDPSessionPolicy()
 	var sessionsMu sync.Mutex
 	var workerWG sync.WaitGroup
-	counter := &trafficCounter{}
+	counter := &trafficCounter{monitor: cfg.monitor}
 	stopReporting := startTrafficReporter(cfg, counter)
 	defer stopReporting()
 	queueBudget := newDefaultFXPUDPQueueRuleBudget()
@@ -1521,6 +1541,9 @@ func serveEntryUDP(conn *net.UDPConn, cfg config, selector *exitEndpointSelector
 			return false
 		}
 		delete(sessions, session.key)
+		if cfg.monitor != nil {
+			cfg.monitor.udp.Add(^uint64(0))
+		}
 		if session.clientAddr != nil {
 			sourceIP := session.clientAddr.IP.String()
 			if sessionsPerIP[sourceIP] <= 1 {
@@ -1622,6 +1645,9 @@ func serveEntryUDP(conn *net.UDPConn, cfg config, selector *exitEndpointSelector
 					rejected = true
 				} else {
 					sessions[key] = created
+					if cfg.monitor != nil {
+						cfg.monitor.udp.Add(1)
+					}
 					sessionsPerIP[sourceIP]++
 					session = created
 					startSession = true
@@ -1737,7 +1763,7 @@ func (s *udpEntrySession) writeLoop() {
 			s.close()
 			return
 		}
-		s.counter.in.Add(uint64(len(payload)))
+		s.counter.addIn(uint64(len(payload)))
 		packet.done()
 	}
 }
@@ -1772,7 +1798,7 @@ func (s *udpEntrySession) readLoop() {
 			s.close()
 			return
 		}
-		s.counter.out.Add(uint64(len(frame)))
+		s.counter.addOut(uint64(len(frame)))
 		s.touch()
 		s.inFlight.Add(-1)
 	}
@@ -1814,11 +1840,11 @@ func runExit(done <-chan struct{}, cfg config) error {
 	}
 	if protocolHas(cfg, "udp") {
 		port := udpListenPort(cfg)
-		addr, err := net.ResolveUDPAddr("udp", listenAddress(cfg.ListenHost, port))
+		addr, err := net.ResolveUDPAddr("udp4", listenAddress(cfg.ListenHost, port))
 		if err != nil {
 			return err
 		}
-		udpConn, err := net.ListenUDP("udp", addr)
+		udpConn, err := net.ListenUDP("udp4", addr)
 		if err != nil {
 			return fmt.Errorf("exit udp listen :%d: %w", port, err)
 		}
@@ -1976,11 +2002,11 @@ func handleExitTCP(sec *secureConn, hello helloFrame) error {
 }
 
 func handleExitUDP(sec *secureConn, hello helloFrame) error {
-	targetAddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(hello.TargetIP, strconv.Itoa(hello.TargetPort)))
+	targetAddr, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(hello.TargetIP, strconv.Itoa(hello.TargetPort)))
 	if err != nil {
 		return err
 	}
-	target, err := net.DialUDP("udp", nil, targetAddr)
+	target, err := net.DialUDP("udp4", nil, targetAddr)
 	if err != nil {
 		return err
 	}
@@ -2084,11 +2110,11 @@ func runRelay(done <-chan struct{}, cfg config) error {
 	}
 	if protocolHas(cfg, "udp") {
 		port := udpListenPort(cfg)
-		addr, err := net.ResolveUDPAddr("udp", listenAddress(cfg.ListenHost, port))
+		addr, err := net.ResolveUDPAddr("udp4", listenAddress(cfg.ListenHost, port))
 		if err != nil {
 			return err
 		}
-		udpConn, err := net.ListenUDP("udp", addr)
+		udpConn, err := net.ListenUDP("udp4", addr)
 		if err != nil {
 			return fmt.Errorf("relay udp listen :%d: %w", port, err)
 		}
@@ -2274,10 +2300,10 @@ func proxyPlainSecure(plain net.Conn, sec *secureConn, inLimiter, outLimiter *li
 
 func proxyPlainSecureWithPolicy(plain net.Conn, sec *secureConn, inLimiter, outLimiter *limiter, counter *trafficCounter, policy protocolPolicy, onBlock func(string), initialSample []byte) error {
 	errCh := make(chan error, 2)
-	var inCounter, outCounter *atomic.Uint64
+	var inCounter, outCounter byteAccumulator
 	if counter != nil {
-		inCounter = &counter.in
-		outCounter = &counter.out
+		inCounter = byteAccumulatorFunc(counter.addIn)
+		outCounter = byteAccumulatorFunc(counter.addOut)
 	}
 	go func() {
 		errCh <- copyPlainToSecureWithPolicy(sec, plain, inLimiter, inCounter, policy, onBlock, initialSample)
@@ -2333,7 +2359,7 @@ func copyPlainToSecure(dst *secureConn, src net.Conn, limiter *limiter, counter 
 	return copyPlainToSecureWithPolicy(dst, src, limiter, counter, protocolPolicy{}, nil, nil)
 }
 
-func copyPlainToSecureWithPolicy(dst *secureConn, src net.Conn, limiter *limiter, counter *atomic.Uint64, policy protocolPolicy, onBlock func(string), initialSample []byte) error {
+func copyPlainToSecureWithPolicy(dst *secureConn, src net.Conn, limiter *limiter, counter byteAccumulator, policy protocolPolicy, onBlock func(string), initialSample []byte) error {
 	buf := getFXPByteBuffer(32 * 1024)
 	defer putFXPByteBuffer(buf)
 	sample := make([]byte, 0, fxpProtocolSampleMax)
@@ -2384,7 +2410,7 @@ func copyPlainToSecureWithPolicy(dst *secureConn, src net.Conn, limiter *limiter
 	}
 }
 
-func copySecureToPlain(dst net.Conn, src *secureConn, limiter *limiter, counter *atomic.Uint64) error {
+func copySecureToPlain(dst net.Conn, src *secureConn, limiter *limiter, counter byteAccumulator) error {
 	reader := &secureFrameReader{conn: src}
 	defer reader.release()
 	for {

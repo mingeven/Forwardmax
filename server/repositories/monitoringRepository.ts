@@ -7,6 +7,7 @@ import { withKeyedTaskLock } from "../keyedTaskLock";
 import { isHostStatusOnline } from "../hostStatusNotifier";
 import { trafficAccountingHostIds, shouldAccountForwardRuleTraffic } from "../agentReportRoutes";
 import { monitoringLive } from "../monitoringLive";
+import { seamlessBackgroundPaused } from "../seamlessMigrationState";
 import { operationsDay } from "../../shared/operations";
 import { hostNetworkSpeed } from "../../shared/hostNetworkSpeed";
 import { defaultMonitoringCapacity, evaluateMonitoringCapacity, monitoringCapacitySchema, type MonitoringCapacity, type monitoringBusinessInput } from "../../shared/monitoring";
@@ -18,7 +19,6 @@ const bool = (value: unknown) => value === true || value === 1 || value === "1";
 const names = (...fields: string[]) => fields.map(q).join(", ");
 const positiveIds = (ids: unknown[]) => Array.from(new Set(ids.map(Number).filter(id => Number.isSafeInteger(id) && id > 0)));
 const maxRules = 4096;
-const maxWatchedHosts = 96;
 
 type RuleMetadata = {
   id: number; hostId: number; tunnelId: number | null; forwardGroupId: number | null; forwardGroupRuleId: number | null;
@@ -173,7 +173,7 @@ function monitoredRules(data: Inventory, online: Set<number>) {
     const status = !bool(rule.isEnabled) ? "disabled" : rate ? "fresh"
       : carrying.length > 1 ? "ambiguous" : unique.length > 0 && unique.every(row => !online.has(row.hostId)) ? "offline"
       : unique.some(row => row.sample.status === "baseline") ? "baseline" : unique.some(row => row.sample.status === "stale") ? "stale"
-      : unique.length > 0 && unique.every(row => !["gost", "guard"].includes(row.forwardType)) ? "unsupported"
+      : unique.length > 0 && unique.every(row => !["gost", "guard", "forwardx", "fxp"].includes(row.forwardType)) ? "unsupported"
       : unique.length > 0 && unique.every(row => {
         const version = hosts.get(row.hostId)?.agentVersion;
         return /^2\.2\.(\d+)$/.test(String(version || "")) && Number(String(version).split(".").at(-1)) < 218;
@@ -184,58 +184,77 @@ function monitoredRules(data: Inventory, online: Set<number>) {
       status, at, entryIds, exitIds, relayIds, tunnelIds, target: rule.targetIp, targetPort: rule.targetPort,
       observedEntry: rate && carrying.length === 1 && entryIds.includes(chosen!.hostId) ? chosen!.hostId : null,
       observedInstance: rate ? chosen!.instanceId : null, accountingHostId: rate ? chosen!.hostId : null,
+      observedBoundaries: carrying.map(row => ({ hostId: row.hostId, instanceId: row.instanceId, at: row.sample.at })),
+      observedTCPPeers: carrying.flatMap(row => (row.sample.latest?.tcpPeers ?? [])
+        .map(address => ({ hostId: row.hostId, instanceId: row.instanceId, address }))),
+      accountingCandidates: unique.map(row => ({ hostId: row.hostId, instanceId: row.instanceId })),
       source: rate ? chosen!.sample.latest?.source ?? null : null,
       bytesIn: rate ? chosen!.sample.latest!.rx : null, bytesOut: rate ? chosen!.sample.latest!.tx : null,
       rx: rate?.rx ?? null, tx: rate?.tx ?? null, intervalMs: rate?.intervalMs ?? null,
       currentTCP: rate ? chosen?.sample.latest?.currentTCP ?? null : null,
-      // Upgraded panels must also ignore the unreliable count from older Agents.
-      currentUDP: null as number | null,
+      currentUDP: rate && chosen?.sample.latest?.source !== "gost-native-v1" ? chosen?.sample.latest?.udpAssociations ?? null : null,
       errorsTotal: rate ? chosen?.sample.latest?.errorsTotal ?? null : null,
+      failures: rate ? chosen?.sample.latest?.failures ?? null : null,
+      clientTCP: rate ? chosen?.sample.latest?.clientTCP ?? null : null,
       isEnabled: bool(rule.isEnabled), isRunning: bool(rule.isRunning),
       diagnostic: rule.runtimeDiagnostic ? String(rule.runtimeDiagnostic).slice(0, 240) : null,
       burst: rate ? chosen!.sample.burst : null,
+      warning: rate ? chosen!.sample.warning : null,
+      congestion: rate ? chosen!.sample.congestion : null,
+      congestionWarning: rate ? chosen!.sample.congestionWarning : null,
       points: rate ? chosen!.sample.points : [],
     };
   });
 }
 
-const persistedBursts = new Map<string, number>();
-let lastBurstWrite = 0;
-let burstWriteRunning = false;
+let eventFlushRunning = false;
+let eventLoopStarted = false;
 
-function observeBursts(rules: ReturnType<typeof monitoredRules>) {
-  if (burstWriteRunning || Date.now() - lastBurstWrite < 15_000) return;
-  const pending = rules.flatMap(rule => rule.burst && !persistedBursts.has(`${rule.id}:${rule.burst.since}`) ? [rule] : []).slice(0, 32);
+export async function flushMonitoringDetections() {
+  if (eventFlushRunning || seamlessBackgroundPaused()) return;
+  const pending = monitoringLive.pending();
   if (!pending.length) return;
-  const now = Date.now();
-  burstWriteRunning = true;
-  lastBurstWrite = now;
-  void withDatabaseTransaction(async () => {
-    for (const rule of pending) {
-      await insertAndGetId("monitoring_events", {
-        businessId: rule.business?.id ?? null, ruleId: rule.id, hostId: rule.accountingHostId,
-        type: "bandwidth_burst", details: JSON.stringify(rule.burst), createdAt: Math.floor(now / 1000),
-      });
+  eventFlushRunning = true;
+  try {
+    const data = await inventory();
+    const rules = monitoredRules(data, new Set());
+    const accounted = new Map<string, { id: number; businessId: number | null }>();
+    for (const rule of rules) {
+      if (!rule.isEnabled) continue;
+      for (const row of rule.accountingCandidates) {
+        accounted.set(`${row.hostId}:${row.instanceId}`, { id: rule.id, businessId: rule.business?.id ?? null });
+      }
     }
-  }).then(() => {
-    for (const rule of pending) persistedBursts.set(`${rule.id}:${rule.burst!.since}`, now);
-    for (const [key, at] of persistedBursts) if (now - at > 3_600_000 || persistedBursts.size > 4096) persistedBursts.delete(key);
-  }).catch(error => console.warn("[Monitoring] event batch failed", error instanceof Error ? error.message : String(error)))
-    .finally(() => { burstWriteRunning = false; });
+    await withDatabaseTransaction(async () => {
+      for (const [, event] of pending) {
+        const rule = accounted.get(`${event.hostId}:${event.instanceId}`);
+        if (!rule) continue;
+        await insertAndGetId("monitoring_events", {
+          businessId: rule.businessId, ruleId: rule.id, hostId: event.hostId, type: event.type,
+          details: JSON.stringify({ ...event.details, instanceId: event.instanceId }),
+          createdAt: Math.floor(event.at / 1000),
+        });
+      }
+    });
+    monitoringLive.acknowledge(pending.map(([id]) => id));
+  } finally {
+    eventFlushRunning = false;
+  }
+}
+
+export function startMonitoringBackground() {
+  if (eventLoopStarted) return;
+  eventLoopStarted = true;
+  setInterval(() => {
+    void flushMonitoringDetections().catch(error => console.warn("[Monitoring] event batch failed",
+      error instanceof Error ? error.message : String(error)));
+  }, 3000).unref();
 }
 
 export async function getMonitoringSnapshot(view: "overview" | "hosts" | "rules" | "links" | "events", focus?: { hostId?: number; ruleId?: number; businessId?: number; linkId?: number }) {
   const data = await inventory();
   const online = new Set(data.hosts.filter(isHostStatusOnline).map(host => host.id));
-  const preferredHosts = focus?.hostId ? [focus.hostId] : [];
-  if (focus?.ruleId || focus?.businessId) {
-    const affected = data.rules.filter(rule => rule.id === focus.ruleId || rule.monitoringBusinessId === focus.businessId && !!focus.businessId);
-    preferredHosts.push(...affected.flatMap(rule => positiveIds([rule.hostId, ...(data.entries.get(Number(rule.tunnelId)) ?? []), ...(data.exits.get(Number(rule.tunnelId)) ?? [])])));
-  }
-  const scope = positiveIds([...preferredHosts, ...online]).filter(id => online.has(id)).slice(0, maxWatchedHosts);
-  if (view !== "events") monitoringLive.watch(scope);
   const rules = monitoredRules(data, online);
-  observeBursts(rules);
   const active = rules.filter(rule => rule.rx !== null && rule.rx + (rule.tx ?? 0) > 0);
   const measured = rules.filter(rule => rule.status === "fresh");
   const counts = new Map<number, { rules: Set<number>; businesses: Set<number> }>();
@@ -292,20 +311,21 @@ export async function getMonitoringSnapshot(view: "overview" | "hosts" | "rules"
     && (!focus?.businessId || rule.business?.id === focus.businessId) && (!focus?.ruleId || focus.ruleId === rule.id));
   return {
     at: Date.now(),
-    limited: data.limited || scope.length < online.size,
+    limited: data.limited,
     totals: {
       upload: measured.length ? measured.reduce((sum, row) => sum + row.rx!, 0) : null,
       download: measured.length ? measured.reduce((sum, row) => sum + row.tx!, 0) : null,
       measured: measured.length, enabled: rules.filter(rule => rule.isEnabled).length,
       active: active.length, businesses: new Set(active.flatMap(rule => rule.business ? [rule.business.id] : [])).size,
-      bursts: rules.filter(rule => rule.burst).length, problems: rules.filter(rule => rule.isEnabled && !!rule.diagnostic).length,
+      bursts: rules.filter(rule => rule.burst || rule.warning).length,
+      problems: rules.filter(rule => rule.isEnabled && (rule.diagnostic || rule.congestion || rule.congestionWarning)).length,
       hosts: hosts.length, online: online.size, capacityUnknown: hosts.filter(host => host.capacity.rx.capacity === null || host.capacity.tx.capacity === null).length,
       overloaded: hosts.filter(host => host.capacity.status === "critical" || host.capacity.status === "warning").length,
     },
     hosts: hostDetails ? hosts : hosts.map(({ id, name }) => ({ id, name })),
     overviewHosts: view === "overview" ? hosts.filter(host => host.capacity.peak !== null)
       .sort((a, b) => b.capacity.peak! - a.capacity.peak!).slice(0, 5) : [],
-    rules: view === "rules" || view === "events" ? (view === "events" ? affectedRules.filter(rule => rule.burst || rule.diagnostic) : affectedRules)
+    rules: view === "rules" || view === "events" ? (view === "events" ? affectedRules.filter(rule => rule.burst || rule.warning || rule.congestion || rule.congestionWarning || rule.diagnostic) : affectedRules)
       .map(rule => ({ ...rule, points: focus?.ruleId === rule.id || focus?.businessId ? rule.points : rule.points.slice(-6), todayBytes: today.get(rule.id) ?? null })) : [],
     businesses: view === "rules" ? data.businesses : [],
     groups: view === "hosts" ? data.groups : [],
@@ -351,12 +371,22 @@ export async function getMonitoringLinkHistory(linkId: number) {
   });
 }
 
-export async function listMonitoringEvents(page: number) {
+async function readMonitoringEvents(limit: number, offset: number) {
   const since = Math.floor(Date.now() / 1000) - 30 * 86_400;
-  const rows = await queryRaw<{ id: number; businessId: number | null; ruleId: number | null; hostId: number | null; type: string; details: string | null; createdAt: number }>(
+  return queryRaw<{ id: number; businessId: number | null; ruleId: number | null; hostId: number | null; type: string; details: string | null; createdAt: number }>(
     `SELECT ${names("id", "businessId", "ruleId", "hostId", "type", "details", "createdAt")} FROM ${q("monitoring_events")}
-     WHERE ${q("createdAt")} >= ? ORDER BY ${q("id")} DESC LIMIT 21 OFFSET ?`, [since, page * 20]);
+     WHERE ${q("createdAt")} >= ? ORDER BY ${q("id")} DESC LIMIT ? OFFSET ?`, [since, limit, offset]);
+}
+
+export async function listMonitoringEvents(page: number) {
+  const rows = await readMonitoringEvents(21, page * 20);
   return { rows: rows.slice(0, 20), more: rows.length > 20 };
+}
+
+export async function exportMonitoringEvents() {
+  const limit = 2000;
+  const rows = await readMonitoringEvents(limit + 1, 0);
+  return { exportedAt: new Date().toISOString(), retentionDays: 30, truncated: rows.length > limit, rows: rows.slice(0, limit) };
 }
 
 export async function markMonitoringBusiness(businessId: number, type: string) {

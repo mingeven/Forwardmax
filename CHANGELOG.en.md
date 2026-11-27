@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [2.3.312] - 2026-11-28
+
+- Collect continuously in the background. Add bandwidth warnings, TCP congestion events and recovery records.
+- Add native FXP entry counters, Guard sessions, IPv4 client-side TCP quality and monitoring event export.
+- Panel `2.3.312`, Agent `2.2.221`, ForwardX FXP runtime `2.2.124`.
+
 ## [2.3.311] - 2026-11-28
 
 - Complete English copy in live monitoring, host compatibility and first-time setup. Add checks for monitoring access and migration of existing SQLite data.

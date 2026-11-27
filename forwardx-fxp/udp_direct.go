@@ -226,7 +226,7 @@ func serveEntryUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 	policy := defaultFXPUDPSessionPolicy()
 	var sessionsMu sync.Mutex
 	var workerWG sync.WaitGroup
-	counter := &trafficCounter{}
+	counter := &trafficCounter{monitor: cfg.monitor}
 	stopReporting := startTrafficReporter(cfg, counter)
 	defer stopReporting()
 	queueBudget := newDefaultFXPUDPQueueRuleBudget()
@@ -235,6 +235,9 @@ func serveEntryUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 			return false
 		}
 		delete(sessionsByClient, session.key)
+		if cfg.monitor != nil {
+			cfg.monitor.udp.Add(^uint64(0))
+		}
 		if sessionsByID[session.sessionID] == session {
 			delete(sessionsByID, session.sessionID)
 		}
@@ -375,6 +378,9 @@ func serveEntryUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 					rejected = true
 				} else {
 					sessionsByClient[key] = created
+					if cfg.monitor != nil {
+						cfg.monitor.udp.Add(1)
+					}
 					sessionsByID[created.sessionID] = created
 					sessionsPerIP[sourceIP]++
 					session = created
@@ -533,7 +539,7 @@ func (s *udpDirectEntrySession) writeLoop() {
 				return
 			}
 		}
-		s.counter.in.Add(uint64(len(payload)))
+		s.counter.addIn(uint64(len(payload)))
 		queued.done()
 	}
 }
@@ -581,7 +587,7 @@ func (s *udpDirectEntrySession) writeResponse(payload []byte) {
 		s.close()
 		return
 	}
-	s.counter.out.Add(uint64(len(payload)))
+	s.counter.addOut(uint64(len(payload)))
 	s.touch()
 }
 
@@ -817,11 +823,11 @@ func newUDPDirectExitSession(conn *net.UDPConn, peerAddr *net.UDPAddr, cfg confi
 	if err != nil {
 		return nil, err
 	}
-	targetAddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(targetIP, strconv.Itoa(targetPort)))
+	targetAddr, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(targetIP, strconv.Itoa(targetPort)))
 	if err != nil {
 		return nil, err
 	}
-	target, err := net.DialUDP("udp", nil, targetAddr)
+	target, err := net.DialUDP("udp4", nil, targetAddr)
 	if err != nil {
 		return nil, err
 	}
@@ -1397,7 +1403,7 @@ func pickUDPDirectEndpoint(selector *exitEndpointSelector, cfg config, selection
 		if udpPort <= 0 {
 			udpPort = endpoint.Port
 		}
-		addr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(endpoint.Host, strconv.Itoa(udpPort)))
+		addr, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(endpoint.Host, strconv.Itoa(udpPort)))
 		if err != nil {
 			lastErr = err
 			selector.markFailure(index, err)

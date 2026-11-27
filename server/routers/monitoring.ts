@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { adminProcedure, router } from "../_core/trpc";
 import { monitoringBusinessInput, monitoringCapacitySchema, monitoringMarks } from "../../shared/monitoring";
-import { getMonitoringCapacity, getMonitoringLinkHistory, getMonitoringHistory, getMonitoringSnapshot, listMonitoringEvents, markMonitoringBusiness, saveMonitoringBusiness, setMonitoringCapacity } from "../repositories/monitoringRepository";
+import { exportMonitoringEvents, getMonitoringCapacity, getMonitoringLinkHistory, getMonitoringHistory, getMonitoringSnapshot, listMonitoringEvents, markMonitoringBusiness, saveMonitoringBusiness, setMonitoringCapacity } from "../repositories/monitoringRepository";
 
 const id = z.number().int().positive();
 export const monitoringRouter = router({
@@ -20,4 +20,5 @@ export const monitoringRouter = router({
   history: adminProcedure.input(z.object({ ruleId: id, hours: z.union([z.literal(1 / 6), z.literal(1), z.literal(24), z.literal(168), z.literal(720)]) }))
     .query(({ input }) => getMonitoringHistory(input.ruleId, input.hours)),
   events: adminProcedure.input(z.object({ page: z.number().int().min(0).max(499) })).query(({ input }) => listMonitoringEvents(input.page)),
+  exportEvents: adminProcedure.mutation(exportMonitoringEvents),
 });

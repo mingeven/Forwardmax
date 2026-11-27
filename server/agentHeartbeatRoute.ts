@@ -1460,12 +1460,14 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
         });
     }
     const panelMigration = await getPanelMigrationAgentDirective(Number(host.id));
-    const monitoringRequested = monitoringLive.watching(Number(host.id));
-    if (monitoringRequested && req.body?.monitoringSample) {
+    if (req.body?.monitoringSample) {
       monitoringLive.record(Number(host.id), req.body.monitoringSample);
     }
     const presence = buildPresenceAgentHeartbeatResponse({ panelMigration, metricsWatching: isHostMetricsWatching(host.id) });
-    res.json(monitoringRequested ? { ...presence, monitoringRequested, nextPresenceInterval: 3 } : presence);
+    res.json({
+      ...presence, monitoringRequested: true, monitoringContinuous: true,
+      nextPresenceInterval: monitoringLive.active(Number(host.id)) ? 2 : presence.nextPresenceInterval,
+    });
   } catch (error) {
     if (respondAgentDatabaseBusy(error, res)) return;
     console.error("[Agent Presence] Error:", error);

@@ -6,13 +6,21 @@ const name = z.string().regex(/^[\w.:-]{1,96}$/);
 const nicSchema = z.object({ name, rx: count, tx: count, drops: count, errors: count });
 const ruleSchema = z.object({
   id: z.number().int().positive(), rx: count, tx: count,
-  source: z.enum(["gost-native-v1", "guard-native-v1"]),
+  source: z.enum(["gost-native-v1", "guard-native-v1", "fxp-entry-v1"]),
   epoch: z.string().regex(/^[a-f0-9]{64}$/),
   currentTCP: count.optional(), errorsTotal: count.optional(),
+  udpAssociations: count.optional(),
+  failures: count.optional(),
+  tcpPeers: z.array(z.string().regex(/^\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}$/)).max(16).optional(),
+  clientTCP: z.object({
+    sockets: count, sendQueueBytes: count, rttMs: z.number().finite().min(0).max(120_000).optional(),
+    retransmits: count.optional(),
+  }).optional(),
 });
 const payloadSchema = z.object({
   process: z.string().regex(/^[\w.:-]{1,192}$/),
   tick: count, startedAt: count, sampledAt: count,
+  active: z.boolean().optional(),
   defaultInterface: name.optional(),
   interfaces: z.array(nicSchema).max(32),
   rules: z.array(ruleSchema).max(512),
@@ -23,14 +31,26 @@ type Counter = { rx: number; tx: number };
 type Rate = {
   at: number; intervalMs: number; rx: number; tx: number;
   bytesRx: number; bytesTx: number;
+  rttMs?: number;
+};
+type Burst = { direction: "rx" | "tx"; value: number; baseline: number; since: number; onset: "new_traffic" | "growth" };
+type Congestion = { since: number; signals: string[]; interfaceErrors?: number };
+type Detection = {
+  hostId: number; instanceId: number; at: number;
+  type: "bandwidth_burst" | "bandwidth_recovered" | "tcp_congestion" | "tcp_recovered";
+  details: Burst | Congestion;
 };
 type Series<T extends Counter> = {
   latest: T; epoch: string; tick: number; at: number; points: Rate[];
-  burst?: { direction: "rx" | "tx"; value: number; baseline: number; since: number };
-  observation?: { direction: "rx" | "tx"; at: number };
+  burst?: Burst;
+  warning?: Burst;
   cooldownUntil?: number;
+  congestion?: Congestion;
+  congestionWarning?: Congestion;
+  congestionCooldownUntil?: number;
+  consecutiveHealthy?: number;
 };
-type Host = { process: string; startedAt: number; tick: number; at: number; clockBase: number; collectedAt: number; defaultInterface?: string; tcp?: z.infer<typeof payloadSchema>["tcp"] };
+type Host = { process: string; startedAt: number; tick: number; at: number; clockBase: number; collectedAt: number; active: boolean; defaultInterface?: string; tcp?: z.infer<typeof payloadSchema>["tcp"] };
 export type MonitoringSampleStatus = "fresh" | "stale" | "missing" | "baseline" | "unsupported" | "offline";
 
 function setBounded<K, V>(map: Map<K, V>, key: K, value: V, limit: number) {
@@ -43,16 +63,21 @@ export class MonitoringLive {
   private readonly hosts = new Map<number, Host>();
   private readonly rules = new Map<string, Series<z.infer<typeof ruleSchema>>>();
   private readonly interfaces = new Map<string, Series<z.infer<typeof nicSchema>>>();
-  private readonly leases = new Map<number, number>();
+  private readonly detections = new Map<number, Detection>();
+  private eventId = 0;
   constructor(private readonly now = Date.now) {}
 
-  watch(hostIds: number[]) {
-    const until = this.now() + 20_000;
-    for (const id of hostIds) setBounded(this.leases, id, until, 1024);
+  active(hostId: number) {
+    const host = this.hosts.get(hostId);
+    return !!host?.active && this.now() - host.at <= monitoringFreshnessMs;
   }
 
-  watching(hostId: number) {
-    return (this.leases.get(hostId) ?? 0) > this.now();
+  pending(limit = 32) {
+    return Array.from(this.detections.entries()).slice(0, limit);
+  }
+
+  acknowledge(ids: number[]) {
+    for (const id of ids) this.detections.delete(id);
   }
 
   record(hostId: number, raw: unknown) {
@@ -71,15 +96,24 @@ export class MonitoringLive {
     const clockBase = Math.min(sameProcess && prior ? prior.clockBase : Infinity, now - report.tick);
     const at = clockBase + report.tick;
     const host = { process: report.process, startedAt: report.startedAt, tick: report.tick, at,
-      clockBase, collectedAt: report.sampledAt,
+      clockBase, collectedAt: report.sampledAt, active: report.active ?? report.rules.length > 0,
       defaultInterface: report.defaultInterface, tcp: report.tcp };
     setBounded(this.hosts, hostId, host, 1024);
-    for (const row of report.rules) this.store(this.rules, `${hostId}:${row.id}`, row, `${report.process}:${row.source}:${row.epoch}`, host, 4096, true);
+    const mainNIC = report.interfaces.find(row => row.name === report.defaultInterface);
+    const previousNIC = mainNIC ? this.interfaces.get(`${hostId}:${mainNIC.name}`) : undefined;
+    const interfaceErrors = mainNIC && previousNIC?.epoch === report.process && mainNIC.errors >= previousNIC.latest.errors
+      ? mainNIC.errors - previousNIC.latest.errors : undefined;
+    for (const row of report.rules) {
+      const key = `${hostId}:${row.id}`;
+      this.store(this.rules, key, row, `${report.process}:${row.source}:${row.epoch}`, host, 4096,
+        (entry, previous, point) => this.detectRule(hostId, entry, previous, point, interfaceErrors));
+    }
     for (const row of report.interfaces) this.store(this.interfaces, `${hostId}:${row.name}`, row, report.process, host, 4096);
     return true;
   }
 
-  private store<T extends Counter>(map: Map<string, Series<T>>, key: string, row: T, epoch: string, host: Host, limit: number, detect = false) {
+  private store<T extends Counter>(map: Map<string, Series<T>>, key: string, row: T, epoch: string, host: Host, limit: number,
+    detect?: (entry: Series<T>, prior: Series<T>, point: Rate) => void) {
     const prior = map.get(key);
     const intervalMs = host.tick - (prior?.tick ?? host.tick);
     const contiguous = prior && prior.epoch === epoch && intervalMs >= 500 && intervalMs <= monitoringFreshnessMs
@@ -91,15 +125,22 @@ export class MonitoringLive {
         tx: monitoringMbps(row.tx - prior.latest.tx, intervalMs), bytesRx: row.rx - prior.latest.rx, bytesTx: row.tx - prior.latest.tx,
       };
       entry.points = prior.points.filter(sample => point.at - sample.at <= 70_000).slice(-34);
-      if (detect) this.detectBurst(entry, prior, point);
+      detect?.(entry, prior, point);
       entry.points.push(point);
     }
     setBounded(map, key, entry, limit);
   }
 
-  private detectBurst<T extends Counter>(entry: Series<T>, prior: Series<T>, point: Rate) {
+  private detectRule(hostId: number, entry: Series<z.infer<typeof ruleSchema>>, prior: Series<z.infer<typeof ruleSchema>>, point: Rate, interfaceErrors?: number) {
+    const emit = (type: Detection["type"], details: Detection["details"]) =>
+      setBounded(this.detections, ++this.eventId, { type, details, at: point.at, hostId, instanceId: entry.latest.id }, 1024);
+    this.detectBurst(entry, prior, point, emit);
+    this.detectCongestion(entry, prior, point, emit, interfaceErrors);
+  }
+
+  private detectBurst<T extends Counter>(entry: Series<T>, prior: Series<T>, point: Rate, emit: (type: Detection["type"], details: Burst) => void) {
     const comparison = entry.points.filter(sample => point.at - sample.at >= 5_000 && point.at - sample.at <= 65_000);
-    const window = [...entry.points.filter(sample => point.at - sample.at < 5_000), point];
+    const window = [...entry.points.filter(sample => point.at - sample.at < 4_000), point];
     const baseline = (direction: "rx" | "tx") => {
       const values = comparison.map(sample => sample[direction]).sort((a, b) => a - b);
       return values[Math.floor(values.length / 2)] ?? 0;
@@ -110,17 +151,62 @@ export class MonitoringLive {
     if (prior.burst) {
       const value = average(prior.burst.direction);
       if (value > prior.burst.baseline + 1) entry.burst = { ...prior.burst, value };
-      else entry.cooldownUntil = point.at + 30_000;
+      else {
+        entry.cooldownUntil = point.at + 30_000;
+        emit("bandwidth_recovered", { ...prior.burst, value });
+      }
       return;
     }
     if (comparison.length < 3 || (prior.cooldownUntil ?? 0) > point.at) return;
-    const candidates = (["rx", "tx"] as const).map(direction => ({ direction, value: average(direction), baseline: baseline(direction) }))
+    const candidates = (["rx", "tx"] as const).map(direction => ({ direction, value: point[direction], baseline: baseline(direction) }))
       .filter(item => item.value - item.baseline >= 3 && item.value >= item.baseline * 1.4)
       .sort((a, b) => (b.value - b.baseline) - (a.value - a.baseline));
     const candidate = candidates[0];
     if (!candidate) return;
-    entry.observation = prior.observation?.direction === candidate.direction ? prior.observation : { direction: candidate.direction, at: point.at };
-    if (point.at - entry.observation.at >= 2_000) entry.burst = { ...candidate, since: entry.observation.at };
+    const preceding = prior.warning?.direction === candidate.direction ? prior.warning : undefined;
+    const onset = candidate.baseline <= 0.25 ? "new_traffic" : "growth";
+    if (preceding && average(candidate.direction) - preceding.baseline >= 3) {
+      entry.burst = { ...preceding, value: average(candidate.direction) };
+      emit("bandwidth_burst", entry.burst);
+    } else {
+      entry.warning = { ...candidate, since: point.at, onset };
+    }
+  }
+
+  private detectCongestion(entry: Series<z.infer<typeof ruleSchema>>, prior: Series<z.infer<typeof ruleSchema>>, point: Rate,
+    emit: (type: Detection["type"], details: Congestion) => void, interfaceErrors?: number) {
+    const quality = entry.latest.clientTCP;
+    entry.congestionCooldownUntil = prior.congestionCooldownUntil;
+    // This channel only asserts congestion from attributable live TCP sockets.
+    if (!quality) return;
+    point.rttMs = quality.rttMs;
+    const recent = entry.points.flatMap(row => row.rttMs === undefined ? [] : [row.rttMs]).sort((a, b) => a - b);
+    const rttBaseline = recent[Math.floor(recent.length / 2)] ?? 0;
+    const retransmits = quality.retransmits !== undefined && quality.retransmits >= 2;
+    const queue = quality.sendQueueBytes >= 64 * 1024;
+    const rtt = quality.rttMs !== undefined && quality.rttMs >= Math.max(120, rttBaseline * 1.5);
+    const signals = [retransmits && "retransmits", queue && "send_queue", rtt && "rtt"].filter((signal): signal is string => !!signal);
+    const businessTraffic = point.rx + point.tx >= 0.5 || queue;
+    const abnormal = quality.sockets > 0 && signals.length >= 2 && businessTraffic;
+    if (!abnormal) {
+      if (!prior.congestion) return;
+      entry.consecutiveHealthy = (prior.consecutiveHealthy ?? 0) + 1;
+      if (entry.consecutiveHealthy < 3) entry.congestion = prior.congestion;
+      else {
+        entry.congestionCooldownUntil = point.at + 30_000;
+        emit("tcp_recovered", prior.congestion);
+      }
+      return;
+    }
+    const since = prior.congestion?.since ?? prior.congestionWarning?.since ?? point.at;
+    // Interface errors are context only. They never create a per-rule signal.
+    const evidence: Congestion = { since, signals, interfaceErrors };
+    if (prior.congestion || prior.congestionWarning) {
+      entry.congestion = evidence;
+      if (!prior.congestion) emit("tcp_congestion", evidence);
+    } else if ((prior.congestionCooldownUntil ?? 0) <= point.at) {
+      entry.congestionWarning = evidence;
+    }
   }
 
   private view<T extends Counter>(host: Host | undefined, entry: Series<T> | undefined) {
@@ -132,6 +218,9 @@ export class MonitoringLive {
       collectedAt: current ? host.collectedAt : null,
       rate: status === "fresh" ? entry!.points.at(-1)! : null,
       points: entry?.points ?? [], burst: status === "fresh" ? entry?.burst ?? null : null,
+      warning: status === "fresh" ? entry?.warning ?? null : null,
+      congestion: status === "fresh" ? entry?.congestion ?? null : null,
+      congestionWarning: status === "fresh" ? entry?.congestionWarning ?? null : null,
     };
   }
 

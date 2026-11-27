@@ -37,7 +37,7 @@ import (
 	"golang.org/x/time/rate"
 )
 
-var Version = "2.2.220"
+var Version = "2.2.221"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -883,6 +883,7 @@ type heartbeatResp struct {
 	ReconciliationCoalesced bool                     `json:"reconciliationCoalesced,omitempty"`
 	NextPresenceInterval    int                      `json:"nextPresenceInterval,omitempty"`
 	MonitoringRequested     bool                     `json:"monitoringRequested,omitempty"`
+	MonitoringContinuous    bool                     `json:"monitoringContinuous,omitempty"`
 	MetricsOnly             bool                     `json:"metricsOnly,omitempty"`
 	RefreshMetrics          bool                     `json:"refreshMetrics,omitempty"`
 	TrafficReportInterval   int                      `json:"trafficReportInterval,omitempty"`
@@ -2786,6 +2787,7 @@ func main() {
 	go selfTestPoller(cfg)
 	go agentEventStream(cfg)
 	go agentPresenceLoop(cfg)
+	go monitoringLoop()
 	go agentMetricsScheduler(cfg)
 	go agentDNSWatchScheduler()
 	go func() {
@@ -4181,10 +4183,8 @@ func heartbeatKeepalive(cfg Config) (heartbeatResult, error) {
 	return heartbeatResult{NextInterval: resp.NextInterval, MetricsOnly: resp.MetricsOnly}, nil
 }
 
-// heartbeatPresence only proves that the authenticated Agent is alive. It is
-// intentionally separate from heartbeatKeepalive: no local readiness probes,
-// system scans, plugin inventory or runtime plan is performed here. When a
-// viewer requests live rates, only cheap /proc network counters are included.
+// Presence shares the latest independently collected telemetry without
+// waiting for a scan or touching runtime reconciliation.
 func heartbeatPresence(cfg Config) (int, uint64, error) {
 	return heartbeatPresenceRequest(cfg, nil)
 }
@@ -4213,8 +4213,13 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 			"networkIn": netBytes(0), "networkOut": netBytes(1), "uptime": uptime(),
 		}
 	}
-	if monitoringRequested.Load() {
-		payload["monitoringSample"] = collectMonitoringSample()
+	var monitoringSent *localMonitoringSample
+	if monitoringContinuous.Load() || monitoringRequested.Load() {
+		if latest := monitoringLatest.Load(); latest != nil &&
+			time.Since(latest.at) <= 10*time.Second && latest.tick > monitoringReportedTick.Load() {
+			monitoringSent = latest
+			payload["monitoringSample"] = latest.payload
+		}
 	}
 	var resp heartbeatResp
 	// Use the short-lived presence client, but retain the shared clock recovery
@@ -4249,6 +4254,10 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 	}
 	agentPresenceSupported.Store(true)
 	monitoringRequested.Store(resp.MonitoringRequested)
+	monitoringContinuous.Store(resp.MonitoringContinuous)
+	if monitoringSent != nil {
+		monitoringReportedTick.Store(monitoringSent.tick)
+	}
 	presenceNetworkMetricsRequested.Store(resp.RefreshMetrics)
 	requestMetricsHeartbeat(resp.RefreshMetrics, time.Now())
 	if handlePanelMigrationDirective(cfg, resp.PanelMigration) {
@@ -11508,23 +11517,27 @@ func stopProtocolGuardRateTimer(timer *time.Timer) {
 }
 
 type protocolGuardServer struct {
-	rule         guardRule
-	tcpLn        net.Listener
-	udpConn      net.PacketConn
-	done         chan struct{}
-	doneOnce     sync.Once
-	ctx          context.Context
-	cancel       context.CancelFunc
-	rateMu       sync.RWMutex
-	rateScope    string
-	rateIn       *protocolGuardSharedRateLimiter
-	rateOut      *protocolGuardSharedRateLimiter
-	rateChanged  chan struct{}
-	closed       bool
-	trafficIn    atomic.Uint64
-	trafficOut   atomic.Uint64
-	trafficConns atomic.Uint64
-	trafficEpoch string
+	rule               guardRule
+	tcpLn              net.Listener
+	udpConn            net.PacketConn
+	done               chan struct{}
+	doneOnce           sync.Once
+	ctx                context.Context
+	cancel             context.CancelFunc
+	rateMu             sync.RWMutex
+	rateScope          string
+	rateIn             *protocolGuardSharedRateLimiter
+	rateOut            *protocolGuardSharedRateLimiter
+	rateChanged        chan struct{}
+	closed             bool
+	trafficIn          atomic.Uint64
+	trafficOut         atomic.Uint64
+	trafficConns       atomic.Uint64
+	trafficEpoch       string
+	monitoringTCP      atomic.Uint64
+	monitoringUDP      atomic.Uint64
+	monitoringFailures atomic.Uint64
+	monitoringClients  guardTCPMonitor
 }
 
 func newProtocolGuardServer(rule guardRule) *protocolGuardServer {
@@ -12804,6 +12817,9 @@ func (s *protocolGuardServer) serveTCP(cfg Config) {
 
 func (s *protocolGuardServer) handleConn(cfg Config, client net.Conn) {
 	s.trafficConns.Add(1)
+	s.monitoringTCP.Add(1)
+	defer s.monitoringTCP.Add(^uint64(0))
+	defer s.monitoringClients.track(client)()
 	baseCtx := s.ctx
 	if baseCtx == nil {
 		baseCtx = context.Background()
@@ -12840,6 +12856,7 @@ func (s *protocolGuardServer) handleConn(cfg Config, client net.Conn) {
 	target, err := dialer.DialContext(connCtx, "tcp", net.JoinHostPort(s.rule.TargetIP, strconv.Itoa(s.rule.TargetPort)))
 	if err != nil {
 		if connCtx.Err() == nil {
+			s.monitoringFailures.Add(1)
 			logf("protocol guard dial target rule=%d: %v", s.rule.RuleID, err)
 		}
 		return
@@ -12943,6 +12960,7 @@ func (s *protocolGuardServer) serveUDP() {
 		for key, session := range sessions {
 			_ = session.target.Close()
 			delete(sessions, key)
+			s.monitoringUDP.Add(^uint64(0))
 		}
 	}
 	cleanupTicker := time.NewTicker(30 * time.Second)
@@ -12969,6 +12987,7 @@ func (s *protocolGuardServer) serveUDP() {
 					}
 					_ = session.target.Close()
 					delete(sessions, key)
+					s.monitoringUDP.Add(^uint64(0))
 				}
 				sessionMu.Unlock()
 			}
@@ -13016,6 +13035,7 @@ func (s *protocolGuardServer) serveUDP() {
 			target, err := net.DialTimeout("udp", net.JoinHostPort(s.rule.TargetIP, strconv.Itoa(s.rule.TargetPort)), 10*time.Second)
 			if err != nil {
 				sessionMu.Unlock()
+				s.monitoringFailures.Add(1)
 				if shouldLogAgentReport(fmt.Sprintf("protocol-guard-udp-dial:%d", s.rule.RuleID), agentReportLogInterval) {
 					logf("protocol guard udp dial target rule=%d: %v", s.rule.RuleID, err)
 				}
@@ -13023,6 +13043,7 @@ func (s *protocolGuardServer) serveUDP() {
 			}
 			session = &protocolGuardUDPSession{target: target, last: time.Now()}
 			s.trafficConns.Add(1)
+			s.monitoringUDP.Add(1)
 			sessions[key] = session
 			go s.copyUDPToClient(key, clientAddr, target, sessions, &sessionMu)
 		}
@@ -13035,6 +13056,7 @@ func (s *protocolGuardServer) serveUDP() {
 			sessionMu.Lock()
 			if sessions[key] == session {
 				delete(sessions, key)
+				s.monitoringUDP.Add(^uint64(0))
 			}
 			sessionMu.Unlock()
 			_ = target.Close()
@@ -13076,6 +13098,7 @@ func (s *protocolGuardServer) copyUDPToClient(key string, clientAddr net.Addr, t
 	sessionMu.Lock()
 	if session := sessions[key]; session != nil && session.target == target {
 		delete(sessions, key)
+		s.monitoringUDP.Add(^uint64(0))
 	}
 	sessionMu.Unlock()
 	_ = target.Close()

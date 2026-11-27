@@ -721,7 +721,9 @@ const IMPORT_TABLE_ORDER = [
   "tunnel_exit_nodes",
   "forward_groups",
   "forward_group_members",
+  "monitoring_businesses",
   "forward_rules",
+  "monitoring_events",
   "rule_groups",
   "rule_group_members",
   "forward_rule_tunnel_exits",
@@ -827,12 +829,12 @@ function sortedSnapshotRows(snapshot: MigrationSnapshot, table: string) {
 }
 
 async function findExistingRow(table: string, where: Record<string, any>) {
-  const entries = Object.entries(where).filter(([, value]) => value !== undefined && value !== null && value !== "");
+  const entries = importLookupEntries(where, table === "monitoring_events");
   if (entries.length === 0) return null;
-  const conditions = entries.map(([key]) => `${quote(key)} = ?`).join(" AND ");
+  const conditions = entries.map(([key, value]) => value === null ? `${quote(key)} IS NULL` : `${quote(key)} = ?`).join(" AND ");
   const rows = await queryRaw<Record<string, any>>(
     `SELECT * FROM ${quote(table)} WHERE ${conditions} LIMIT 1`,
-    entries.map(([, value]) => normalizeValue(value)),
+    entries.flatMap(([, value]) => value === null ? [] : [normalizeValue(value)]),
   ).catch(() => []);
   return rows[0] || null;
 }
@@ -879,23 +881,24 @@ function chunkValues<T>(values: T[], size: number) {
   return chunks;
 }
 
-function importLookupEntries(where?: Record<string, any>) {
+function importLookupEntries(where?: Record<string, any>, matchNull = false) {
   if (!where) return [];
   return Object.entries(where)
-    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .filter(([, value]) => value !== undefined && (value !== null || matchNull) && value !== "")
     .sort(([left], [right]) => left.localeCompare(right));
 }
 
 function canonicalImportLookupValue(value: any) {
   const normalized = normalizeValue(value);
+  if (normalized === null) return "null";
   if (typeof normalized === "boolean") return `n:${normalized ? "1" : "0"}`;
   if (typeof normalized === "number" || typeof normalized === "bigint") return `n:${String(normalized)}`;
   const text = String(normalized);
   return `s:${getDatabaseKind() === "mysql" ? text.toLocaleLowerCase("en-US") : text}`;
 }
 
-function importLookupDescriptor(where?: Record<string, any>) {
-  const entries = importLookupEntries(where);
+function importLookupDescriptor(where?: Record<string, any>, matchNull = false) {
+  const entries = importLookupEntries(where, matchNull);
   if (entries.length === 0) return null;
   const columns = entries.map(([column]) => column);
   const signature = columns.join("\u001f");
@@ -907,9 +910,10 @@ function importLookupDescriptor(where?: Record<string, any>) {
 }
 
 async function preloadExistingImportIds(table: string, rows: PreparedGeneratedRow[]) {
+  const matchNull = table === "monitoring_events";
   const groups = new Map<string, string[]>();
   for (const row of rows) {
-    const descriptor = importLookupDescriptor(row.existingWhere);
+    const descriptor = importLookupDescriptor(row.existingWhere, matchNull);
     if (descriptor) groups.set(descriptor.signature, descriptor.columns);
   }
   const ids = new Map<string, number>();
@@ -918,7 +922,7 @@ async function preloadExistingImportIds(table: string, rows: PreparedGeneratedRo
       `SELECT ${[quote("id"), ...columns.map(quote)].join(", ")} FROM ${quote(table)}`,
     );
     for (const existing of existingRows) {
-      const descriptor = importLookupDescriptor(Object.fromEntries(columns.map((column) => [column, existing[column]])));
+      const descriptor = importLookupDescriptor(Object.fromEntries(columns.map((column) => [column, existing[column]])), matchNull);
       const id = toNumberId(existing.id);
       if (descriptor && id) ids.set(descriptor.key, id);
     }
@@ -1215,6 +1219,25 @@ async function prepareImportRow(table: string, source: Record<string, any>, maps
       row.ruleId = null;
       return { row };
 
+    case "monitoring_businesses":
+      if (!row.code) return null;
+      return { row, existingWhere: { code: row.code } };
+
+    case "monitoring_events":
+      row.businessId = mapId(maps, "monitoring_businesses", source.businessId);
+      row.ruleId = mapId(maps, "forward_rules", source.ruleId);
+      row.hostId = mapId(maps, "hosts", source.hostId);
+      row.details = source.details ?? null;
+      if (typeof row.details === "string") {
+        try {
+          const details = JSON.parse(row.details);
+          if (details && typeof details === "object" && !Array.isArray(details) && "instanceId" in details) {
+            row.details = JSON.stringify({ ...details, instanceId: mapId(maps, "forward_rules", details.instanceId) });
+          }
+        } catch { /* preserve legacy event text */ }
+      }
+      return { row, existingWhere: { businessId: row.businessId, ruleId: row.ruleId, hostId: row.hostId, type: row.type, createdAt: row.createdAt, details: row.details } };
+
     case "forward_rules":
       row.hostId = mapRequiredId(maps, "hosts", source.hostId);
       row.userId = mapRequiredId(maps, "users", source.userId);
@@ -1222,6 +1245,7 @@ async function prepareImportRow(table: string, source: Record<string, any>, maps
       row.forwardGroupId = mapOptionalId(maps, "forward_groups", source.forwardGroupId);
       row.forwardGroupRuleId = null;
       row.forwardGroupMemberId = mapOptionalId(maps, "forward_group_members", source.forwardGroupMemberId);
+      row.monitoringBusinessId = mapId(maps, "monitoring_businesses", source.monitoringBusinessId);
       row.isRunning = false;
       row.pendingDelete = source.pendingDelete ?? false;
       return { row };
@@ -2030,7 +2054,7 @@ export async function importMigrationSnapshot(
         if (preloadFailed) {
           existingId = await findExistingId(table, row.existingWhere);
         } else {
-          const descriptor = importLookupDescriptor(row.existingWhere);
+          const descriptor = importLookupDescriptor(row.existingWhere, table === "monitoring_events");
           existingId = descriptor ? existingIds.get(descriptor.key) || null : null;
         }
       }

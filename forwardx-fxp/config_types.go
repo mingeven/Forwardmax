@@ -20,6 +20,7 @@ type config struct {
 	InstallationID           string `json:"installationId,omitempty"`
 	ControlSocket            string `json:"controlSocket,omitempty"`
 	udpTargetsLive           *liveUDPTargets
+	monitor                  *fxpEntryMonitor
 	Role                     string         `json:"role"`
 	TransportVersion         string         `json:"transportVersion,omitempty"`
 	V3Transport              string         `json:"v3Transport,omitempty"`

@@ -10,6 +10,65 @@ import (
 )
 
 var monitoringRequested atomic.Bool
+var monitoringContinuous atomic.Bool
+var monitoringLatest atomic.Pointer[localMonitoringSample]
+var monitoringReportedTick atomic.Int64
+
+type localMonitoringSample struct {
+	payload map[string]any
+	at      time.Time
+	tick    int64
+}
+
+// The sampler never waits for HTTP, the panel, or the browser. A slow or
+// disconnected panel sees the newest snapshot on reconnect, not a replay.
+func monitoringLoop() {
+	var previous []monitoringRule
+	var lastActive time.Time
+	for {
+		started := time.Now()
+		payload := collectMonitoringSample()
+		rules := payload["rules"].([]monitoringRule)
+		now := time.Now()
+		if len(rules) > 0 && len(previous) == 0 || monitoringHasActivity(previous, rules) {
+			lastActive = now
+		}
+		previous = rules
+		active := now.Sub(lastActive) < 30*time.Second
+		payload["active"] = active
+		monitoringLatest.Store(&localMonitoringSample{payload: payload, at: now,
+			tick: payload["tick"].(int64)})
+		delay := 8 * time.Second
+		if len(rules) > 0 {
+			delay = 4 * time.Second
+		}
+		if active {
+			delay = 2 * time.Second
+		}
+		// Include collection time in the target cadence.
+		time.Sleep(max(250*time.Millisecond, time.Until(started.Add(delay))))
+	}
+}
+
+func monitoringHasActivity(previous, current []monitoringRule) bool {
+	byID := make(map[int]monitoringRule, len(previous))
+	for _, row := range previous {
+		byID[row.ID] = row
+	}
+	for _, row := range current {
+		if row.CurrentTCP != nil && *row.CurrentTCP > 0 {
+			return true
+		}
+		if row.UDPAssociations != nil && *row.UDPAssociations > 0 {
+			return true
+		}
+		if prior, ok := byID[row.ID]; ok && row.Source == prior.Source && row.Epoch == prior.Epoch &&
+			(row.RX > prior.RX || row.TX > prior.TX) {
+			return true
+		}
+	}
+	return false
+}
 
 type monitoringNIC struct {
 	Name   string `json:"name"`
@@ -20,13 +79,17 @@ type monitoringNIC struct {
 }
 
 type monitoringRule struct {
-	ID          int     `json:"id"`
-	RX          uint64  `json:"rx"`
-	TX          uint64  `json:"tx"`
-	Source      string  `json:"source"`
-	Epoch       string  `json:"epoch"`
-	CurrentTCP  *uint64 `json:"currentTCP,omitempty"`
-	ErrorsTotal *uint64 `json:"errorsTotal,omitempty"`
+	ID              int               `json:"id"`
+	RX              uint64            `json:"rx"`
+	TX              uint64            `json:"tx"`
+	Source          string            `json:"source"`
+	Epoch           string            `json:"epoch"`
+	CurrentTCP      *uint64           `json:"currentTCP,omitempty"`
+	ErrorsTotal     *uint64           `json:"errorsTotal,omitempty"`
+	UDPAssociations *uint64           `json:"udpAssociations,omitempty"`
+	Failures        *uint64           `json:"failures,omitempty"`
+	TCPPeers        []string          `json:"tcpPeers,omitempty"`
+	ClientTCP       *monitoringTCPLeg `json:"clientTCP,omitempty"`
 }
 
 type monitoringTCP struct {
@@ -100,7 +163,15 @@ func monitoringHostTCP(data string) *monitoringTCP {
 }
 
 func collectMonitoringSample() map[string]any {
-	states := collectableRuleTrafficStates(readLocalRuleStates())
+	var states []localRuleState
+	for _, state := range readLocalRuleStates() {
+		switch strings.ToLower(state.ForwardType) {
+		case "gost", "guard", "forwardx", "fxp":
+			if state.RuleID > 0 && parseStatePort(state.Port) > 0 {
+				states = append(states, state)
+			}
+		}
+	}
 	if len(states) > 512 {
 		states = states[:512]
 	}
@@ -108,23 +179,53 @@ func collectMonitoringSample() map[string]any {
 	// run kernel reconciliation or change the persisted billing baselines.
 	native := gostNativeTrafficSnapshotWithTimeout(states, 700*time.Millisecond)
 	guard := guardNativeTrafficSnapshot(states)
-	rules := make([]monitoringRule, 0, len(native)+len(guard))
-	seen := make(map[int]bool)
+	fxp := fxpNativeMonitoring(states)
+	rules := make([]monitoringRule, 0, len(native)+len(guard)+len(fxp))
+	occurrences := make(map[int]int)
+	bindings := make(map[uint16][]monitoringTCPBinding)
+	for _, state := range states {
+		occurrences[state.RuleID]++
+	}
 	for _, state := range states {
 		counter, ok := native[state.Port]
 		if !ok {
 			counter, ok = guard[state.Port]
 		}
-		if !ok || state.RuleID <= 0 || seen[state.RuleID] ||
+		if !ok {
+			counter, ok = fxp[state.Port]
+		}
+		if !ok || occurrences[state.RuleID] != 1 ||
 			counter.counters.In > 1<<53-1 || counter.counters.Out > 1<<53-1 {
 			continue
 		}
-		seen[state.RuleID] = true
+		if counter.currentTCP != nil && *counter.currentTCP > 0 && counter.source != trafficSourceGuardNative {
+			port := uint16(parseStatePort(state.Port))
+			bindings[port] = append(bindings[port], monitoringTCPBinding{state.RuleID, port, counter.epoch})
+		}
 		rules = append(rules, monitoringRule{
 			ID: state.RuleID, RX: counter.counters.In, TX: counter.counters.Out,
 			Source: counter.source, Epoch: counter.epoch,
 			CurrentTCP: counter.currentTCP, ErrorsTotal: counter.errorsTotal,
+			UDPAssociations: counter.udpAssociations, Failures: counter.failures, TCPPeers: counter.tcpPeers,
 		})
+		if counter.source == trafficSourceGuardNative && counter.currentTCP != nil && *counter.currentTCP > 0 {
+			port := parseStatePort(state.Port)
+			protocolGuardMu.Lock()
+			server := protocolGuards[guardID(guardRule{RuleID: state.RuleID, ListenPort: port})]
+			protocolGuardMu.Unlock()
+			if server != nil && server.trafficEpoch == counter.epoch {
+				view := server.monitoringClients.sample()
+				if view != nil && view.Sockets == *counter.currentTCP {
+					rules[len(rules)-1].ClientTCP = view
+				}
+			}
+		}
+	}
+	quality := monitoringRuleTCP(bindings)
+	for index, rule := range rules {
+		if leg, ok := quality[rule.ID]; ok && rule.CurrentTCP != nil && leg.Sockets == *rule.CurrentTCP {
+			rules[index].ClientTCP = &leg
+		}
 	}
 	netdev, _ := os.ReadFile("/proc/net/dev")
 	routes, _ := os.ReadFile("/proc/net/route")

@@ -5,6 +5,7 @@ on:
     branches:
       - "feature/phase-02-*"
       - "feature/phase-03-monitoring"
+      - "fix/phase-03-1-monitoring"
       - "feature/forwardmax-autonomy"
   pull_request:
     paths:

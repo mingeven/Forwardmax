@@ -10,6 +10,13 @@ import { setTimeout as wait } from "node:timers/promises";
 const base = "http://127.0.0.1:3000";
 const arch = process.arch === "x64" ? "amd64" : "arm64";
 const agentBinary = process.env.FORWARDMAX_MONITORING_TEST_AGENT || `/app/dist/agent/forwardx-agent-linux-${arch}`;
+if (process.env.FORWARDMAX_REQUIRE_LIMITS === "1") {
+  const [quota, period] = fs.readFileSync("/sys/fs/cgroup/cpu.max", "utf8").trim().split(/\s+/).map(Number);
+  const memory = Number(fs.readFileSync("/sys/fs/cgroup/memory.max", "utf8").trim());
+  assert.equal(quota / period, 2, "effective cgroup CPU quota");
+  assert.equal(memory, 1024 ** 3, "effective cgroup memory limit");
+  console.log(JSON.stringify({ cgroupCPU: quota / period, cgroupMemory: memory }));
+}
 let cookie = "";
 async function rpc(route, json, method = "GET") {
   const headers = { "content-type": "application/json" };
@@ -123,6 +130,7 @@ try {
     let burst = false, baseline = 0, peak = 0, maxTcpSessions = 0;
     let sourceAt = null;
     let updateDelay;
+    let warningDelay;
     let lastBytes = received;
     let previousRead = started;
     let period = 0;
@@ -148,6 +156,7 @@ try {
           sampleAgeMs: snapshot.at - current.at, referenceMbps: Number(reference.toFixed(3)), rx: current.rx, tx: current.tx });
         if (elapsed > 7000 && elapsed < phases[0] - 600) baseline = current.rx;
         if (period === 1 && elapsed >= phases[0] + 4500) peak = Math.max(peak, current.rx);
+        if (period === 1 && current.warning?.onset === "growth") warningDelay ??= Math.round(elapsed - phases[0]);
         if (current.burst) {
           burst = true;
           updateDelay ??= Math.round(elapsed - phases[0]);
@@ -159,7 +168,25 @@ try {
     assert.ok(burst, "expected a sustained directional burst");
     assert.ok(maxTcpSessions > 0, "GOST active TCP sessions must be attributed to the sampled rule");
     assert.ok(received > 0 && !socket.destroyed, "the same TCP connection must survive sampling and the rate change");
-    console.log(JSON.stringify({ baseline, peak, burst, burstAfterMs: updateDelay, received, maxTcpSessions, measurements }));
+    console.log(JSON.stringify({ baseline, peak, burst, warningAfterMs: warningDelay, burstAfterMs: updateDelay, received, maxTcpSessions, measurements }));
+    if (process.env.FORWARDMAX_MONITORING_SCREENSHOT !== "1") {
+      await post("auth.logout", {});
+      cookie = "";
+      rateMbps = 7;
+      const before = received;
+      // A quiet interval longer than both the old browser lease and new
+      // recovery cooldown. No monitor read or authenticated session remains.
+      await wait(38_000);
+      const secondStarted = Math.floor(Date.now() / 1000);
+      rateMbps = 12;
+      await wait(10_000);
+      await post("auth.login", { username: email, password });
+      const events = await get("monitoring.events", { page: 0 });
+      assert.ok(events.rows.some(event => event.ruleId === ruleId && event.type === "bandwidth_burst" &&
+        Number(event.createdAt) >= secondStarted), "a new burst must be persisted after logout");
+      assert.ok(received > before && !socket.destroyed, "the original stream continues while logged out");
+      console.log(JSON.stringify({ continuouslyForwardedBytes: received - before, postLogoutBurst: true }));
+    }
     if (process.env.FORWARDMAX_MONITORING_SCREENSHOT === "1") {
       const end = performance.now() + 25_000;
       while (performance.now() < end) {

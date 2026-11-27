@@ -5694,5 +5694,19 @@
   "兼容目标与工具探测仅作为部署依据，转发能力以该主机实测为准。": "Use the compatibility targets and tool inventory for deployment planning. Verify forwarding on this host.",
   "安装升级前请核验系统维护状态和转发依赖。": "Check OS support and forwarding dependencies before installing or upgrading.",
   "GOST 运行时版本与面板固定版本 {0} 不同。": "The installed GOST runtime differs from the panel-pinned version {0}.",
-  "Forwardmax 首次部署": "Forwardmax initial setup"
+  "Forwardmax 首次部署": "Forwardmax initial setup",
+  "带宽恢复": "Bandwidth recovered",
+  "TCP 拥塞": "TCP congestion",
+  "TCP 恢复": "TCP recovered",
+  "实测计量节点": "Observed metering nodes",
+  "实测 FXP TCP 下一跳": "Observed FXP TCP next hop",
+  "转发建立失败": "Forwarding setup failures",
+  "客户端侧 TCP RTT": "Client-side TCP RTT",
+  "客户端侧 TCP 重传增量": "Client-side TCP retransmissions",
+  "客户端侧 TCP 待发送": "Client-side TCP unsent data",
+  "新业务流量": "New traffic",
+  "已有业务增长": "Existing traffic growth",
+  "带宽预警": "Bandwidth warning",
+  "TCP 拥塞预警": "TCP congestion warning",
+  "导出监控事件": "Export monitoring events"
 }

@@ -12,7 +12,7 @@ const tcpFastOpenBacklog = 256
 func listenTCP(host string, port int, fastOpen bool) (net.Listener, error) {
 	address := net.JoinHostPort(host, strconv.Itoa(port))
 	if !fastOpen {
-		return net.Listen("tcp", address)
+		return net.Listen("tcp4", address)
 	}
 	lc := net.ListenConfig{
 		Control: func(network, address string, c syscall.RawConn) error {
@@ -26,9 +26,9 @@ func listenTCP(host string, port int, fastOpen bool) (net.Listener, error) {
 			return controlErr
 		},
 	}
-	ln, err := lc.Listen(context.Background(), "tcp", address)
+	ln, err := lc.Listen(context.Background(), "tcp4", address)
 	if err == nil {
 		return ln, nil
 	}
-	return net.Listen("tcp", address)
+	return net.Listen("tcp4", address)
 }

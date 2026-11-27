@@ -57,11 +57,14 @@ func validTrafficByteIdentity(source, epoch string) bool {
 }
 
 type nativeTrafficSample struct {
-	counters    trafficCounters
-	epoch       string
-	source      string
-	currentTCP  *uint64
-	errorsTotal *uint64
+	counters        trafficCounters
+	epoch           string
+	source          string
+	currentTCP      *uint64
+	errorsTotal     *uint64
+	udpAssociations *uint64
+	failures        *uint64
+	tcpPeers        []string
 }
 
 // Verified against GOST 3.2.6 (go-gost/x v0.8.1): GET /config exposes
@@ -250,10 +253,23 @@ func guardNativeTrafficSnapshot(states []localRuleState) map[string]nativeTraffi
 		if server.trafficEpoch == "" {
 			continue
 		}
-		result[state.Port] = nativeTrafficSample{
+		sample := nativeTrafficSample{
 			counters: trafficCounters{In: server.trafficIn.Load(), Out: server.trafficOut.Load(), Connections: server.trafficConns.Load()},
 			epoch:    server.trafficEpoch, source: trafficSourceGuardNative,
 		}
+		for _, protocol := range runtimeProtocols(state.Protocol) {
+			switch protocol {
+			case "tcp":
+				value := server.monitoringTCP.Load()
+				sample.currentTCP = &value
+			case "udp":
+				value := server.monitoringUDP.Load()
+				sample.udpAssociations = &value
+			}
+		}
+		value := server.monitoringFailures.Load()
+		sample.failures = &value
+		result[state.Port] = sample
 	}
 	return result
 }

@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { trpc } from "@/lib/trpc";
+import { downloadTextFile } from "@/lib/fileDownload";
 import { getFormatLocale, t } from "@/i18n";
 import { monitoringMarks, monitoringMbps, monitoringPages, type MonitoringPage } from "@shared/monitoring";
 import type { inferRouterOutputs } from "@trpc/server";
@@ -28,6 +29,10 @@ const marks = {
   live_started: "开播", live_ended: "下播", pk_started: "开始 PK", pk_ended: "结束 PK",
   cohost: "多人连麦", network_issue: "网络异常",
 } as const;
+const detectionLabels: Record<string, string> = {
+  bandwidth_burst: "流量突增", bandwidth_recovered: "带宽恢复",
+  tcp_congestion: "TCP 拥塞", tcp_recovered: "TCP 恢复",
+};
 const roles = { entry: "入口", exit: "出口", relay: "中转" } as const;
 const control = "h-9 rounded-md border border-input bg-background px-2.5 text-sm";
 const locale = () => getFormatLocale();
@@ -247,14 +252,29 @@ function RuleDetail({ rule, hostName, linkName }: { rule: Rule; hostName: (id: n
       <Trend points={points} labels={["业务上传", "业务下载"]} />
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
         <div><dt className="text-muted-foreground">{t("实测入口")}</dt><dd>{rule.observedEntry ? <Link className="text-primary hover:underline" href={monitorLink("hosts", { hostId: rule.observedEntry })}>{hostName(rule.observedEntry)}</Link> : t("实际路径未知")}</dd></div>
+        <div><dt className="text-muted-foreground">{t("实测计量节点")}</dt><dd>{rule.observedBoundaries.length
+          ? rule.observedBoundaries.map(row => <Link key={`${row.hostId}:${row.instanceId}`} className="mr-2 text-primary hover:underline" href={monitorLink("hosts", { hostId: row.hostId })}>{hostName(row.hostId)} #{row.instanceId}</Link>)
+          : "—"}</dd></div>
         <div><dt className="text-muted-foreground">{t("配置隧道")}</dt><dd>{rule.tunnelIds.map(id => <Link key={id} className="mr-2 text-primary hover:underline" href={monitorLink("links", { linkId: id })}>{linkName(id)}</Link>)}{!rule.tunnelIds.length && "—"}</dd></div>
         <div><dt className="text-muted-foreground">{t("配置出口")}</dt><dd>{rule.exitIds.map(id => <Link key={id} className="mr-2 text-primary hover:underline" href={monitorLink("hosts", { hostId: id })}>{hostName(id)}</Link>)}{!rule.exitIds.length && "—"}</dd></div>
         <div><dt className="text-muted-foreground">{t("配置落地")}</dt><dd className="break-all">{rule.target}:{rule.targetPort}</dd></div>
+        <div><dt className="text-muted-foreground">{t("实测 FXP TCP 下一跳")}</dt><dd className="break-all">
+          {rule.observedTCPPeers.length ? rule.observedTCPPeers.map(row => `${hostName(row.hostId)} → ${row.address}`).join(" · ") : "—"}</dd></div>
         <div><dt className="text-muted-foreground">{t("计量边界")}</dt><dd>{rule.source ?? "—"}{rule.observedInstance ? ` #${rule.observedInstance}` : ""}</dd></div>
         <div><dt className="text-muted-foreground">{t("活跃 TCP / UDP 会话")}</dt><dd>{rule.currentTCP ?? "—"} / {rule.currentUDP ?? t("未提供")}</dd></div>
         <div><dt className="text-muted-foreground">{t("运行时累计错误")}</dt><dd>{rule.errorsTotal ?? "—"}</dd></div>
-        <div><dt className="text-muted-foreground">{t("规则重传与 RTT")}</dt><dd>{t("暂不支持")}</dd></div>
+        <div><dt className="text-muted-foreground">{t("转发建立失败")}</dt><dd>{rule.failures ?? "—"}</dd></div>
+        <div><dt className="text-muted-foreground">{t("客户端侧 TCP RTT")}</dt><dd>{rule.clientTCP?.rttMs == null ? "—" : `${fixed(rule.clientTCP.rttMs)} ms`}</dd></div>
+        <div><dt className="text-muted-foreground">{t("客户端侧 TCP 重传增量")}</dt><dd>{rule.clientTCP?.retransmits ?? "—"}</dd></div>
+        <div><dt className="text-muted-foreground">{t("客户端侧 TCP 待发送")}</dt><dd>{rule.clientTCP ? `${fixed(rule.clientTCP.sendQueueBytes / 1024)} KiB` : "—"}</dd></div>
       </dl>
+      {(rule.burst || rule.warning) && <p className="text-sm text-amber-700 dark:text-amber-300">
+        {(rule.burst ?? rule.warning)?.onset === "new_traffic" ? t("新业务流量") : t("已有业务增长")}
+        {" · "}{rule.burst ? t("流量突增") : t("带宽预警")}
+      </p>}
+      {(rule.congestion || rule.congestionWarning) && <p className="text-sm text-destructive">
+        {rule.congestion ? t("TCP 拥塞") : t("TCP 拥塞预警")}
+      </p>}
       {rule.diagnostic && <p className="text-sm text-destructive">{rule.diagnostic}</p>}
     </CardContent>
   </Card>;
@@ -280,7 +300,7 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
     : row.rx === null ? -1 : row.rx + (row.tx ?? 0);
   const needle = search.trim().toLowerCase();
   const rows = data.rules.filter(row => (!entry || row.entryIds.includes(Number(entry))) && (!exit || row.exitIds.includes(Number(exit)))
-    && (!link || row.tunnelIds.includes(Number(link))) && (!mode || (mode === "burst" ? !!row.burst : mode === "error" ? !!row.diagnostic : (row.rx ?? 0) + (row.tx ?? 0) > 0))
+    && (!link || row.tunnelIds.includes(Number(link))) && (!mode || (mode === "burst" ? !!(row.burst || row.warning) : mode === "error" ? !!(row.diagnostic || row.congestion || row.congestionWarning) : (row.rx ?? 0) + (row.tx ?? 0) > 0))
     && [row.name, row.business?.name, row.business?.code, row.business?.studio].some(value => value?.toLowerCase().includes(needle))).sort((a, b) => rank(b) - rank(a));
   const detail = focus.ruleId ? data.rules.find(rule => rule.id === focus.ruleId) : null;
   const currentPage = Math.min(page, Math.max(0, Math.ceil(rows.length / 24) - 1));
@@ -341,7 +361,10 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
             <td className="whitespace-nowrap px-3 py-2.5 font-mono">{mbps(rule.rx === null || rule.tx === null ? null : rule.rx + rule.tx)}</td>
             <td className="whitespace-nowrap px-3 py-2.5 font-mono">{rule.currentTCP ?? "—"} / {rule.currentUDP ?? "—"}</td>
             <td className="px-3 py-2.5 font-mono">{bytes(rule.todayBytes)}</td>
-            <td className="px-3 py-2.5"><Status value={rule.status} />{rule.burst && <Badge variant="outline" className="ml-1 text-amber-600">{t("流量突增")}</Badge>}</td>
+            <td className="px-3 py-2.5"><Status value={rule.status} />
+              {(rule.burst || rule.warning) && <Badge variant="outline" className="ml-1 text-amber-600">{rule.burst ? t("流量突增") : t("带宽预警")}</Badge>}
+              {(rule.congestion || rule.congestionWarning) && <Badge variant="outline" className="ml-1 text-destructive">{rule.congestion ? t("TCP 拥塞") : t("TCP 拥塞预警")}</Badge>}
+            </td>
             <td className="whitespace-nowrap px-3 py-2.5 text-xs text-muted-foreground">{instant(rule.at)}</td>
           </tr>)}
         </tbody>
@@ -393,21 +416,30 @@ function LinkView({ data, linkId }: { data: Snapshot; linkId?: number }) {
 function EventView({ data }: { data: Snapshot }) {
   const [page, setPage] = useState(0);
   const events = trpc.monitoring.events.useQuery({ page }, { refetchInterval: 15_000, refetchIntervalInBackground: false });
+  const exportEvents = trpc.monitoring.exportEvents.useMutation({ onSuccess(data) {
+    downloadTextFile("forwardmax-monitoring-events.json", JSON.stringify(data, null, 2), "application/json");
+  } });
   return <div className="grid gap-3 xl:grid-cols-2">
-    <Card><CardHeader className="p-4"><CardTitle className="text-base">{t("业务异常及人工标记")}</CardTitle></CardHeader>
+    <Card><CardHeader className="flex-row items-center justify-between p-4">
+      <CardTitle className="text-base">{t("业务异常及人工标记")}</CardTitle>
+      <Button variant="outline" size="sm" disabled={exportEvents.isPending} onClick={() => exportEvents.mutate()}>{t("导出监控事件")}</Button>
+    </CardHeader>
       <CardContent className="space-y-2 px-4 pb-4">
         {data.rules.map(rule => <Link key={rule.id} href={monitorLink("rules", { ruleId: rule.id })} className="block rounded-lg border bg-muted/20 p-2.5 text-sm hover:bg-muted">
-          <span className="font-medium">{rule.name}</span><span className="ml-2 text-xs text-amber-700 dark:text-amber-300">{rule.burst ? t("流量突增") : rule.diagnostic}</span>
+          <span className="font-medium">{rule.name}</span><span className="ml-2 text-xs text-amber-700 dark:text-amber-300">
+            {rule.congestion ? t("TCP 拥塞") : rule.congestionWarning ? t("TCP 拥塞预警") : rule.burst ? t("流量突增") : rule.warning ? t("带宽预警") : rule.diagnostic}
+          </span>
         </Link>)}
         {events.data?.rows.map(event => {
           const route = event.ruleId ? monitorLink("rules", { ruleId: event.ruleId }) : event.businessId ? monitorLink("rules", { businessId: event.businessId }) : monitorLink("rules");
           return <Link key={event.id} href={route} className="flex justify-between gap-2 rounded-lg border p-2.5 text-sm hover:bg-muted">
-            <span>{t(event.type === "bandwidth_burst" ? "流量突增" : marks[event.type as keyof typeof marks] ?? event.type)}</span>
+            <span>{t(detectionLabels[event.type] ?? marks[event.type as keyof typeof marks] ?? event.type)}</span>
             <time className="text-xs text-muted-foreground">{new Date(Number(event.createdAt) * 1000).toLocaleString(locale())}</time>
           </Link>;
         })}
         {events.data && !events.data.rows.length && !data.rules.length && <Empty />}
         {events.error && <p role="alert" className="text-sm text-destructive">{events.error.message}</p>}
+        {exportEvents.error && <p role="alert" className="text-sm text-destructive">{exportEvents.error.message}</p>}
       </CardContent>
     </Card>
     <OperationsMonitorPanel interval={15_000} />
