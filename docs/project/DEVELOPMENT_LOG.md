@@ -69,4 +69,4 @@ VPS 验收状态和测量方法见 [PHASE_02_ACCEPTANCE](PHASE_02_ACCEPTANCE.md)
 - Guard 将监听和目标拨号限定为 IPv4。最新上报用有效 TCP 套接字追踪实测下一跳并随连接结束移除。兼容现有监控字段和原有数据库。
 - 新增隔离 IPv4 测试拓扑、真实 TCP/UDP 负载发生器、独立出口计量、60 分钟 cgroup 验收、netem 分类试验和正式发布门禁。
 - 本地 Guard 套接字相关回归、类型检查、版本和英文目录检查通过。静态 Agent 在 AMD64 主机生成 AMD64、ARM64 工件。两项 INET_DIAG 用例因云内核限制跳过。
-- GitHub 写凭据无效。当前 rootless Docker 无可用的 cgroup 驱动，隔离验收预检失败。发布状态及待补证据见 [验收记录](MONITORING_ACCEPTANCE.md)。
+- 本地 rootless Docker 无可用的 cgroup 驱动，完整隔离验收移至 GitHub Actions。短程诊断验证 120 条规则，双架构原生构建和 Linux 兼容性检查通过。发布状态及待补证据见 [验收记录](MONITORING_ACCEPTANCE.md)。

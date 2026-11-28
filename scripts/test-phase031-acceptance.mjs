@@ -342,7 +342,7 @@ async function verifyCongestion() {
           clientTCP: row.clientTCP, warning: row.congestionWarning, congestion: row.congestion, udp: row.currentUDP });
         if (row.congestionWarning && warningMs === null) warningMs = elapsed;
         if (row.congestion && detectionMs === null) detectionMs = elapsed;
-        await wait(950);
+        await wait(250);
       }
       const qdisc = JSON.parse(await tc("-s", "-j", "qdisc", "show", "dev", device));
       evidence("netem-qdisc", { device, expected, qdisc });

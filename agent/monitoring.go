@@ -13,11 +13,13 @@ var monitoringRequested atomic.Bool
 var monitoringContinuous atomic.Bool
 var monitoringLatest atomic.Pointer[localMonitoringSample]
 var monitoringReportedTick atomic.Int64
+var monitoringSampleReady = make(chan struct{}, 1)
 
 type localMonitoringSample struct {
 	payload map[string]any
 	at      time.Time
 	tick    int64
+	active  bool
 }
 
 // The sampler never waits for HTTP, the panel, or the browser. A slow or
@@ -37,13 +39,19 @@ func monitoringLoop() {
 		active := now.Sub(lastActive) < 30*time.Second
 		payload["active"] = active
 		monitoringLatest.Store(&localMonitoringSample{payload: payload, at: now,
-			tick: payload["tick"].(int64)})
+			tick: payload["tick"].(int64), active: active})
 		delay := 8 * time.Second
 		if len(rules) > 0 {
 			delay = 4 * time.Second
 		}
 		if active {
-			delay = 2 * time.Second
+			delay = time.Second
+			if monitoringContinuous.Load() && agentPresenceSupported.Load() {
+				select {
+				case monitoringSampleReady <- struct{}{}:
+				default:
+				}
+			}
 		}
 		// Include collection time in the target cadence.
 		time.Sleep(max(250*time.Millisecond, time.Until(started.Add(delay))))

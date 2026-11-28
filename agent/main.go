@@ -3176,7 +3176,15 @@ func agentPresenceLoop(cfg Config) {
 				continue
 			}
 		} else {
-			<-timer.C
+			select {
+			case <-timer.C:
+			case <-monitoringSampleReady:
+				timer.Stop()
+				latest := monitoringLatest.Load()
+				if !monitoringContinuous.Load() || latest == nil || !latest.active || latest.tick <= monitoringReportedTick.Load() {
+					continue
+				}
+			}
 		}
 		if !agentPresenceSupported.Load() {
 			delay = scheduledAgentPresenceInterval(0)
@@ -3223,6 +3231,11 @@ func agentPresenceLoop(cfg Config) {
 		}
 		retries.reset()
 		delay = scheduledAgentPresenceInterval(nextInterval)
+		// Active samples wake this loop directly. Keep the periodic wake-up as
+		// a presence fallback without adding a second clock to active reporting.
+		if latest := monitoringLatest.Load(); monitoringContinuous.Load() && latest != nil && latest.active {
+			delay = agentPresenceMaxInterval
+		}
 	}
 }
 
