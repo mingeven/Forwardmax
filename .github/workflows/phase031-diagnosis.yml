@@ -1,0 +1,25 @@
+name: Forwardmax Phase 03.1 fixture diagnosis
+on:
+  push:
+    branches: [diagnostics/phase-03-1-2312414]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 46110407462
+          name: phase031-acceptance
+          path: ${{ runner.temp }}/report
+      - name: Render isolated fixture startup evidence
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/report/phase031-acceptance.jsonl"
+          printf '### Isolated runner startup evidence\n\n```json\n' >> "$GITHUB_STEP_SUMMARY"
+          jq -c 'select(.stage == "environment" or .stage == "image" or .stage == "cgroup" or .stage == "namespace" or .stage == "result" or .stage == "cleanup-error")' "$report" >> "$GITHUB_STEP_SUMMARY"
+          printf '```\n' >> "$GITHUB_STEP_SUMMARY"
