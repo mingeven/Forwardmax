@@ -1,0 +1,28 @@
+name: Read measured isolated Forwardmax exit acceptance results
+on:
+  push:
+    branches: ["diagnostics/exit-acceptance-results"]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: phase031-acceptance
+          github-token: ${{ github.token }}
+          run-id: 46163562756
+          path: acceptance
+      - name: Checksum and summarize the raw cgroup, TCP and process measurements
+        run: |
+          set -euo pipefail
+          checksum="$(sha256sum acceptance/phase031-acceptance.jsonl | cut -d' ' -f1)"
+          printf '::warning title=Raw acceptance log SHA-256::%s\n' "$checksum"
+          python3 scripts/isolated-exit-result-summary.py acceptance/phase031-acceptance.jsonl |
+            while IFS= read -r metric; do printf '::warning title=Isolated exit acceptance result::%s\n' "$metric"; done
