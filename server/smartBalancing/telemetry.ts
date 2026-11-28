@@ -18,7 +18,7 @@ export function nodeHealth(node: BalancingTelemetry["hosts"][number], weights: H
   if (bandwidth.status === "critical") reasons.push("capacity-critical");
   const at = node.system?.recordedAt.getTime() ?? null;
   return scoreHealth({ weights, now, reasons, applicable: ["bandwidth", "cpu", "memory", "stability"], metrics: {
-    bandwidth: evidence("nic", node.live.at, bandwidth.peak),
+    bandwidth: { ...evidence("nic", node.live.at, bandwidth.peak), status: node.live.status === "stale" ? "stale" : undefined },
     cpu: evidence("agent-host", at, node.system?.cpuUsage, 600_000),
     memory: evidence("agent-host", at, node.system?.memoryUsage, 600_000),
     stability: evidence("availability-history", node.availability?.at ?? null, node.availability?.ratio, 600_000),
@@ -30,9 +30,9 @@ export function ruleHealth(rule: BalancingTelemetry["rules"][number], weights: H
   if (rule.status === "offline") reasons.push("offline");
   if (rule.congestion) reasons.push("severe-congestion");
   if (!rule.isEnabled) reasons.push("rule-disabled");
-  const runtime = (value: number | null | undefined) => ({
+  const runtime = (value: number | null | undefined): HealthEvidence => ({
     ...evidence("rule-runtime", rule.at, value),
-    status: rule.status === "unsupported" || rule.status === "ambiguous" ? rule.status : undefined,
+    status: ["unsupported", "ambiguous", "stale"].includes(rule.status) ? rule.status as HealthEvidence["status"] : undefined,
   });
   const tcpKnown = rule.clientTCP?.rttMs !== undefined && rule.clientTCP.retransmits !== undefined;
   return scoreHealth({ weights, now, reasons, applicable: ["rtt", "retransmits", "congestion", "connection"], metrics: {

@@ -6,7 +6,7 @@ export type HealthEvidence = {
   at: number | null;
   maxAgeMs: number;
   source: EvidenceSource;
-  status?: "unsupported" | "ambiguous";
+  status?: "unsupported" | "ambiguous" | "stale";
 };
 
 const ceilings: Record<HealthMetric, number> = {

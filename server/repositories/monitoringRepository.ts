@@ -266,7 +266,7 @@ export async function getBalancingTelemetry(hostIds: number[], tunnelIds: number
     db.getLatestTunnelLatencies(tunnelIds),
     tunnelIds.length ? queryRaw<{ id: number; revision: number }>(
       `SELECT ${q("resourceId")} AS id, MAX(${q("createdAt")}) AS revision FROM ${q("config_audit_events")}
-        WHERE ${q("resourceType")} = 'tunnel' AND ${q("action")} IN ('create','update','delete','restore')
+        WHERE ${q("resourceType")} = 'tunnel' AND ${q("action")} IN ('create','update','delete')
           AND ${q("resourceId")} IN (${targets(tunnelIds)})
         GROUP BY ${q("resourceId")}`, tunnelIds) : [],
     hostIds.length ? queryRaw<{ id: number; covered: number; online: number; at: number }>(

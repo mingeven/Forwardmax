@@ -16,7 +16,7 @@ test("replay respects shared bandwidth, rule pins and preserves current sessions
   const decisions = [row, { ...row, ruleId: 2 }, { ...row, ruleId: 3 }];
   const baseline = simulateDecisions(decisions, resources, 25);
   assert.deepEqual(baseline.decisions.map(entry => entry.proposed), [7, 7, null]);
-  assert.deepEqual(baseline.decisions[2].existing, { action: "keep-current", observedPathId: 9, advice: "healthy-current" });
+  assert.deepEqual(baseline.decisions[2].existing, { action: "keep-current", observedPathId: 9, advice: "path-unobserved" });
   assert.ok(baseline.decisions[2].alternatives[0].reasons.includes("capacity-insufficient"));
   assert.deepEqual(simulateDecisions(decisions, resources, 50).decisions.map(entry => entry.proposed), [7, null, null]);
 });

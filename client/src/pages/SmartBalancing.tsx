@@ -1,4 +1,6 @@
 import { useState } from "react";
+import type { inferRouterOutputs } from "@trpc/server";
+import type { AppRouter } from "../../../server/routers";
 import { Link, useLocation } from "wouter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,7 +36,7 @@ const number = (value: number | null) => value === null ? "—" : value.toLocale
 const time = (value: number | null) => value === null ? "—" : new Date(value).toLocaleString(getFormatLocale());
 const tableStyle = "w-full text-left text-sm [&_td]:border-t [&_td]:p-2 [&_th]:p-2";
 
-type Decision = NonNullable<ReturnType<typeof trpc.smartBalancing.overview.useQuery>["data"]>["latest"];
+type Decision = inferRouterOutputs<AppRouter>["smartBalancing"]["overview"]["latest"];
 type ResultRow = NonNullable<Decision>["decisions"][number];
 
 function DecisionRows({ rows, rule }: { rows: ResultRow[]; rule: string }) {

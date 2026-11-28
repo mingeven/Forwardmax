@@ -8,7 +8,7 @@ type Tunnel = BalancingTelemetry["tunnels"][number];
 type Rule = BalancingTelemetry["rules"][number];
 type Stability = { ratio: number; at: number };
 
-export function isExactTunnel(tunnel: Tunnel | undefined, path: CandidatePath) {
+export function isExactTunnel(tunnel: Pick<Tunnel, "enabled" | "mode" | "forwardxVersion" | "connectionDirection" | "balanced" | "relays" | "entries" | "exits" | "connectHost"> | undefined, path: CandidatePath) {
   return Boolean(tunnel?.enabled && tunnel.mode === "forwardx" && tunnel.forwardxVersion === "v1" &&
     tunnel.connectionDirection === "forward" && !tunnel.balanced && tunnel.relays.length === 0 &&
     tunnel.entries.length === 1 && tunnel.entries[0] === path.entryHostId &&
@@ -16,12 +16,12 @@ export function isExactTunnel(tunnel: Tunnel | undefined, path: CandidatePath) {
     isIPv4(path.exitAddress) && tunnel.connectHost === path.exitAddress);
 }
 
-export function tunnelRevision(tunnel: Tunnel | undefined) {
+export function tunnelRevision(tunnel: Pick<Tunnel, "revision"> | undefined) {
   const updatedAt = tunnel?.revision;
   return updatedAt instanceof Date ? updatedAt.getTime() : Number(updatedAt) * 1000;
 }
 
-export function pathHealth(tunnel: Tunnel | undefined, matches: boolean, stability: Stability | undefined, config: BalancingConfig, now: number) {
+export function pathHealth(tunnel: Pick<Tunnel, "revision" | "probe"> | undefined, matches: boolean, stability: Stability | undefined, config: BalancingConfig, now: number) {
   const latest = matches ? tunnel?.probe : undefined;
   const at = latest?.recordedAt.getTime() ?? null;
   const valid = at !== null && at > tunnelRevision(tunnel) && at <= now && now - at <= probeFreshnessMs;

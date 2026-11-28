@@ -97,7 +97,7 @@ export function simulateDecisions(inputs: DecisionInput[], resources: Record<str
     return {
       ruleId: input.ruleId, proposed: first?.id ?? null, alternatives: ranked, peakMbps: peak,
       existing: { action: "keep-current" as const, observedPathId: input.observed,
-        advice: input.observed === null ? "path-unobserved" : current?.reasons.length ? "inspect-current" : "healthy-current" },
+        advice: !current ? "path-unobserved" : current.reasons.length ? "inspect-current" : "healthy-current" },
     };
   });
   return { capacity, decisions };
