@@ -270,8 +270,12 @@ jobs:
           pnpm exec tsc --noEmit
           node scripts/check-versions.mjs
           node --import tsx --test client/src/i18n/language.test.ts shared/githubAccelerator.test.ts
+          fixture="$(docker create forwardmax:ci)"
+          trap 'docker rm -v "$fixture" >/dev/null' EXIT
+          export FORWARDX_TEST_GOST_BINARY="$RUNNER_TEMP/forwardx-runtime-linux-amd64"
+          docker cp "$fixture:/app/dist/agent/forwardx-runtime-linux-amd64" "$FORWARDX_TEST_GOST_BINARY"
           cd agent
-          go test -json -run 'Test(GuardMonitoring|MonitoringTCPReadsAnEstablishedIPv4Listener|PresenceCarriesRequestedNetworkSamplesWhileFullHeartbeatIsBlocked|PresenceFailurePathRetainsFastTimeoutAndBoundedRetries|PresenceSchedulingSpreadsLoadWithoutExtendingTheDeadline)' . | tee "$RUNNER_TEMP/phase031-agent-tests.jsonl"
+          go test -json -run 'Test(GuardMonitoring|MonitoringTCPReadsAnEstablishedIPv4Listener|PresenceCarriesRequestedNetworkSamplesWhileFullHeartbeatIsBlocked|PresenceFailurePathRetainsFastTimeoutAndBoundedRetries|PresenceSchedulingSpreadsLoadWithoutExtendingTheDeadline|GostRealRuntimeAddAndPortConflictPreserveEstablishedConnections)' . | tee "$RUNNER_TEMP/phase031-agent-tests.jsonl"
           jq -es 'all(.[]; .Action != "skip")' "$RUNNER_TEMP/phase031-agent-tests.jsonl"
       - name: Run four-node IPv4 acceptance with effective cgroup limits
         env:

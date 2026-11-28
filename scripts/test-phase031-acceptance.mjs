@@ -470,14 +470,17 @@ try {
   await prepare();
   stage = "accounting";
   await verifyAccounting();
-  for (const rule of rules.slice(24)) workload.close(rule.id);
-  for (const rule of rules.slice(0, 24)) workload.setRate(rule.id, 7);
+  for (const rule of rules) workload.close(rule.id);
+  stage = "path-change";
+  await workload.open(rules[6], 7);
+  await verifyChange();
+  workload.close(rules[6].id);
+  workload.close(rules[24].id);
+  for (const rule of rules.slice(0, 24)) await workload.open(rule, 7);
   stage = "netem";
   await verifyCongestion();
   stage = "soak";
   await soak();
-  stage = "path-change";
-  await verifyChange();
   evidence("result", { result: "passed", source: revision });
 } catch (error) {
   evidence("result", { result: "failed", check: stage, error: error.message, source: revision });

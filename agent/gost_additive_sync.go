@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -24,6 +25,7 @@ const gostAdditiveSyncMarker = "# forwardx-gost-additive-sync "
 const gostAPIDir = "/run/forwardx-agent/gost-api"
 
 var gostObjectNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
+var gostRuleServiceNamePattern = regexp.MustCompile(`^fwx-[1-9][0-9]*-(tcp|udp)$`)
 
 type gostAPIClient struct {
 	client  *http.Client
@@ -376,7 +378,41 @@ func planGostProbeReplacements(live, desired map[string]any) (map[string]any, []
 	return copy, probes
 }
 
-func applyGostProbeReplacements(ctx context.Context, api gostAPIClient, probes, additions []gostAddition, setRestore func(func() bool)) error {
+// Replace only the named rule listener when its forwarder changes. Remaining
+// services and shared dependencies still have to pass the additive plan.
+func planGostRuleTargetReplacements(live, desired map[string]any) (map[string]any, []gostAddition) {
+	old, oldErr := gostObjects(live, "services")
+	next, nextErr := gostObjects(desired, "services")
+	if oldErr != nil || nextErr != nil {
+		return live, nil
+	}
+	services, _ := live["services"].([]any)
+	filtered := make([]any, 0, len(services))
+	var replacements []gostAddition
+	for _, raw := range services {
+		name, _ := raw.(map[string]any)["name"].(string)
+		previous, updated := old[name], next[name]
+		if gostRuleServiceNamePattern.MatchString(name) && updated != nil &&
+			!reflect.DeepEqual(normalizedGostValue(previous["forwarder"]), normalizedGostValue(updated["forwarder"])) {
+			previousShape, updatedShape := maps.Clone(previous), maps.Clone(updated)
+			delete(previousShape, "forwarder")
+			delete(updatedShape, "forwarder")
+			if reflect.DeepEqual(normalizedGostValue(previousShape), normalizedGostValue(updatedShape)) {
+				replacements = append(replacements, gostAddition{"services", name, previous})
+				continue
+			}
+		}
+		filtered = append(filtered, raw)
+	}
+	if len(replacements) == 0 {
+		return live, nil
+	}
+	config := maps.Clone(live)
+	config["services"] = filtered
+	return config, replacements
+}
+
+func applyGostServiceReplacements(ctx context.Context, api gostAPIClient, replacements, additions []gostAddition, setRestore func(func() bool)) error {
 	var restoreAdditions func() bool
 	var removed []gostAddition
 	setRestore(func() bool {
@@ -386,20 +422,20 @@ func applyGostProbeReplacements(ctx context.Context, api gostAPIClient, probes, 
 		}
 		rollbackCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		for _, probe := range removed {
-			if _, err := api.request(rollbackCtx, http.MethodPost, "/services", probe.object); err != nil {
+		for _, service := range removed {
+			if _, err := api.request(rollbackCtx, http.MethodPost, "/services", service.object); err != nil {
 				if apiErr, yes := err.(*gostAPIError); !yes || apiErr.code != 40002 {
-					logf("gost probe restore failed service=%s error=%v", probe.name, err)
+					logf("gost listener restore failed service=%s error=%v", service.name, err)
 					ok = false
 				}
 			}
 		}
 		return ok
 	})
-	for _, probe := range probes {
+	for _, service := range replacements {
 		// Include before DELETE: a lost reply can conceal a successful removal.
-		removed = append(removed, probe)
-		if _, err := api.request(ctx, http.MethodDelete, "/services/"+probe.name, nil); err != nil {
+		removed = append(removed, service)
+		if _, err := api.request(ctx, http.MethodDelete, "/services/"+service.name, nil); err != nil {
 			return err
 		}
 	}
@@ -534,11 +570,15 @@ func tryGostAdditiveSync(service, path string, tx *managedConfigTransaction) (ha
 		return true, fmt.Errorf("invalid GOST live config")
 	}
 	additiveLive, probes := planGostProbeReplacements(live, desired)
+	additiveLive, ruleTargets := planGostRuleTargetReplacements(additiveLive, desired)
 	additions, reason, err := planGostAdditions(additiveLive, desired)
 	if err != nil {
 		return true, err
 	}
 	if reason != "" {
+		if len(ruleTargets) > 0 {
+			return true, fmt.Errorf("GOST rule target update cannot isolate accompanying changes: %s", reason)
+		}
 		// The on-disk hash can be unchanged despite drift in the live API
 		// state (e.g. an interrupted earlier sync). Ensure recovery really
 		// restarts rather than letting the shell's hash check skip it.
@@ -549,7 +589,7 @@ func tryGostAdditiveSync(service, path string, tx *managedConfigTransaction) (ha
 		logf("gost runtime non-additive update requires restart service=%s reason=%s", service, reason)
 		return false, nil
 	}
-	if err := applyGostProbeReplacements(ctx, api, probes, additions, func(restore func() bool) { tx.setRuntimeRestore(path, restore) }); err != nil {
+	if err := applyGostServiceReplacements(ctx, api, append(probes, ruleTargets...), additions, func(restore func() bool) { tx.setRuntimeRestore(path, restore) }); err != nil {
 		return true, err
 	}
 	hash := sha256.Sum256(data)
@@ -557,7 +597,7 @@ func tryGostAdditiveSync(service, path string, tx *managedConfigTransaction) (ha
 		return true, err
 	}
 	if len(additions) > 0 {
-		logf("gost runtime additive sync service=%s objectsAdded=%d probesReplaced=%d; existing listeners preserved", service, len(additions), len(probes))
+		logf("gost runtime scoped sync service=%s objectsApplied=%d probesReplaced=%d rulesReplaced=%d; unrelated listeners preserved", service, len(additions), len(probes), len(ruleTargets))
 	}
 	return true, nil
 }
