@@ -293,10 +293,11 @@ async function soak() {
     if (!agentReconnected && elapsed >= 600) {
       await lab.reconnect(lab.entry[1], async () => {
         const streams = workload.snapshot();
-        await wait(shadow ? 35_000 : 20_000);
-        await shadow?.checkOffline();
+        if (shadow) await shadow.checkOffline(lab.entry[1].id);
+        else await wait(20_000);
         evidence("control-disconnected", { hostId: lab.entry[1].id, streams: sameConnections(streams) });
       });
+      await shadow?.checkAgentRecovery(lab.entry[1].id);
       agentReconnected = true;
     }
     if (shadow && !shadowFailureChecked && elapsed >= 900) {

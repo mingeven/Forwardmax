@@ -6,10 +6,13 @@ import { retry } from "./phase031-workload.mjs";
 const key = "smart-balancing:v1:config";
 const sqlite = (lab, script) => docker("exec", lab.panel, "node", "-e",
   'const Database = require("better-sqlite3"); const db = new Database("/data/forwardx.db"); ' + script);
-const logSnapshot = lab => sqlite(lab, `const data = db.prepare("SELECT value FROM system_settings WHERE key LIKE 'smart-balancing:v1:log:%'").all()
+const logSnapshot = (lab, hostId = 0, since = 0) => sqlite(lab, `const data = db.prepare("SELECT value FROM system_settings WHERE key LIKE 'smart-balancing:v1:log:%'").all()
   .map(row => JSON.parse(row.value)).sort((a,b) => b.at - a.at);
+  const resource = ${JSON.stringify("node:" + hostId)};
+  const eligible = record => record?.policies.flatMap(rule => rule.candidates).filter(path => path.resources.includes(resource)) ?? [];
   console.log(JSON.stringify({ latest:data[0]?.at ?? 0, count:data.length, offline:data.some(record =>
-    record.policies.some(rule => rule.candidates.some(path => path.reasons.includes("offline")))) }));`).then(JSON.parse);
+    record.at >= ${Number(since)} && eligible(record).some(path => path.reasons.includes("offline"))),
+    latestPaths: eligible(data[0]).length, latestOffline: eligible(data[0]).some(path => path.reasons.includes("offline")) }));`).then(JSON.parse);
 
 const fingerprint = lab => sqlite(lab, `const objects = [
   db.prepare("SELECT id, hostId, tunnelId, sourcePort, targetIp, targetPort, protocol, forwardType, isEnabled FROM forward_rules ORDER BY id").all(),
@@ -21,6 +24,7 @@ export function createShadowChecks({ lab, rules, rpc, post, evidence }) {
   let initialLog;
   let offlineObserved = false;
   let faultRecovered = false;
+  let agentRecovered = false;
 
   return {
     async configure() {
@@ -63,12 +67,25 @@ export function createShadowChecks({ lab, rules, rpc, post, evidence }) {
       evidence("shadow-live", { at: baseline.at, rules: baseline.decisions.length, recommended: logs[0].recommended,
         constrained: constrained.decisions.length, routeDigest });
     },
-    async checkOffline() {
-      await retry(async () => {
-        assert.ok((await logSnapshot(lab)).offline, "decision worker must observe the disconnected node");
-      }, 45, 2000);
+    async checkOffline(hostId) {
+      const started = Date.now();
+      const report = await retry(async () => {
+        const sample = await logSnapshot(lab, hostId, started);
+        assert.ok(sample.offline, "decision worker must observe the disconnected host");
+        return sample;
+      }, 130, 2000);
       offlineObserved = true;
-      evidence("shadow-offline", { offlineObserved });
+      evidence("shadow-offline", { hostId, ...report, offlineObserved });
+    },
+    async checkAgentRecovery(hostId) {
+      const recoveredAt = Date.now();
+      const report = await retry(async () => {
+        const sample = await logSnapshot(lab, hostId);
+        assert.ok(sample.latest >= recoveredAt && sample.latestPaths > 0 && !sample.latestOffline);
+        return sample;
+      }, 55, 2000);
+      agentRecovered = true;
+      evidence("shadow-agent-recovered", { hostId, ...report });
     },
     async checkFailure() {
       // Corrupt only the scheduler setting in this disposable panel. Leave every route untouched.
@@ -94,9 +111,9 @@ export function createShadowChecks({ lab, rules, rpc, post, evidence }) {
     async finish() {
       const latest = await logSnapshot(lab);
       assert.ok(latest.latest > initialLog && latest.count <= 16);
-      assert.ok(offlineObserved && faultRecovered);
+      assert.ok(offlineObserved && agentRecovered && faultRecovered);
       assert.equal(await fingerprint(lab), routeDigest);
-      evidence("shadow-soak-complete", { routeDigest, routeChanges: 0, logs: latest.count, offlineObserved, faultRecovered });
+      evidence("shadow-soak-complete", { routeDigest, routeChanges: 0, logs: latest.count, offlineObserved, agentRecovered, faultRecovered });
     },
   };
 }

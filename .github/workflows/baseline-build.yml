@@ -355,7 +355,7 @@ jobs:
           ' "$RUNNER_TEMP/acceptance/phase031-acceptance.jsonl"
           if [[ "$GITHUB_REF_NAME" == release/phase-04-* ]]; then
             jq -es 'any(.[]; .stage == "shadow-live" and .rules == 120 and .recommended > 0) and
-              any(.[]; .stage == "shadow-soak-complete" and .routeChanges == 0 and .offlineObserved and .faultRecovered)
+              any(.[]; .stage == "shadow-soak-complete" and .routeChanges == 0 and .offlineObserved and .agentRecovered and .faultRecovered)
             ' "$RUNNER_TEMP/acceptance/phase031-acceptance.jsonl"
           fi
 
