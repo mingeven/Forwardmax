@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import net from "node:net";
+import { once } from "node:events";
+import { retry } from "./phase031-workload.mjs";
+
+export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post, snapshot, evidence }) {
+  const [primary, secondary] = lab.exit;
+  const entries = [];
+  for (const node of lab.nodes) {
+    const iface = await lab.iface(node.name, node.ip);
+    await post("monitoring.capacity", { hostId: node.id, config: { ratedIn: 1000, ratedOut: 1000, interface: iface, roles: [node.role] } });
+  }
+  await post("smartBalancing.save", { mode: "off", capacity: { upstreams: [
+    { id: 1, name: "Fixture shared upstream", hosts: [primary.id, secondary.id], uploadMbps: 900, downloadMbps: 900 },
+  ] } });
+  for (const [index, entry] of lab.entry.entries()) {
+    const tunnel = await post("tunnels.create", { name: "TCP execution fixture " + index, mode: "forwardx", forwardxVersion: "v1",
+      entryHostId: entry.id, exitHostId: primary.id, networkType: "private", connectHost: primary.ip, listenPort: 17920 + index,
+      loadBalanceEnabled: true, loadBalanceStrategy: "fallback", loadBalanceExits: [{ hostId: secondary.id, connectHost: secondary.ip }] });
+    const port = 20125 + index;
+    const rule = await post("rules.create", { name: "TCP admission fixture " + index, hostId: entry.id, tunnelId: tunnel.id,
+      protocol: "tcp", sourcePort: port, targetIp: primary.ip, targetPort: 31119 });
+    entries.push({ entry, tunnelId: tunnel.id, ruleId: rule.id, port });
+  }
+  const config = (drain = false) => ({ mode: "isolated", tunnels: entries.map(row => ({
+    tunnelId: row.tunnelId, entryHostId: row.entry.id, deviceGroupId: exitDeviceGroupId, rules: [{ id: row.ruleId }],
+    members: [{ hostId: primary.id, weight: 100, priority: 0, state: drain ? "drain" : "eligible" },
+      { hostId: secondary.id, weight: 100, priority: 1, state: "eligible" }],
+  })) });
+  const revision = await post("smartBalancing.saveExitExecution", config());
+  const grants = async (drain = false) => retry(async () => {
+    const status = await rpc("smartBalancing.exitExecution");
+    assert.equal(status.phase, "ready");
+    assert.equal(status.entries.length, 2);
+    for (const row of status.entries) {
+      const limits = row.policies[0].policy.exits;
+      assert.ok(limits[1].limit > 0, "backup needs real availability and a fresh Agent probe");
+      assert.equal(limits[0].limit > 0, !drain);
+    }
+    return status.entries;
+  }, 145, 1500);
+  void revision;
+  const sockets = new Set();
+  const send = async socket => {
+    const result = once(socket, "data", { signal: AbortSignal.timeout(5000) });
+    socket.write("isolated TCP stream");
+    const [reply] = await result;
+    assert.equal(reply[0], 119);
+  };
+  const connect = async row => {
+    const socket = net.connect({ host: row.entry.ip, port: row.port, localAddress: lab.clientAddress, family: 4 });
+    socket.on("error", () => {});
+    sockets.add(socket);
+    await once(socket, "connect", { signal: AbortSignal.timeout(5000) });
+    await send(socket);
+    return socket;
+  };
+  const observe = (row, want) => retry(async () => {
+    const result = (await snapshot(row.ruleId)).rules[0];
+    assert.deepEqual(result.observedExitIds.sort(), [...want].sort());
+    return result.observedTCPPeers;
+  }, 18, 1000);
+  try {
+    const baseline = await grants();
+    // The next encrypted Agent presence applies the lease on each entry socket.
+    const original = await Promise.all(entries.map(connect));
+    const firstPeers = await Promise.all(entries.map(row => observe(row, [primary.id])));
+    await post("smartBalancing.saveExitExecution", config(true));
+    const drained = await grants(true);
+    await new Promise(resolve => setTimeout(resolve, 6000));
+    await Promise.all(entries.map(connect));
+    const drainingPeers = await Promise.all(entries.map(row => observe(row, [primary.id, secondary.id])));
+    await Promise.all(original.map(send));
+    evidence("exit-execution-live", { entries: entries.map(({ tunnelId, ruleId }) => ({ tunnelId, ruleId })),
+      baseline, drained, firstPeers, drainingPeers, uninterruptedOriginal: original.length });
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    await post("smartBalancing.saveExitExecution", { mode: "off" });
+  }
+}

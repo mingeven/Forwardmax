@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { createShadowChecks } from "./phase04-shadow.mjs";
+import { exerciseExitExecution } from "./exit-execution-acceptance.mjs";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
@@ -25,6 +26,7 @@ let lab;
 let workload;
 let cookie = "";
 let shadow;
+let exitDeviceGroupId;
 
 async function rpc(route, json, method = "GET") {
   const headers = { "content-type": "application/json" };
@@ -34,7 +36,7 @@ async function rpc(route, json, method = "GET") {
   const query = method === "GET" && json ? "?input=" + encodeURIComponent(JSON.stringify({ json })) : "";
   const response = await fetch("http://" + lab.panelAddress + ":3000/api/trpc/" + route + query, options);
   const body = await response.json();
-  const detail = /^(hosts|tunnels|rules|monitoring)\./.test(route) ? body.error?.json?.message : undefined;
+  const detail = /^(hosts|tunnels|rules|monitoring|smartBalancing)\./.test(route) ? body.error?.json?.message : undefined;
   assert.ok(response.ok, route + " HTTP " + response.status + (detail ? " " + detail.slice(0, 240) : ""));
   const session = response.headers.get("set-cookie");
   if (session) cookie = session.split(";", 1)[0];
@@ -61,10 +63,16 @@ async function prepare() {
   await post("auth.login", admin);
   assert.ok(cookie);
   const discovery = await post("agentTokens.configureDiscovery", { enabled: true });
+  let exitDiscovery;
+  if (process.env.FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE === "1") {
+    ({ id: exitDeviceGroupId } = await post("hosts.createHostGroup", { name: "Fixture exit devices", hostIds: [] }));
+    exitDiscovery = await post("agentTokens.configureDiscovery", { enabled: true, exitGroupId: exitDeviceGroupId });
+  }
   for (const node of lab.nodes) {
+    const scoped = exitDiscovery && node.role === "exit";
     const response = await fetch("http://" + lab.panelAddress + ":3000/api/agent/discover", {
-      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + discovery.key },
-      body: JSON.stringify({ registrationId: randomBytes(32).toString("hex"), hostname: node.label }),
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + (scoped ? exitDiscovery.key : discovery.key) },
+      body: JSON.stringify({ registrationId: randomBytes(32).toString("hex"), hostname: node.label, ...(scoped ? { exitGroupId: exitDeviceGroupId } : {}) }),
       signal: AbortSignal.timeout(10_000),
     });
     assert.ok(response.ok, "fixture Agent enrollment");
@@ -80,6 +88,12 @@ async function prepare() {
     }
   }, 60);
   await post("agentTokens.configureDiscovery", { enabled: false });
+  if (exitDiscovery) {
+    await post("agentTokens.configureDiscovery", { enabled: false, exitGroupId: exitDeviceGroupId });
+    const group = (await rpc("hosts.hostGroups")).find(row => row.id === exitDeviceGroupId);
+    assert.deepEqual([...group.hostIds].sort(), lab.exit.map(node => node.id).sort());
+    evidence("scoped-exit-enrollment", { groupId: exitDeviceGroupId, hosts: group.hostIds });
+  }
   for (const node of lab.nodes) {
     await post("hosts.update", { id: node.id, entryIp: node.ip, tunnelEntryIp: node.ip });
   }
@@ -505,6 +519,12 @@ try {
     const original = workload.snapshot();
     shadow = createShadowChecks({ lab, rules, rpc, post, evidence });
     await shadow.configure();
+    sameConnections(original);
+  }
+  if (exitDeviceGroupId) {
+    stage = "exit-execution";
+    const original = workload.snapshot();
+    await exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post, snapshot, evidence });
     sameConnections(original);
   }
   stage = "soak";

@@ -88,14 +88,16 @@ export async function startLab({ image, revision, evidence }) {
       return name;
     };
     const panelAddress = controlSubnet + "10";
-    const panel = await runContainer("panel", panelAddress, ["-e", "DATABASE_TYPE=sqlite"]);
+    const exitExecution = process.env.FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE === "1"
+      ? ["-e", "FORWARDMAX_ISOLATED_EXIT_EXECUTION=1"] : [];
+    const panel = await runContainer("panel", panelAddress, ["-e", "DATABASE_TYPE=sqlite", ...exitExecution]);
     const nodes = [];
     for (let index = 0; index < 4; index++) {
       const ctrl = controlSubnet + (21 + index);
       const ip = dataSubnet + (21 + index);
       const role = index < 2 ? "entry" : "exit";
       const name = await runContainer(role + (index % 2 + 1), ctrl,
-        ["--mount", "type=bind,src=" + fixtureScripts + ",dst=/fixture,readonly", "--entrypoint", "/bin/sh"],
+        [...exitExecution, "--mount", "type=bind,src=" + fixtureScripts + ",dst=/fixture,readonly", "--entrypoint", "/bin/sh"],
         ["-c", "exec sleep infinity"]);
       await docker("network", "connect", "--ip", ip, networks.data, name);
       nodes.push({ name, ctrl, ip, role, label: role + (index % 2 + 1) });
