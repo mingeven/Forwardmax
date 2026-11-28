@@ -47,6 +47,11 @@ type tcpExitAdmission struct {
 }
 
 var errNoTCPExit = errors.New("no eligible TCP exit with available capacity")
+var labBenchmarkIPv4 = netip.MustParsePrefix("198.18.0.0/15")
+
+func isolatedExitIPv4(addr netip.Addr) bool {
+	return addr.Is4() && (addr.IsPrivate() || addr.IsLoopback() || labBenchmarkIPv4.Contains(addr))
+}
 
 func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*entryRuntime) error {
 	if len(input.Rules) == 0 && len(input.Exits) == 0 && input.LeaseSeconds == 0 && len(input.Upstreams) == 0 {
@@ -67,7 +72,7 @@ func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*en
 	addresses := make(map[string]bool, len(input.Exits))
 	for _, exit := range input.Exits {
 		addr, err := netip.ParseAddrPort(exit.Address)
-		if err != nil || !addr.Addr().Is4() || (!addr.Addr().IsPrivate() && !addr.Addr().IsLoopback()) || addr.Port() == 0 ||
+		if err != nil || !isolatedExitIPv4(addr.Addr()) || addr.Port() == 0 ||
 			addr.String() != exit.Address || addresses[exit.Address] || exit.Limit < 0 || exit.Limit > 100000 ||
 			exit.Weight < 1 || exit.Weight > 100 || exit.Priority < 0 || exit.Priority > 100 {
 			return errors.New("invalid isolated IPv4 exit limit")
@@ -86,7 +91,7 @@ func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*en
 			return errors.New("TCP exit policy requires an existing FXP v1 entry")
 		}
 		target, err := netip.ParseAddr(entry.cfg.TargetIP)
-		if err != nil || !target.Is4() || (!target.IsPrivate() && !target.IsLoopback()) {
+		if err != nil || !isolatedExitIPv4(target) {
 			return errors.New("TCP exit policy requires an isolated IPv4 rule target")
 		}
 		if rule.LockExit != "" && (!addresses[rule.LockExit] || entry.tcpExits[rule.LockExit].Host == "") {

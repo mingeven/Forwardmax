@@ -85,7 +85,7 @@ export function agentExitPolicies(hostId: number) {
 }
 
 const enabled = (value: unknown) => value === true || value === 1 || value === "1";
-const isolated = (address: string) => isIPv4(address) && /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
+const isolated = (address: string) => isIPv4(address) && /^(10\.|127\.|192\.168\.|198\.(18|19)\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
 
 export function executionSlots(resource: CapacityInput | undefined, reserve: number, peak: number, partitions: number) {
   const headroom = resource && remainingCapacity(resource.limits, resource.load, reserve, resource.fixedReserve, resource.totalLimit);

@@ -125,6 +125,9 @@ export function registerAgentDiscoveryRoutes(router: Router) {
       if (exitGroupId !== undefined && (!Number.isInteger(exitGroupId) || exitGroupId <= 0 || exitGroupId > 2_147_483_647)) {
         res.status(400).json({ error: "Invalid exit group" }); return;
       }
+      if (exitGroupId !== undefined && !req.secure && process.env.FORWARDMAX_ISOLATED_EXIT_EXECUTION !== "1") {
+        res.status(403).json({ error: "Exit group enrollment requires HTTPS" }); return;
+      }
       res.json(await enrollDiscoveredAgent(auth.slice(7), req.body.registrationId, req.body.hostname, exitGroupId));
     } catch (error) {
       const status = error instanceof TRPCError ? (error.code === "BAD_REQUEST" ? 400 : 403) : 500;
