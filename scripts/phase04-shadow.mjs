@@ -53,7 +53,8 @@ export function createShadowChecks({ lab, rules, rpc, post, evidence }) {
         assert.equal(overview.state, "ready");
         assert.equal(overview.latest?.decisions.length, 120);
         const eligible = overview.latest.decisions.filter(row => row.proposed !== null);
-        const reasons = overview.latest.decisions[0]?.alternatives.map(row => row.reasons);
+        const reasons = overview.latest.decisions.find(row => row.ruleId === rules[25].id)?.alternatives
+          .map(row => ({ id: row.id, reasons: row.reasons }));
         assert.ok(eligible.length > 0, "live eligible paths required " + JSON.stringify(reasons));
         return overview.latest;
       }, 160, 2000);

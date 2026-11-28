@@ -34,6 +34,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: forwardmax-native-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   container:
     strategy:
@@ -270,7 +274,8 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm exec tsc --noEmit
           node scripts/check-versions.mjs
-          node --import tsx --test client/src/i18n/language.test.ts shared/githubAccelerator.test.ts shared/sidebarMenu.test.ts server/smartBalancing/*.test.ts
+          node --import tsx --test client/src/i18n/language.test.ts shared/githubAccelerator.test.ts shared/sidebarMenu.test.ts \
+            server/smartBalancing/*.test.ts server/managementPermissions.test.ts
           fixture="$(docker create forwardmax:ci)"
           trap 'docker rm -v "$fixture" >/dev/null' EXIT
           export FORWARDX_TEST_GOST_BINARY="$RUNNER_TEMP/forwardx-runtime-linux-amd64"
@@ -307,7 +312,7 @@ jobs:
     if: >-
       always() && needs.container.result == 'success' && needs.compatibility.result == 'success' &&
       github.repository == 'mingeven/Forwardmax' &&
-      ((github.event_name == 'workflow_dispatch' && inputs.publish) ||
+      ((github.event_name == 'workflow_dispatch' && inputs.publish && !startsWith(github.ref, 'refs/heads/release/phase-04-')) ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))
@@ -423,14 +428,17 @@ jobs:
           assets="$RUNNER_TEMP/release-assets"
           mkdir -p "$assets"
           channel=test
-          if [[ "$GITHUB_REF_NAME" == "release/phase-03-1-$version" || "$GITHUB_REF_NAME" == "release/phase-04-$version" ]]; then
-            channel=stable
-            cp "$RUNNER_TEMP/acceptance/phase031-acceptance.jsonl" "$assets/"
-          elif [[ "$GITHUB_REF_NAME" == "release/phase-04-$version" ]]; then
-            cp "$RUNNER_TEMP/acceptance/phase031-acceptance.jsonl" "$assets/phase04-acceptance.jsonl"
-          else
-            [[ "$GITHUB_REF_NAME" == "release/autonomy-$version" ]]
-          fi
+          case "$GITHUB_REF_NAME" in
+            "release/phase-03-1-$version")
+              channel=stable
+              cp "$RUNNER_TEMP/acceptance/phase031-acceptance.jsonl" "$assets/"
+              ;;
+            "release/phase-04-$version")
+              cp "$RUNNER_TEMP/acceptance/phase031-acceptance.jsonl" "$assets/phase04-acceptance.jsonl"
+              ;;
+            "release/autonomy-$version") ;;
+            *) exit 1 ;;
+          esac
           for arch in amd64 arm64; do
             gzip -1 -c "$RUNNER_TEMP/tested-images/$arch.tar" > "$assets/forwardmax-linux-$arch.tar.gz"
           done
@@ -472,7 +480,10 @@ jobs:
           assets="$RUNNER_TEMP/release-assets"
           flags=()
           channel="$(jq -er '.channel' "$assets/forwardmax-release.json")"
-          if [[ "$channel" == test ]]; then flags+=(--prerelease); fi
+          if [[ "$GITHUB_REF_NAME" == release/phase-04-* ]]; then
+            [[ "$channel" == test && -s "$assets/phase04-acceptance.jsonl" ]]
+          fi
+          if [[ "$channel" == test ]]; then flags+=(--prerelease --latest=false); fi
           if actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --jq '.object | select(.type == "commit").sha' 2>/dev/null)"; then
             [[ "$actual" == "$GITHUB_SHA" ]]
           fi
