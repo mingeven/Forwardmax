@@ -23,3 +23,64 @@ export const capacityPolicy = z.object({
     hosts: z.array(balancingId).min(1).max(64), uploadMbps: mbps, downloadMbps: mbps,
   })).max(32).default([]),
 });
+
+const label = z.string().trim().min(1).max(80);
+const ipv4 = z.string().ip({ version: "v4" }).refine(ip => !/^(0|127|22[4-9]|23\d|24\d|25\d)\./.test(ip), "Use a routed IPv4 address");
+const member = z.object({
+  hostId: balancingId, weight: z.number().int().min(1).max(100).default(50),
+  priority: z.number().int().min(0).max(100).default(0), backup: z.boolean().default(false),
+  excluded: z.boolean().default(false),
+});
+export const balancingConfig = z.object({
+  mode: z.enum(["off", "shadow"]).default("off"),
+  weights: healthWeights.default({}),
+  capacity: capacityPolicy.default({}),
+  groups: z.array(z.object({
+    id: balancingId, name: label, role: z.enum(["entry", "exit"]),
+    members: z.array(member).min(1).max(32),
+  })).max(32).default([]),
+  paths: z.array(z.object({
+    id: balancingId, name: label, entryGroupId: balancingId, exitGroupId: balancingId,
+    entryHostId: balancingId, exitHostId: balancingId, tunnelId: balancingId,
+    exitAddress: ipv4, protocols: z.array(z.enum(["tcp", "udp"])).min(1).max(2),
+    targetAllowlist: z.array(ipv4).min(1).max(32), excluded: z.boolean().default(false),
+  })).max(64).default([]),
+  rules: z.array(z.object({
+    ruleId: balancingId, pathIds: z.array(balancingId).min(1).max(8),
+    demand: demandSchema.default({}), pinnedPathId: balancingId.nullable().default(null),
+  })).max(120).default([]),
+}).superRefine((config, ctx) => {
+  const problem = (path: (string | number)[], message: string) => ctx.addIssue({ code: "custom", path, message });
+  const unique = (values: number[], path: (string | number)[]) => {
+    if (new Set(values).size !== values.length) problem(path, "Duplicate identity");
+  };
+  unique(config.groups.map(row => row.id), ["groups"]);
+  unique(config.paths.map(row => row.id), ["paths"]);
+  unique(config.rules.map(row => row.ruleId), ["rules"]);
+  unique(config.capacity.upstreams.map(row => row.id), ["capacity", "upstreams"]);
+  if (new Set([
+    ...config.groups.flatMap(group => group.members.map(row => row.hostId)),
+    ...config.capacity.upstreams.flatMap(upstream => upstream.hosts),
+  ]).size > 128) problem(["groups"], "At most 128 monitored nodes");
+  for (const [index, group] of config.groups.entries()) unique(group.members.map(row => row.hostId), ["groups", index, "members"]);
+  for (const [index, upstream] of config.capacity.upstreams.entries()) unique(upstream.hosts, ["capacity", "upstreams", index, "hosts"]);
+  const groups = new Map(config.groups.map(row => [row.id, row]));
+  const paths = new Set(config.paths.map(row => row.id));
+  for (const [index, path] of config.paths.entries()) {
+    const entry = groups.get(path.entryGroupId);
+    const exit = groups.get(path.exitGroupId);
+    if (entry?.role !== "entry" || exit?.role !== "exit" || path.entryHostId === path.exitHostId ||
+      !entry.members.some(node => node.hostId === path.entryHostId) || !exit.members.some(node => node.hostId === path.exitHostId)) {
+      problem(["paths", index], "Entry and exit must be distinct members of their selected groups");
+    }
+  }
+  for (const [index, rule] of config.rules.entries()) {
+    unique(rule.pathIds, ["rules", index, "pathIds"]);
+    if (rule.pathIds.some(id => !paths.has(id)) || (rule.pinnedPathId !== null && !rule.pathIds.includes(rule.pinnedPathId))) {
+      problem(["rules", index], "Select configured paths and pin only an allowed path");
+    }
+  }
+});
+
+export type BalancingConfig = z.infer<typeof balancingConfig>;
+export type CandidatePath = BalancingConfig["paths"][number];
