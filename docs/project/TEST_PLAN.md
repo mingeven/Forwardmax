@@ -52,3 +52,16 @@ FORWARDMAX_PHASE031_DISPOSABLE=1 \
 ```
 
 测试记录上传至 Actions。需核对 120 条规则独立双向计量、两入口两出口实际路径、正常突增和 netem 拥塞区分、物理链路故障恢复、控制面故障保护，以及实际资源限额下 24 条原连接 60 分钟完整留存。预检拒绝、缺失指标或中断的测试记录进入验收报告。允许为运行时原生不支持的指标标注缺失，例如 GOST 的独立 UDP 会话数。详情见 [验收记录](MONITORING_ACCEPTANCE.md) 和 [资源报告](RESOURCE_BENCHMARK.md)。
+
+## Phase 04 候选发布门禁
+
+使用 Node.js 22 运行 `node --import tsx --test server/smartBalancing/*.test.ts server/managementPermissions.test.ts`，核对采样语义、联合准入、共享容量、回放、连续样本和管理员权限。跨库工作流将现有监控和影子策略从 SQLite 复制到独立 MySQL、PostgreSQL 服务，验证目标库实际读取和决策持久化。
+
+`release/phase-04-<面板版本>` 的原生镜像工作流沿用上节全部隔离门禁，并在同一原始连接长跑期间进行影子决策、Agent 断连及恢复、主控重启和调度配置错误演练。放行后才发布 `test` 预发行版本。以下命令只用于具备隔离 Docker 网络和 cgroup v2 的专用测试机，要求 `forwardmax:ci` 的 OCI 源码标签等于本次提交。
+
+```bash
+FORWARDMAX_PHASE031_DISPOSABLE=1 FORWARDMAX_PHASE04_SHADOW=1 \
+  node scripts/test-phase031-acceptance.mjs forwardmax:ci "$(git rev-parse HEAD)" /tmp/phase04-acceptance.jsonl
+```
+
+核对租约之外的后台记录、故障时客户端原连接持续收发、实际路由指纹与全局资源范围。将影子模式关闭、共享容量不足、失效样本及跨库回归和真实数据面试验的证据分别记录。[Phase 04 验收](SMART_BALANCING_ACCEPTANCE.md)
