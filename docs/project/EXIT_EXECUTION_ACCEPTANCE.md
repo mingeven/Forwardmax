@@ -1,6 +1,6 @@
 # 出口智能负载均衡专项验收
 
-稳定源代码继承 v2.3.315 及其验收文档。分支为 `feature/exit-smart-balancing`。数据面执行在明确开启的 IPv4 隔离环境中评估，默认关闭。保留 Phase 04 只读影子策略。
+开发从 v2.3.315 候选源码及其验收文档开始。分支为 `feature/exit-smart-balancing`。数据面执行在明确开启的 IPv4 隔离环境中评估，默认关闭。保留 Phase 04 只读影子策略。
 
 | 执行器 | 本轮边界 |
 | --- | --- |
@@ -21,3 +21,20 @@ FORWARDMAX_PHASE031_DISPOSABLE=1 FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE=1 FORWARDM
 ```
 
 短程和 60 分钟记录不能替代 24 小时原始证据。完整发布条件还包括源码、镜像和校验清单的一致性。[资源目标](RESOURCE_BENCHMARK.md#出口专项资源目标) · [部署](DEPLOYMENT.md#出口执行隔离测试)
+
+## 已核对的隔离结果
+
+原生 AMD64、ARM64 构建与兼容检查已通过。四节点运行使用源码 `c530871ba6ff096c4f80a8c1e46f185c3aa87246` 的 AMD64 镜像，镜像配置 ID 为 `sha256:6771965b0731b0707b5232e7826c41f72795e68167d8866c74fcc26238a4aec4`。cgroup 验证 CPU `200000 100000`、内存 `1073741824` 字节、Swap `0`。[双架构与四节点 CI](https://github.com/mingeven/Forwardmax/actions/runs/46163562756)
+
+| 验收项 | 实测 |
+| --- | --- |
+| 统一设备组登记 | 同一组安装授权登记了两个出口 Agent，返回各自身份，注册后自动成为所属主机组成员。 |
+| 执行与排空 | 两入口各一条专用 TCP 规则。主控下发 25 秒策略，两入口分别获共享容量的 21 个并发名额。主出口排空后名额降为零，两入口的新连接均由备用出口接收，原两条主出口连接持续收发。 |
+| 并发与故障恢复 | Go 回环使用实际 FXP 套接字，验证并发请求无法超过同一上游配额。主出口停机后，新连接由备用出口接收。主出口恢复且冷却到期后重新接收新连接，已有备用出口连接保持。原执行用例经过五次竞态检测。 |
+| 规则计量和拥塞 | GOST、FXP、Guard 各 40 条双协议规则，两方向累计有效载荷均与独立接收端一致。两轮拥塞、两轮常态均分类正确，快速预警为 0.770 和 1.542 秒，持续确认分别为 1.793 和 2.562 秒。 |
+| 60 分钟与控制面故障 | 关闭专用执行策略后，24 条原始 TCP 连接续跑 3,600.68 秒，零中断。每路出口平均 7.000–7.053 Mbps，独立接收端测得突增 11.9975 Mbps。主控重启、入口 Agent 控制网断连重接和管理员退出期间保留监控回归标准。 |
+| 界面、编译与数据库 | 40 项 Node 专项、类型检查、Agent 和完整 FXP Go 测试、文档构建通过。SQLite 至真实 MySQL 和 PostgreSQL 的既有监控及策略数据迁移回归通过。 |
+
+原始 JSONL 在上述流水线的 `phase031-acceptance` 工件中，SHA-256 为 `96c043b7766586f03c9f4d691ce2540eb45b1d3217ac866529c1b00214433049`。第一轮运行因测试规则缺少既有隧道 API 要求的 `forwardType` 停在配置阶段，复测修正了测试夹具。[原始工件](https://github.com/mingeven/Forwardmax/actions/runs/46163562756#artifacts) · [原始数据摘录](https://github.com/mingeven/Forwardmax/actions/runs/46170253182) · [竞态回归](https://github.com/mingeven/Forwardmax/actions/runs/46166550309) · [跨库回归](https://github.com/mingeven/Forwardmax/actions/runs/46163629791)
+
+24 小时低负载验收待执行。云工作区的 cgroup 挂载只读，当前配额为 4 核及 32 GiB，Docker cgroup 驱动为 `none`。托管 CI 的单作业运行限额无法覆盖这一项。当前专项保留开发分支测试工件，候选发布继续等待独立运行机的记录。

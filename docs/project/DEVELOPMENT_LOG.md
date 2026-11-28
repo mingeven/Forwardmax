@@ -82,3 +82,8 @@ VPS 验收状态和测量方法见 [PHASE_02_ACCEPTANCE](PHASE_02_ACCEPTANCE.md)
 - 从 v2.3.314 和 Phase 03.1 交接文档提交 `ebcb7e7` 创建 `feature/phase-04-smart-balancing`。健康、容量、联合路径、影子后台、稳定性、管理界面和验收各有独立提交。[开发分支](https://github.com/mingeven/Forwardmax/tree/feature/phase-04-smart-balancing)
 - 根据隔离原始记录调整试验的协议边界和快速拥塞预警，保留 3 秒预警门限及连续强证据确认条件。PostgreSQL 回归修复整数在线标志和 BIGSERIAL 路径关联。41 项本地相关回归、类型检查、文档站构建和跨库回归通过。[验收过程](SMART_BALANCING_ACCEPTANCE.md)
 - v2.3.315 作为 `test` 预发行版本发布。构建与实际四节点验收对应 `8a585b03e70abc45a571a356f7f5950c6dea5baa`。24 条原 TCP 连接持续 3,600.37 秒，零中断。核对两架构 OCI 标签、Git 标签、源码包和原始记录摘要。[Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.315) · [四节点原始记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.315/phase04-acceptance.jsonl)
+
+## 出口智能负载均衡专项
+
+- 开发分支保存固定入口下的 FXP v1 隔离 TCP 执行、按主机组发放独立 Agent 凭据、规则实测出口、监控缓存及有界压缩。实际执行默认关闭。[开发分支](https://github.com/mingeven/Forwardmax/tree/feature/exit-smart-balancing)
+- 源码 `c530871ba6ff096c4f80a8c1e46f185c3aa87246` 通过双架构构建、四节点分配与排空以及 60 分钟基线。两次回环恢复验证通过，原执行场景通过五次 Go 竞态检测。待独立测试环境完成 24 小时与监控通信专项后再发版。[验收](EXIT_EXECUTION_ACCEPTANCE.md) · [资源](RESOURCE_BENCHMARK.md#出口专项资源目标)

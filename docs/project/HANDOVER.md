@@ -34,4 +34,4 @@ Phase 03.1 正式版 v2.3.314 对应源码 `c4a78c6`，作为 Phase 04 稳定基
 
 Phase 04 测试候选 v2.3.315 对应源码 `8a585b0`，开发分支为 `feature/phase-04-smart-balancing`，等待人工验收。候选通过同等资源的四节点长跑，24 条原 TCP 连接零中断。主控重启、Agent 离线及恢复、影子故障恢复与路由配置一致性均有实验记录。影子调度默认关闭，管理员可开启只读评估。[候选 Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.315) · [验收](SMART_BALANCING_ACCEPTANCE.md) · [升级与回滚](DEPLOYMENT.md#phase-04-候选测试与回滚)
 
-当前专项分支为 `feature/exit-smart-balancing`。入口保持固定接入。FXP v1 的隔离出口执行、组注册和监控性能调整在该分支验收。现有候选版本用于回退。专项状态和 24 小时复现命令统一记录于 [出口验收](EXIT_EXECUTION_ACCEPTANCE.md)。
+当前专项分支为 `feature/exit-smart-balancing`。入口保持固定接入。FXP v1 隔离新连接分配、出口组注册、排空、规则计量及 60 分钟长跑已完成。24 小时低负载、监控通信独立计量与发布待验收。现有候选版本用于回退。[出口验收](EXIT_EXECUTION_ACCEPTANCE.md) · [专项资源](RESOURCE_BENCHMARK.md#出口专项资源目标)
