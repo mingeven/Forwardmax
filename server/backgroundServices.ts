@@ -5,6 +5,7 @@ import { isDevPanelMode } from "./devPanel";
 import { seamlessBackgroundPaused } from "./seamlessMigrationState";
 import { startDashboardSummaryRefresh } from "./dashboardSummaryRefresh";
 import { startMonitoringBackground } from "./repositories/monitoringRepository";
+import { startSmartBalancing } from "./smartBalancing/service";
 
 let backgroundServicesStarted = false;
 
@@ -14,6 +15,7 @@ export function startBackgroundServices() {
   // Safe local summary work is also needed in dev mode; no probes/notifications.
   startDashboardSummaryRefresh();
   startMonitoringBackground();
+  startSmartBalancing();
   if (isDevPanelMode()) {
     backgroundServicesStarted = true;
     console.info("[DevPanel] Background scheduler and Telegram bot are disabled in local development panel mode");

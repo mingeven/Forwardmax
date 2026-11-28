@@ -13,6 +13,7 @@ import { billingRouter } from "./routers/billing";
 import { dashboardRouter } from "./routers/dashboard";
 import { operationsRouter } from "./routers/operations";
 import { monitoringRouter } from "./routers/monitoring";
+import { smartBalancingRouter } from "./routers/smartBalancing";
 import { forwardGroupsRouter } from "./routers/forwardGroups";
 import { hostsRouter } from "./routers/hosts";
 import { lookingGlassRouter } from "./routers/lookingGlass";
@@ -40,6 +41,7 @@ export const appRouter = router({
   dashboard: dashboardRouter,
   operations: operationsRouter,
   monitoring: monitoringRouter,
+  smartBalancing: smartBalancingRouter,
   users: usersRouter,
   hosts: hostsRouter,
   lookingGlass: lookingGlassRouter,
