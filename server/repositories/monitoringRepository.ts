@@ -271,7 +271,7 @@ export async function getBalancingTelemetry(hostIds: number[], tunnelIds: number
         GROUP BY ${q("resourceId")}`, tunnelIds) : [],
     hostIds.length ? queryRaw<{ id: number; covered: number; online: number; at: number }>(
       `SELECT host_id AS id, SUM(seconds_in_window) AS covered,
-        SUM(CASE WHEN online_sample = TRUE THEN seconds_in_window ELSE 0 END) AS online, MAX(observed_end) AS at
+        SUM(CASE WHEN online_sample = 1 THEN seconds_in_window ELSE 0 END) AS online, MAX(observed_end) AS at
       FROM (SELECT ${q("hostId")} AS host_id, ${q("online")} AS online_sample, ${q("endAt")} AS observed_end,
           (CASE WHEN ${q("endAt")} > ? THEN ? ELSE ${q("endAt")} END) -
           (CASE WHEN ${q("startAt")} < ? THEN ? ELSE ${q("startAt")} END) AS seconds_in_window
