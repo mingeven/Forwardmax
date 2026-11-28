@@ -7,6 +7,8 @@
 ## [2.3.314] - 2026-11-28
 
 - Bind and dial over IPv4 in Guard and report next hops from established TCP sockets.
+- Send fresh active monitoring samples as they arrive, with idle sampling and failure backoff retained.
+- Replace the affected GOST listeners on target changes and preserve connections on other rules.
 - Gate the stable release on four-node isolated acceptance.
 - Panel `2.3.314`, Agent `2.2.222`, ForwardX FXP runtime `2.2.124`.
 
