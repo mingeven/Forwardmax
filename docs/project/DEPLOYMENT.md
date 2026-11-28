@@ -235,3 +235,11 @@ forwardmax_phase04_candidate upgrade
 forwardmax_phase04_candidate rollback '备份ID'
 forwardmax_phase04_candidate open
 ```
+
+## 出口执行隔离测试
+
+主控与入口 Agent 仅在新建的 IPv4 隔离环境中以 `FORWARDMAX_ISOLATED_EXIT_EXECUTION=1` 启动。FXP 子进程继承入口 Agent 的环境。管理员在「智能调度 → 调度策略 → 隔离出口执行」保存 `isolated` 模式。测试要求显式配置现有隧道、规则编号、设备组、出口状态和容量，使用固定入口、前向 FXP v1 和 IPv4 字面量目标。测试流量限制在私有、环回或 `198.18.0.0/15` 隔离压测网段内。
+
+在「智能调度 → 入口出口组管理」选择已启用的主机组生成安装命令。组命令需 HTTPS，在各出口节点以 root 执行相同命令。新节点获得独立身份并加入所选主机组，候选资格仍取决于运行时、探测和配置状态。既有节点用自己的恢复凭据，主机组页面支持手动调整成员。
+
+关闭时在同一策略卡保存「关闭出口执行」，等待入口应用显式清除后核对新连接回到原有选路策略。测试镜像与数据的回滚使用现有备份及固定摘要流程。[专项验收](EXIT_EXECUTION_ACCEPTANCE.md)

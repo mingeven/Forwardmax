@@ -65,3 +65,7 @@ FORWARDMAX_PHASE031_DISPOSABLE=1 FORWARDMAX_PHASE04_SHADOW=1 \
 ```
 
 核对租约之外的后台记录、故障时客户端原连接持续收发、实际路由指纹与全局资源范围。将影子模式关闭、共享容量不足、失效样本及跨库回归和真实数据面试验的证据分别记录。[Phase 04 验收](SMART_BALANCING_ACCEPTANCE.md)
+
+## 出口专项验收
+
+`feature/exit-smart-balancing` 在 AMD64 和 ARM64 原生构建后，以实际有效限额运行基线及隔离出口验收。新连接动作通过主控、Agent presence 和 FXP 私有套接字完成，使用出口实际套接字归属核对效果。采样单独统计 Agent、主控、转发进程及控制网。持续 24 小时的低负载运行使用独立主机并保留单调时钟、连接和资源记录。[边界与命令](EXIT_EXECUTION_ACCEPTANCE.md)
