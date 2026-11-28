@@ -151,6 +151,7 @@ async function verifyAccounting() {
   let latest;
   const started = performance.now();
   let nextProgress = 0;
+  let nextUDPProbe = 20;
   const expectedSource = new Map(rules.map(rule => [rule.id, rule.source]));
   const summarize = snapshot => {
     const summary = {};
@@ -162,9 +163,17 @@ async function verifyAccounting() {
     return summary;
   };
   const active = await retry(async () => {
+    const elapsed = (performance.now() - started) / 1000;
+    if (elapsed >= nextUDPProbe) {
+      // Keep real UDP traffic in the test window while the rule samples settle.
+      // An expired association may accurately report zero despite an earlier echo.
+      for (const rule of rules) {
+        if (rule.source !== names[0]) await roundTripUDP(rule, lab.clientAddress);
+      }
+      nextUDPProbe = elapsed + 20;
+    }
     latest = await snapshot();
     const rows = latest.rules;
-    const elapsed = (performance.now() - started) / 1000;
     if (elapsed >= nextProgress) {
       evidence("accounting-readiness", { elapsed, coverage: summarize(latest), totals: latest.totals });
       nextProgress += 15;
