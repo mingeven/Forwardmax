@@ -56,7 +56,8 @@ export async function startLab({ image, revision, evidence }) {
   };
 
   try {
-    await root("systemd-run", "--quiet", "--unit=" + keeper, "--slice=" + slice, "--property=RuntimeMaxSec=3h", "/usr/bin/sleep", "infinity");
+    const lifetime = process.env.FORWARDMAX_EXIT_LOWLOAD_24H === "1" ? "27h" : "3h";
+    await root("systemd-run", "--quiet", "--unit=" + keeper, "--slice=" + slice, "--property=RuntimeMaxSec=" + lifetime, "/usr/bin/sleep", "infinity");
     await root("systemctl", "set-property", "--runtime", slice, "CPUQuota=200%", "MemoryMax=1073741824", "MemorySwapMax=0");
     const group = await root("systemctl", "show", slice, "--property=ControlGroup", "--value");
     assert.equal(group, "/" + slice, "unexpected resource group location");
@@ -69,6 +70,8 @@ export async function startLab({ image, revision, evidence }) {
     assert.equal(swapMax, 0, "active swap cap");
     evidence("cgroup", { group, quota, period, memory, swapMax });
     const parent = engine.CgroupDriver === "systemd" ? slice : group;
+    const clockTicks = Number(await run("getconf", ["CLK_TCK"]));
+    assert.ok(Number.isInteger(clockTicks) && clockTicks > 0);
 
     for (const [kind, subnet] of [["control", controlSubnet], ["data", dataSubnet]]) {
       const network = networks[kind];
@@ -179,7 +182,12 @@ export async function startLab({ image, revision, evidence }) {
             assert.match(processID, /^[0-9]+$/);
             const status = await root("cat", "/proc/" + processID + "/status").catch(() => "");
             const rss = status.match(/^VmRSS:\s+(\d+) kB$/m)?.[1];
-            return rss === undefined ? null : { name: status.match(/^Name:\s+(\S+)$/m)?.[1], rssKiB: Number(rss) };
+            if (rss === undefined) return null;
+            const stat = await root("cat", "/proc/" + processID + "/stat").catch(() => "");
+            const fields = stat ? stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/) : [];
+            const cpuSeconds = (Number(fields[11]) + Number(fields[12])) / clockTicks;
+            return { name: status.match(/^Name:\s+(\S+)$/m)?.[1], rssKiB: Number(rss), pid: Number(processID),
+              startTick: Number(fields[19]) || null, cpuSeconds: Number.isFinite(cpuSeconds) ? cpuSeconds : null };
           }))).filter(Boolean);
         }
         const sqlite = JSON.parse(await docker("exec", panel, "node", "-e",

@@ -352,6 +352,27 @@ async function soak() {
   evidence("soak-complete", { elapsed, mbps, burst, resources: finalResources, interruptedTCP: 0 });
 }
 
+async function soakLowLoad24Hours() {
+  assert.equal(process.env.FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE, "1", "24-hour run includes the exit qualification fixture");
+  for (const rule of rules.slice(0, 24)) workload.close(rule.id);
+  for (const rule of [rules[2], rules[16]]) await workload.open(rule, 1);
+  await post("auth.logout", {});
+  cookie = "";
+  const baseline = workload.snapshot();
+  const started = performance.now();
+  let previous = baseline;
+  do {
+    await wait(60_000);
+    previous = sameConnections(previous);
+    const elapsed = (performance.now() - started) / 1000;
+    const resources = await lab.resources();
+    assert.match(resources.memoryEvents, /^oom_kill 0$/m);
+    evidence("low-load-sample", { elapsed, streams: previous, resources });
+  } while (performance.now() - started < 86_400_000);
+  evidence("low-load-complete", { elapsed: (performance.now() - started) / 1000,
+    streams: sameConnections(baseline), interruptedTCP: 0 });
+}
+
 async function verifyCongestion() {
   const rule = rules[2];
   const device = await lab.iface(rule.entry.name, rule.entry.ip);
@@ -530,6 +551,10 @@ try {
   stage = "soak";
   await soak();
   await shadow?.finish();
+  if (process.env.FORWARDMAX_EXIT_LOWLOAD_24H === "1") {
+    stage = "low-load-24h";
+    await soakLowLoad24Hours();
+  }
   evidence("result", { result: "passed", source: revision });
 } catch (error) {
   evidence("result", { result: "failed", check: stage, error: error.message, source: revision });

@@ -27,7 +27,7 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
     members: [{ hostId: primary.id, weight: 100, priority: 0, state: drain ? "drain" : "eligible" },
       { hostId: secondary.id, weight: 100, priority: 1, state: "eligible" }],
   })) });
-  const revision = await post("smartBalancing.saveExitExecution", config());
+  await post("smartBalancing.saveExitExecution", config());
   const grants = async (drain = false) => retry(async () => {
     const status = await rpc("smartBalancing.exitExecution");
     assert.equal(status.phase, "ready");
@@ -39,7 +39,6 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
     }
     return status.entries;
   }, 145, 1500);
-  void revision;
   const sockets = new Set();
   const send = async socket => {
     const result = once(socket, "data", { signal: AbortSignal.timeout(5000) });
