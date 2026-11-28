@@ -51,7 +51,7 @@ func TestGostFailedProbeReplacementRestoresOnlyProbeAndNewObjects(t *testing.T) 
 	defer server.Close()
 	api := gostAPIClient{server.Client(), server.URL}
 	var restore func() bool
-	err := applyGostProbeReplacements(context.Background(), api,
+	err := applyGostServiceReplacements(context.Background(), api,
 		[]gostAddition{{"services", "fwx-tunnel-probe-2", map[string]any{"name": "fwx-tunnel-probe-2"}}},
 		[]gostAddition{{"services", "fwx-tunnel-exit-2-101-22001", map[string]any{"name": "fwx-tunnel-exit-2-101-22001"}}},
 		func(fn func() bool) { restore = fn })

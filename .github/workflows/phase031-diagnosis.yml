@@ -19,7 +19,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 46114909410
+          run-id: 46115953125
           name: tested-image-amd64
           path: ${{ runner.temp }}/tested-amd64
       - name: Load the previously validated image
@@ -33,7 +33,7 @@ jobs:
           sudo modprobe sch_netem
           sudo modprobe sch_prio
           sudo modprobe cls_u32
-      - name: Exercise only the exit fault and manual route change
+      - name: Check enrollment, accounting and netem without the soak
         env:
           FORWARDMAX_PHASE031_DISPOSABLE: "1"
         run: |
@@ -42,28 +42,20 @@ jobs:
           import assert from "node:assert/strict";
           import fs from "node:fs";
           const path = "scripts/test-phase031-acceptance.mjs";
-          const script = fs.readFileSync(path, "utf8").replace("const count = 120;", "const count = 25;");
-          const start = script.indexOf('  stage = "accounting";', script.indexOf('let stage = "preflight";'));
+          const script = fs.readFileSync(path, "utf8");
+          const start = script.indexOf('  stage = "soak";', script.indexOf('let stage = "preflight";'));
           const end = script.indexOf('\n} catch (error)', start);
           assert.ok(start > 0 && end > start);
           fs.writeFileSync(path, script.slice(0, start) +
-            [
-              '  stage = "paths";',
-              '  await retry(() => workload.open(rules[6], 7), 40);',
-              '  await retry(() => workload.open(rules[24], 2), 40);',
-              '  await wait(1500);',
-              '  workload.close(rules[24].id);',
-              '  await verifyChange();',
-              '  evidence("diagnostic-paths", { result: "short-pilot-only" });',
-            ].join("\n") + script.slice(end));
+            '  evidence("diagnostic-netem", { result: "short-pilot-only" });' + script.slice(end));
           NODE
-          node scripts/test-phase031-acceptance.mjs forwardmax:ci dc428a4fd617666f42b24addaa994171a48f49e4 "$RUNNER_TEMP/phase031-pilot.jsonl"
+          node scripts/test-phase031-acceptance.mjs forwardmax:ci 9da2c25030d825e4c630261835efe2241afadf13 "$RUNNER_TEMP/phase031-pilot.jsonl"
       - name: Render isolated diagnostic outcome
         if: always()
         run: |
           report="$RUNNER_TEMP/phase031-pilot.jsonl"
           if [[ -s "$report" ]]; then
-            jq -c 'select(.stage == "cgroup" or .stage == "result" or .stage == "diagnostic-paths" or .stage == "data-link-recovered")' "$report" |
+            jq -c 'select(.stage == "cgroup" or .stage == "result" or .stage == "diagnostic-netem" or .stage == "netem-classification")' "$report" |
               while IFS= read -r line; do
                 printf '::warning title=Phase 03.1 diagnostic only::%s\n' "${line//%/%25}"
               done

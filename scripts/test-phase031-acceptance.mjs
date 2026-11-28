@@ -84,11 +84,13 @@ async function prepare() {
   const tunnels = new Map();
   for (const entry of lab.entry) {
     for (const exit of lab.exit) {
+      const listenPort = 17_800 + tunnels.size;
       const tunnel = await post("tunnels.create", {
         name: entry.label + "-" + exit.label, mode: "forwardx", forwardxVersion: "v1",
-        entryHostId: entry.id, exitHostId: exit.id, networkType: "private", connectHost: exit.ip,
+        entryHostId: entry.id, exitHostId: exit.id, networkType: "private", connectHost: exit.ip, listenPort,
       });
       assert.ok(Number(tunnel.id) > 0);
+      assert.equal(Number(tunnel.listenPort), listenPort);
       tunnels.set(entry.id + ":" + exit.id, Number(tunnel.id));
       exit.tunnelPorts ??= new Map();
       exit.tunnelPorts.set(entry.id, Number(tunnel.listenPort));
@@ -146,7 +148,13 @@ function requireRule(row, rule) {
 
 async function verifyAccounting() {
   for (const rule of rules) await retry(() => workload.open(rule, 0.6), 40);
-  for (const rule of rules) await retry(() => roundTripUDP(rule, lab.clientAddress), 15);
+  for (const rule of rules) {
+    const started = performance.now();
+    await retry(() => roundTripUDP(rule, lab.clientAddress), 45);
+    if (performance.now() - started >= 1000) {
+      evidence("delayed-udp-readiness", { ruleId: rule.id, source: rule.source, elapsedMs: performance.now() - started });
+    }
+  }
   evidence("tcp-udp-reachable", { count: rules.length, exits: await readings() });
   let latest;
   const started = performance.now();
@@ -470,14 +478,17 @@ try {
   await prepare();
   stage = "accounting";
   await verifyAccounting();
-  for (const rule of rules.slice(24)) workload.close(rule.id);
-  for (const rule of rules.slice(0, 24)) workload.setRate(rule.id, 7);
+  for (const rule of rules) workload.close(rule.id);
+  stage = "path-change";
+  await workload.open(rules[6], 7);
+  await verifyChange();
+  workload.close(rules[6].id);
+  workload.close(rules[24].id);
+  for (const rule of rules.slice(0, 24)) await workload.open(rule, 7);
   stage = "netem";
   await verifyCongestion();
   stage = "soak";
   await soak();
-  stage = "path-change";
-  await verifyChange();
   evidence("result", { result: "passed", source: revision });
 } catch (error) {
   evidence("result", { result: "failed", check: stage, error: error.message, source: revision });

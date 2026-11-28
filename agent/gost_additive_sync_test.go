@@ -433,7 +433,7 @@ func TestGostRealRuntimeAddAndPortConflictPreserveEstablishedConnections(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := applyGostProbeReplacements(ctx, api, probes, plan, func(fn func() bool) { tx.setRuntimeRestore(path, fn) }); err != nil {
+	if err := applyGostServiceReplacements(ctx, api, probes, plan, func(fn func() bool) { tx.setRuntimeRestore(path, fn) }); err != nil {
 		t.Fatal(err)
 	}
 	tx.commit()
@@ -477,5 +477,41 @@ func TestGostRealRuntimeAddAndPortConflictPreserveEstablishedConnections(t *test
 	check(c2)
 	check(c3)
 	checkUDP()
-	t.Log(fmt.Sprintf("GOST PID %d retained all three established connections after add and conflict", cmd.Process.Pid))
+	newTarget, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer newTarget.Close()
+	go func() {
+		if conn, err := newTarget.Accept(); err == nil {
+			defer conn.Close()
+			_, _ = conn.Write([]byte("new-target"))
+		}
+	}()
+	liveData, err = api.request(ctx, http.MethodGet, "", nil)
+	if err != nil || json.Unmarshal(liveData, &live) != nil {
+		t.Fatalf("reading configured listeners: %v", err)
+	}
+	changed := service("fwx-41-tcp", addr1)
+	changed["forwarder"] = map[string]any{"nodes": []any{map[string]any{"name": "fwx-41-tcp-target", "addr": newTarget.Addr().String()}}}
+	config["services"].([]any)[0] = changed
+	filtered, replacements := planGostRuleTargetReplacements(live, config)
+	plan, reason, err = planGostAdditions(filtered, config)
+	if err != nil || reason != "" || len(replacements) != 1 || len(plan) != 1 || replacements[0].name != "fwx-41-tcp" {
+		t.Fatalf("target replacement touched unexpected listeners: replacements=%v plan=%v reason=%q error=%v", replacements, plan, reason, err)
+	}
+	if err := applyGostServiceReplacements(ctx, api, replacements, plan, func(func() bool) {}); err != nil {
+		t.Fatal(err)
+	}
+	moved := connect(addr1)
+	defer moved.Close()
+	_ = moved.SetReadDeadline(time.Now().Add(time.Second))
+	var reply [10]byte
+	if _, err := io.ReadFull(moved, reply[:]); err != nil || string(reply[:]) != "new-target" {
+		t.Fatalf("updated rule did not reach the new TCP target: %q, %v", reply, err)
+	}
+	check(c2)
+	check(c3)
+	checkUDP()
+	t.Log(fmt.Sprintf("GOST PID %d retained unrelated established connections after add, conflict and rule target change", cmd.Process.Pid))
 }
