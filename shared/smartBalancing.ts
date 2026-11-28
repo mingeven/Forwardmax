@@ -52,6 +52,7 @@ export const balancingConfig = z.object({
   })).max(64).default([]),
   rules: z.array(z.object({
     ruleId: balancingId, pathIds: z.array(balancingId).min(1).max(8),
+    recommendProtocol: z.enum(["tcp", "udp"]).optional(),
     demand: demandSchema.default({}), pinnedPathId: balancingId.nullable().default(null),
   })).max(120).default([]),
 }).superRefine((config, ctx) => {

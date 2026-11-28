@@ -44,7 +44,7 @@ function DecisionRows({ rows, rule }: { rows: ResultRow[]; rule: string }) {
   return <div className="divide-y">{visible.map(row => (
     <details key={row.ruleId} className="py-3">
       <summary className="cursor-pointer text-sm">
-        #{row.ruleId} · {t("推荐路径")} {row.proposed ? "#" + row.proposed : "—"} · {label(row.existing.advice)} · {row.peakMbps} Mbps
+        #{row.ruleId} · {t("推荐路径")} {row.proposed ? "#" + row.proposed : "—"}{row.recommendProtocol && ` (${row.recommendProtocol.toUpperCase()})`} · {label(row.existing.advice)} · {row.peakMbps} Mbps
       </summary>
       <div className="overflow-x-auto"><table className={tableStyle}>
         <thead><tr>{[t("路径"), t("健康评分"), t("可信度"), t("准入原因"), t("剩余容量")].map(title => <th key={title}>{title}</th>)}</tr></thead>

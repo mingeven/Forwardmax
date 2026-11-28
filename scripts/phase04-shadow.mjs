@@ -42,8 +42,8 @@ export function createShadowChecks({ lab, rules, rpc, post, evidence }) {
         const iface = await lab.iface(node.name, node.ip);
         await post("monitoring.capacity", { hostId: node.id, config: { ratedIn: 1000, ratedOut: 1000, interface: iface, roles: [node.role] } });
       }
-      for (const path of paths) await post("tunnels.test", { id: path.tunnelId });
-      const config = { mode: "shadow", groups, paths, rules: rules.map(rule => ({ ruleId: rule.id, pathIds: paths.map(path => path.id) })),
+      const config = { mode: "shadow", groups, paths, rules: rules.map(rule => ({ ruleId: rule.id,
+        pathIds: paths.map(path => path.id), ...(rule.source === "fxp-entry-v1" ? { recommendProtocol: "tcp" } : {}) })),
         capacity: { upstreams: [{ id: 1, name: "Shared entries", hosts: lab.entry.map(node => node.id), uploadMbps: 400, downloadMbps: 400 }] } };
       routeDigest = await fingerprint(lab);
       assert.equal(await rpc("smartBalancing.config").then(config => config.mode), "off");
@@ -52,8 +52,8 @@ export function createShadowChecks({ lab, rules, rpc, post, evidence }) {
         const overview = await rpc("smartBalancing.overview");
         assert.equal(overview.state, "ready");
         assert.equal(overview.latest?.decisions.length, 120);
-        const eligible = overview.latest.decisions.filter(row => row.proposed !== null);
-        const reasons = overview.latest.decisions.find(row => row.ruleId === rules[25].id)?.alternatives
+        const eligible = overview.latest.decisions.filter(row => row.proposed !== null && row.recommendProtocol === "tcp");
+        const reasons = overview.latest.decisions.find(row => row.ruleId === rules[1].id)?.alternatives
           .map(row => ({ id: row.id, reasons: row.reasons }));
         assert.ok(eligible.length > 0, "live eligible paths required " + JSON.stringify(reasons));
         return overview.latest;

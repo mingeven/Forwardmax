@@ -8,6 +8,7 @@ export type CapacityInput = {
 };
 export type DecisionInput = {
   ruleId: number; normalMbps: number; peakMbps: number; pinnedPathId: number | null; observed: number | null; preferred?: number | null;
+  recommendProtocol?: "tcp" | "udp";
   candidates: Array<{
     id: number; score: number | null; confidence: number; priority: number; backup: boolean; reasons: string[];
     resources: string[]; sampleAt?: number;
@@ -51,7 +52,7 @@ export function prepareDecisions(config: BalancingConfig, telemetry: BalancingTe
     const observedPaths: number[] = [];
     const candidates = policy.pathIds.map(id => {
       const path = paths.get(id)!;
-      const evaluated = rule && evaluatePath(path, rule, config, telemetry, now, stability.get(path.tunnelId));
+      const evaluated = rule && evaluatePath(path, rule, config, telemetry, now, stability.get(path.tunnelId), policy.recommendProtocol);
       if (evaluated) {
         observations.push({ ruleId: rule!.id, candidate: evaluated });
         if (evaluated.observed) observedPaths.push(id);
@@ -66,7 +67,7 @@ export function prepareDecisions(config: BalancingConfig, telemetry: BalancingTe
         sampleAt: Math.min(hostSamples.get(path.entryHostId) ?? 0, hostSamples.get(path.exitHostId) ?? 0),
       };
     });
-    return { ruleId: policy.ruleId, ...policy.demand, pinnedPathId: policy.pinnedPathId,
+    return { ruleId: policy.ruleId, ...policy.demand, pinnedPathId: policy.pinnedPathId, recommendProtocol: policy.recommendProtocol,
       observed: observedPaths.length === 1 ? observedPaths[0] : null, candidates };
   });
   return {
@@ -95,7 +96,7 @@ export function simulateDecisions(inputs: DecisionInput[], resources: Record<str
     const current = ranked.find(row => row.id === input.observed);
     if (first) ledger.reserve(reservation(first));
     return {
-      ruleId: input.ruleId, proposed: first?.id ?? null, alternatives: ranked, peakMbps: peak,
+      ruleId: input.ruleId, proposed: first?.id ?? null, alternatives: ranked, peakMbps: peak, recommendProtocol: input.recommendProtocol,
       existing: { action: "keep-current" as const, observedPathId: input.observed,
         advice: !current ? "path-unobserved" : current.reasons.length ? "inspect-current" : "healthy-current" },
     };

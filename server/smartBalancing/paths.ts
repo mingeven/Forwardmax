@@ -5,7 +5,8 @@ import { scoreHealth } from "./health";
 import { evidence, nodeHealth, probeFreshnessMs, type BalancingTelemetry } from "./telemetry";
 
 type Tunnel = BalancingTelemetry["tunnels"][number];
-type Rule = BalancingTelemetry["rules"][number];
+type Rule = Pick<BalancingTelemetry["rules"][number], "forwardType" | "protocol" | "target" | "isEnabled" |
+  "congestion" | "at" | "tunnelIds" | "observedEntry" | "observedTCPPeers" | "source">;
 type Stability = { ratio: number; at: number };
 
 export function isExactTunnel(tunnel: Pick<Tunnel, "enabled" | "mode" | "forwardxVersion" | "connectionDirection" | "balanced" | "relays" | "entries" | "exits" | "connectHost"> | undefined, path: CandidatePath) {
@@ -39,8 +40,8 @@ export function pathHealth(tunnel: Pick<Tunnel, "revision" | "probe"> | undefine
   });
 }
 
-export function evaluatePath(path: CandidatePath, rule: Rule, config: BalancingConfig, telemetry: BalancingTelemetry,
-  now: number, stability?: Stability) {
+export function evaluatePath(path: CandidatePath, rule: Rule, config: BalancingConfig, telemetry: Pick<BalancingTelemetry, "hosts" | "tunnels">,
+  now: number, stability?: Stability, requestedProtocol?: "tcp" | "udp") {
   const tunnel = telemetry.tunnels.find(row => row.id === path.tunnelId);
   const matches = isExactTunnel(tunnel, path);
   const health = pathHealth(tunnel, matches, stability, config, now);
@@ -50,9 +51,12 @@ export function evaluatePath(path: CandidatePath, rule: Rule, config: BalancingC
   const entrance = config.groups.find(group => group.id === path.entryGroupId)?.members.find(row => row.hostId === path.entryHostId);
   const exit = config.groups.find(group => group.id === path.exitGroupId)?.members.find(row => row.hostId === path.exitHostId);
   if (path.excluded || entrance?.excluded || exit?.excluded) reasons.push("excluded");
-  if (rule.forwardType !== "gost" || (rule.protocol === "both" ? !["tcp", "udp"].every(proto => path.protocols.includes(proto as "tcp" | "udp"))
-    : !path.protocols.includes(rule.protocol as "tcp" | "udp"))) reasons.push("protocol-incompatible");
-  if (rule.protocol !== "tcp") reasons.push("udp-reachability-unknown");
+  const protocol = requestedProtocol ?? rule.protocol;
+  const pathSupportsProtocol = protocol === "both" ? path.protocols.includes("tcp") && path.protocols.includes("udp")
+    : (protocol === "tcp" || protocol === "udp") && path.protocols.includes(protocol);
+  if (rule.forwardType !== "gost" || !pathSupportsProtocol ||
+    (requestedProtocol && rule.protocol !== "both" && rule.protocol !== requestedProtocol)) reasons.push("protocol-incompatible");
+  if (protocol !== "tcp") reasons.push("udp-reachability-unknown");
   if (!isIPv4(rule.target) || !path.targetAllowlist.includes(rule.target)) reasons.push("target-not-allowed");
   if (!rule.isEnabled) reasons.push("rule-disabled");
   // Rule-side congestion describes its currently observed leg only.
