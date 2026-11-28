@@ -24,10 +24,19 @@ jobs:
           set -euo pipefail
           checksum="$(sha256sum acceptance/phase031-acceptance.jsonl | cut -d' ' -f1)"
           printf '::warning title=Raw acceptance log SHA-256::%s\n' "$checksum"
-          python3 scripts/isolated-exit-result-summary.py acceptance/phase031-acceptance.jsonl > "$RUNNER_TEMP/rows.jsonl"
-          jq -cs '[.[]|select(.stage=="resource-summary" or .stage=="independent-counter-summary" or .stage=="process")] |
-            group_by(.stage)|map(if .[0].stage=="process" then
-              group_by(.kind|split("/")[0]) | map({stage:"processes", node:(.[0].kind|split("/")[0]), readings:.})
-            else . end)|flatten|.[]' "$RUNNER_TEMP/rows.jsonl" |
-            while IFS= read -r metric; do printf '::warning title=Measured isolated resources::%s\n' "$metric"; done
+          python3 - <<'PYTHON'
+          import collections,json,math,statistics
+          rows=[json.loads(line) for line in open("acceptance/phase031-acceptance.jsonl")]
+          samples=[row for row in rows if row["stage"]=="soak-sample"]
+          per_node=collections.defaultdict(list)
+          for row in samples:
+              for node,procs in row["resources"]["processes"].items():
+                  readings=[p["rssKiB"]/1024 for p in procs if p["name"].startswith("forwardx-agent")]
+                  if readings: per_node[node.split("-",1)[1]].append(sum(readings))
+          for name,values in sorted(per_node.items()):
+              print("::warning title=Agent RSS distribution::"+json.dumps({"node":name,"n":len(values),"mean":round(statistics.mean(values),3),
+                  "median":round(statistics.median(values),3),"p95":round(sorted(values)[math.ceil(len(values)*0.95)-1],3),"max":round(max(values),3)}))
+          first,last=[row["resources"] for row in (samples[0],samples[-1])]
+          print("::warning title=SQLite size::"+json.dumps({"before":first["sqlite"],"after":last["sqlite"]}))
+          PYTHON
 
