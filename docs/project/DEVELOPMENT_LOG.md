@@ -63,3 +63,10 @@ VPS 验收状态和测量方法见 [PHASE_02_ACCEPTANCE](PHASE_02_ACCEPTANCE.md)
 - 后续验收提交使用同一运行时代码，在两架构、实际 2 核与 1 GiB 容器中分别暂停 Agent 与面板，再恢复采集。原 IPv4 TCP 连接保持。[隔离故障注入](https://github.com/mingeven/Forwardmax/actions/runs/46043307014)
 - 2 核及 1 GiB 容器内两入口、两出口的 120 条真实回环链路通过 24 路五分钟续跑。MySQL 8.0 与 PostgreSQL 18 两项真实切换核对容量、主播、规则及事件关联。[容量](https://github.com/mingeven/Forwardmax/actions/runs/46043853050) · [跨库](https://github.com/mingeven/Forwardmax/actions/runs/46044865381)
 - 补充的资源夹具修正作用域后，两架构重新通过完整单连接测试，保留真实 CPU、内存、SQLite 和控制面恢复工件。核对发布的源码包、两份 SPDX、双架构 Agent 与 FXP 工件 SHA-256，以及 OCI 索引的配置标签。[补充资源](https://github.com/mingeven/Forwardmax/actions/runs/46044865341) · [升级及回滚](DEPLOYMENT.md#当前测试主控升级)
+
+## 2026-11-28 Phase 03.1 最终验收候选
+
+- Guard 将监听和目标拨号限定为 IPv4。最新上报用有效 TCP 套接字追踪实测下一跳并随连接结束移除。兼容现有监控字段和原有数据库。
+- 新增隔离 IPv4 测试拓扑、真实 TCP/UDP 负载发生器、独立出口计量、60 分钟 cgroup 验收、netem 分类试验和正式发布门禁。
+- 本地 Guard 套接字相关回归、类型检查、版本和英文目录检查通过。静态 Agent 在 AMD64 主机生成 AMD64、ARM64 工件。两项 INET_DIAG 用例因云内核限制跳过。
+- GitHub 写凭据无效。当前 rootless Docker 无可用的 cgroup 驱动，隔离验收预检失败。发布状态及待补证据见 [验收记录](MONITORING_ACCEPTANCE.md)。

@@ -29,3 +29,5 @@
 ## 第三阶段专项补强
 
 `fix/phase-03-1-monitoring` 继承 `ba07ec7`。后台采样和异常落库已经独立于浏览器。Agent v2.2.221、FXP v2.2.124 提供新的原生计数。线上已有转发由维护窗口逐台处理，先做完整 SQLite 备份。[监控架构](MONITORING_ARCHITECTURE.md) · [验收与限制](MONITORING_ACCEPTANCE.md#第三阶段专项补强) · [升级与回滚](DEPLOYMENT.md#当前测试主控升级)
+
+Phase 03.1 候选版本 v2.3.314 继续在 `fix/phase-03-1-monitoring`。恢复 GitHub 写权限后，从候选提交运行原生镜像和四节点门禁，再按 [验收记录](MONITORING_ACCEPTANCE.md) 审核原始工件。只有新候选的真实 P0 通过后才发布正式版。Phase 04 等待人工验收。

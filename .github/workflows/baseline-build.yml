@@ -8,6 +8,7 @@ on:
       - "fix/phase-03-1-monitoring"
       - "feature/forwardmax-autonomy"
       - "release/autonomy-*"
+      - "release/phase-03-1-*"
   pull_request:
     paths:
       - "Dockerfile"
@@ -191,7 +192,7 @@ jobs:
         run: bash scripts/test-lab-shared-compose.sh forwardmax:ci
 
       - name: Generate SPDX inventory
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-'))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-')))) && github.repository == 'mingeven/Forwardmax'
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
           image: forwardmax:ci
@@ -200,14 +201,14 @@ jobs:
           upload-artifact: false
 
       - name: Save the tested image
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-'))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-')))) && github.repository == 'mingeven/Forwardmax'
         working-directory: ${{ runner.temp }}
         run: |
           docker save --output "$ARCH.tar" forwardmax:ci
           sha256sum "$ARCH.tar" > "$ARCH.sha256"
 
       - uses: actions/upload-artifact@v4
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-'))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-')))) && github.repository == 'mingeven/Forwardmax'
         with:
           name: tested-image-${{ matrix.arch }}
           path: |
@@ -218,12 +219,83 @@ jobs:
           retention-days: 2
 
   compatibility:
-    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-'))) && github.repository == 'mingeven/Forwardmax'
+    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-')))) && github.repository == 'mingeven/Forwardmax'
     uses: ./.github/workflows/linux-compatibility.yml
 
+  phase031:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/phase-03-1-') && github.repository == 'mingeven/Forwardmax'
+    needs: container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.13"
+          cache-dependency-path: agent/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          path: ${{ runner.temp }}/tested-amd64
+      - name: Check candidate and prepare isolated netem
+        working-directory: ${{ runner.temp }}/tested-amd64
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require(process.env.GITHUB_WORKSPACE + "/package.json").version')"
+          [[ "$GITHUB_REF_NAME" == "release/phase-03-1-$version" ]]
+          sha256sum -c amd64.sha256
+          docker load --input amd64.tar
+          if ! sudo modprobe sch_netem; then
+            sudo apt-get update --error-on=any
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe sch_netem
+          fi
+          sudo modprobe sch_prio
+          sudo modprobe cls_u32
+          sudo modprobe inet_diag
+          sudo modprobe tcp_diag
+      - name: Check affected monitoring and version contracts
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          node scripts/check-versions.mjs
+          node --import tsx --test client/src/i18n/language.test.ts shared/githubAccelerator.test.ts
+          cd agent
+          go test -json -run 'TestGuardMonitoring(ReadsOwnedTCPInfo|ObservesForwardedIPv4Connection)|TestMonitoringTCPReadsAnEstablishedIPv4Listener' . | tee "$RUNNER_TEMP/phase031-agent-tests.jsonl"
+          jq -es 'all(.[]; .Action != "skip")' "$RUNNER_TEMP/phase031-agent-tests.jsonl"
+      - name: Run four-node IPv4 acceptance with effective cgroup limits
+        env:
+          FORWARDMAX_PHASE031_DISPOSABLE: "1"
+        run: node scripts/test-phase031-acceptance.mjs forwardmax:ci "$GITHUB_SHA" "$RUNNER_TEMP/phase031-acceptance.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase031-acceptance
+          path: |
+            ${{ runner.temp }}/phase031-acceptance.jsonl
+            ${{ runner.temp }}/phase031-agent-tests.jsonl
+          if-no-files-found: ignore
+          retention-days: 30
+
   publish:
-    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-'))) && github.repository == 'mingeven/Forwardmax'
-    needs: [container, compatibility]
+    if: >-
+      always() && needs.container.result == 'success' && needs.compatibility.result == 'success' &&
+      github.repository == 'mingeven/Forwardmax' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.publish) ||
+      (github.event_name == 'push' &&
+      (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
+      (startsWith(github.ref, 'refs/heads/release/phase-03-1-') && needs.phase031.result == 'success'))))
+    needs: [container, compatibility, phase031]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -245,6 +317,27 @@ jobs:
           path: ${{ runner.temp }}/tested-images
           merge-multiple: true
 
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/phase-03-1-')
+        with:
+          name: phase031-acceptance
+          path: ${{ runner.temp }}/acceptance
+
+      - name: Verify Phase 03.1 evidence before publishing
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/phase-03-1-')
+        working-directory: ${{ runner.temp }}/tested-images
+        run: |
+          set -euo pipefail
+          sha256sum -c amd64.sha256
+          docker load --input amd64.tar
+          image_id="$(docker image inspect forwardmax:ci --format '{{.Id}}')"
+          jq -es --arg source "$GITHUB_SHA" --arg id "$image_id" '
+            any(.[]; .stage == "image" and .source == $source and .imageId == $id) and
+            any(.[]; .stage == "cgroup" and .quota / .period == 2 and .memory == 1073741824) and
+            any(.[]; .stage == "soak-complete" and .elapsed >= 3600 and .interruptedTCP == 0) and
+            ([.[] | select(.stage == "result") | [.result,.source]] == [["passed",$source]])
+          ' "$RUNNER_TEMP/acceptance/phase031-acceptance.jsonl"
+
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -257,18 +350,19 @@ jobs:
         run: |
           set -euo pipefail
           tag="git-$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          version="$(node -p 'require(process.env.GITHUB_WORKSPACE + "/package.json").version')"
           sources=()
           indexed_digests=()
           for arch in amd64 arm64; do
             sha256sum --check "$arch.sha256"
             docker load --input "$arch.tar"
             info="$(docker image inspect forwardmax:ci)"
-            jq -e --arg arch "$arch" --arg sha "$GITHUB_SHA" --arg source "$SOURCE_URL" '
+            jq -e --arg arch "$arch" --arg sha "$GITHUB_SHA" --arg source "$SOURCE_URL" --arg version "$version" '
               .[0] |
               .Os == "linux" and .Architecture == $arch and
               .Config.Labels["org.opencontainers.image.revision"] == $sha and
               .Config.Labels["org.opencontainers.image.source"] == $source and
-              (.Config.Labels["org.opencontainers.image.version"] | test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))
+              .Config.Labels["org.opencontainers.image.version"] == $version
             ' <<< "$info"
             image_id="$(jq -er '.[0].Id' <<< "$info")"
             platform_tag="$IMAGE:$tag-$arch"
@@ -297,17 +391,23 @@ jobs:
           printf 'Source commit: `%s`\n\nDeployment reference: `%s`\n' "$GITHUB_SHA" "$ref" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare verified release assets and corresponding source
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-')
+        if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-'))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
         run: |
           set -euo pipefail
           version="$(node -p 'require("./package.json").version')"
-          [[ "$GITHUB_REF_NAME" == "release/autonomy-$version" ]]
           node scripts/check-versions.mjs
           assets="$RUNNER_TEMP/release-assets"
           mkdir -p "$assets"
+          channel=test
+          if [[ "$GITHUB_REF_NAME" == "release/phase-03-1-$version" ]]; then
+            channel=stable
+            cp "$RUNNER_TEMP/acceptance/phase031-acceptance.jsonl" "$assets/"
+          else
+            [[ "$GITHUB_REF_NAME" == "release/autonomy-$version" ]]
+          fi
           for arch in amd64 arm64; do
             gzip -1 -c "$RUNNER_TEMP/tested-images/$arch.tar" > "$assets/forwardmax-linux-$arch.tar.gz"
           done
@@ -328,24 +428,38 @@ jobs:
           git archive --format=tar.gz --prefix="Forwardmax-$version/" "$GITHUB_SHA" > "$assets/forwardmax-source-$version.tar.gz"
           jq -n --arg panel "$version" --arg agent "$(sed -nE 's/^export const AGENT_VERSION = "([^"]+)".*/\1/p' shared/versions.ts)" \
             --arg source "$GITHUB_SHA" --arg image "$DEPLOYMENT_IMAGE" --arg ci "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
-            '{panel_version:$panel,agent_version:$agent,source_sha:$source,image:$image,ci:$ci,channel:"test"}' > "$assets/forwardmax-release.json"
+            --arg channel "$channel" '{panel_version:$panel,agent_version:$agent,source_sha:$source,image:$image,ci:$ci,channel:$channel}' > "$assets/forwardmax-release.json"
           (cd "$assets"; sha256sum -- * > SHA256SUMS)
 
       - name: Attest the release checksum manifest
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-')
+        if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-'))
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         continue-on-error: true
         with:
           subject-path: ${{ runner.temp }}/release-assets/SHA256SUMS
 
-      - name: Publish verified test release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/autonomy-')
+      - name: Publish verified release
+        if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-'))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
         run: |
           set -euo pipefail
           version="$(node -p 'require("./package.json").version')"
+          assets="$RUNNER_TEMP/release-assets"
+          flags=()
+          channel="$(jq -er '.channel' "$assets/forwardmax-release.json")"
+          if [[ "$channel" == test ]]; then flags+=(--prerelease); fi
+          if actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --jq '.object | select(.type == "commit").sha' 2>/dev/null)"; then
+            [[ "$actual" == "$GITHUB_SHA" ]]
+          fi
           gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --prerelease --title "Forwardmax $version test release" \
-            --notes "Test image: $DEPLOYMENT_IMAGE. Review SHA256SUMS and SPDX inventories. Source revision: $GITHUB_SHA." "$RUNNER_TEMP/release-assets/"*
+            "${flags[@]}" --title "Forwardmax $version ($channel)" \
+            --notes "Image: $DEPLOYMENT_IMAGE. Source revision: $GITHUB_SHA. Review SHA256SUMS and the CI link in forwardmax-release.json." "$assets/"*
+          actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --jq '.object | select(.type == "commit").sha')"
+          [[ "$actual" == "$GITHUB_SHA" ]]
+          gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease |
+            jq -e --arg channel "$channel" '.isDraft == false and .isPrerelease == ($channel == "test")'
+          verify_dir="$(mktemp -d)"
+          gh release download "v$version" --repo "$GITHUB_REPOSITORY" --pattern forwardmax-release.json --dir "$verify_dir"
+          cmp "$assets/forwardmax-release.json" "$verify_dir/forwardmax-release.json"

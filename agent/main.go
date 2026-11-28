@@ -37,7 +37,7 @@ import (
 	"golang.org/x/time/rate"
 )
 
-var Version = "2.2.221"
+var Version = "2.2.222"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -12682,7 +12682,7 @@ func startProtocolGuard(cfg Config, rule guardRule) {
 	server := newProtocolGuardServer(rule)
 	listenAddress := protocolGuardListenAddress(rule)
 	if guardTCPEnabled(rule) {
-		ln, err := net.Listen("tcp", listenAddress)
+		ln, err := net.Listen("tcp4", listenAddress)
 		if err != nil {
 			server.close()
 			logf("protocol guard tcp listen failed rule=%d port=%d: %v", rule.RuleID, rule.ListenPort, err)
@@ -12691,7 +12691,7 @@ func startProtocolGuard(cfg Config, rule guardRule) {
 		server.tcpLn = ln
 	}
 	if guardUDPEnabled(rule) {
-		conn, err := listenUDPReplyConn("udp", listenAddress)
+		conn, err := listenUDPReplyConn("udp4", listenAddress)
 		if err != nil {
 			server.close()
 			logf("protocol guard udp listen failed rule=%d port=%d: %v", rule.RuleID, rule.ListenPort, err)
@@ -12853,7 +12853,7 @@ func (s *protocolGuardServer) handleConn(cfg Config, client net.Conn) {
 		}
 	}
 	dialer := net.Dialer{Timeout: 10 * time.Second}
-	target, err := dialer.DialContext(connCtx, "tcp", net.JoinHostPort(s.rule.TargetIP, strconv.Itoa(s.rule.TargetPort)))
+	target, err := dialer.DialContext(connCtx, "tcp4", net.JoinHostPort(s.rule.TargetIP, strconv.Itoa(s.rule.TargetPort)))
 	if err != nil {
 		if connCtx.Err() == nil {
 			s.monitoringFailures.Add(1)
@@ -12862,6 +12862,7 @@ func (s *protocolGuardServer) handleConn(cfg Config, client net.Conn) {
 		return
 	}
 	defer target.Close()
+	defer s.monitoringClients.trackNextHop(target)()
 	stopTargetClose := context.AfterFunc(connCtx, func() { _ = target.Close() })
 	defer stopTargetClose()
 	if s.rule.ProxyProtocolSend {
@@ -13032,7 +13033,7 @@ func (s *protocolGuardServer) serveUDP() {
 				}
 				continue
 			}
-			target, err := net.DialTimeout("udp", net.JoinHostPort(s.rule.TargetIP, strconv.Itoa(s.rule.TargetPort)), 10*time.Second)
+			target, err := net.DialTimeout("udp4", net.JoinHostPort(s.rule.TargetIP, strconv.Itoa(s.rule.TargetPort)), 10*time.Second)
 			if err != nil {
 				sessionMu.Unlock()
 				s.monitoringFailures.Add(1)

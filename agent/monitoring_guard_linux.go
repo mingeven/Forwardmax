@@ -2,6 +2,7 @@ package main
 
 import (
 	"net"
+	"sort"
 	"sync"
 
 	"golang.org/x/sys/unix"
@@ -9,7 +10,56 @@ import (
 
 type guardTCPMonitor struct {
 	sync.Mutex
-	clients map[*net.TCPConn]guardTCPBaseline
+	clients       map[*net.TCPConn]guardTCPBaseline
+	nextHops      map[string]int
+	untrackedHops int
+}
+
+// The dialed socket supplies the next hop. Configuration and resolution alone
+// cannot tell which address an established connection used.
+func (monitor *guardTCPMonitor) trackNextHop(conn net.Conn) func() {
+	addr, ok := conn.RemoteAddr().(*net.TCPAddr)
+	if !ok || addr.IP.To4() == nil {
+		return func() {}
+	}
+	key := addr.String()
+	monitor.Lock()
+	if monitor.nextHops[key] == 0 && len(monitor.nextHops) >= 16 {
+		monitor.untrackedHops++
+		monitor.Unlock()
+		return func() {
+			monitor.Lock()
+			monitor.untrackedHops--
+			monitor.Unlock()
+		}
+	}
+	if monitor.nextHops == nil {
+		monitor.nextHops = make(map[string]int)
+	}
+	monitor.nextHops[key]++
+	monitor.Unlock()
+	return func() {
+		monitor.Lock()
+		monitor.nextHops[key]--
+		if monitor.nextHops[key] == 0 {
+			delete(monitor.nextHops, key)
+		}
+		monitor.Unlock()
+	}
+}
+
+func (monitor *guardTCPMonitor) observedNextHops() []string {
+	monitor.Lock()
+	defer monitor.Unlock()
+	if monitor.untrackedHops > 0 || len(monitor.nextHops) == 0 {
+		return nil
+	}
+	peers := make([]string, 0, len(monitor.nextHops))
+	for peer := range monitor.nextHops {
+		peers = append(peers, peer)
+	}
+	sort.Strings(peers)
+	return peers
 }
 
 type guardTCPBaseline struct {

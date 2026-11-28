@@ -41,3 +41,14 @@
 - 使用 `node --import tsx scripts/benchmark-monitoring-runtimes.mjs /path/to/runtime` 测试本机两入口、两出口和 120 条实际链路。确认 12 路和 24 路的真实有效载荷、24 路同时升速时的预警、误差、进程 CPU、RSS 及断连数。
 - 使用 `go test -run 'TestMonitoringTCP|TestGuardMonitoringReads' -v .` 核对 Agent 的 TCP_INFO。内核缺失 INET_DIAG 时记录跳过原因。FXP 的 `TestControlledFXPAddsRulesWithoutDisconnectingTCPOrUDPSessions` 验证原生计数与活动 TCP 下一跳。
 - 结构化数据用 `node --import tsx --test --test-name-pattern='structured monitoring backup' server/seamlessMigration.test.ts` 验证 SQLite 导入导出。跨数据库流水线以两个独立服务运行 `server/monitoringDatabaseSwitch.integration.test.ts`，在隔离环境检查 SQLite 至 MySQL 和 PostgreSQL 的复制及目标实际数据。[跨库验收](https://github.com/mingeven/Forwardmax/actions/runs/46044865381)
+
+## Phase 03.1 正式发布门禁
+
+`release/phase-03-1-<面板版本>` 的原生 AMD64、ARM64 镜像与 Linux 兼容性通过后，由 `phase031` 在独立 Ubuntu 24.04 runner 装载同一 AMD64 镜像归档并验证 SHA-256。主控和四个 Agent 通过 IPv4 私有控制网络通信，转发测试独占 IPv4 业务网络。此验收仅适用于可创建 cgroup v2 实际限额、隔离 Docker 网络以及 netem 队列的专用测试机。
+
+```bash
+FORWARDMAX_PHASE031_DISPOSABLE=1 \
+  node scripts/test-phase031-acceptance.mjs forwardmax:ci "$(git rev-parse HEAD)" /tmp/phase031-acceptance.jsonl
+```
+
+测试记录上传至 Actions。需核对 120 条规则独立双向计量、两入口两出口实际路径、正常突增和 netem 拥塞区分、物理链路故障恢复、控制面故障保护，以及实际资源限额下 24 条原连接 60 分钟完整留存。预检拒绝、缺失指标或中断的测试记录进入验收报告。允许为运行时原生不支持的指标标注缺失，例如 GOST 的独立 UDP 会话数。详情见 [验收记录](MONITORING_ACCEPTANCE.md) 和 [资源报告](RESOURCE_BENCHMARK.md)。

@@ -214,6 +214,7 @@ func collectMonitoringSample() map[string]any {
 			server := protocolGuards[guardID(guardRule{RuleID: state.RuleID, ListenPort: port})]
 			protocolGuardMu.Unlock()
 			if server != nil && server.trafficEpoch == counter.epoch {
+				rules[len(rules)-1].TCPPeers = server.monitoringClients.observedNextHops()
 				view := server.monitoringClients.sample()
 				if view != nil && view.Sockets == *counter.currentTCP {
 					rules[len(rules)-1].ClientTCP = view

@@ -47,3 +47,11 @@ AMD64 容量流水线在同一容器内对四个运行时及采样进程施加�
 AMD64 同容器的实际 2 核、1 GiB 试验也追加了 150 轮、每轮约 2 秒的 24 路续跑。流水线检查续转、速率误差低于 5% 及突增确认数保持 24，结果通过。[有效资源下 5 分钟续跑](https://github.com/mingeven/Forwardmax/actions/runs/46043853050)
 
 完整单连接测试另以 AMD64、ARM64 的 `monitoring-live-amd64` 和 `monitoring-live-arm64` 工件记录 SQLite 文件及 WAL/SHM 变化、采样延迟、cgroup CPU/内存、Agent RSS、面板 RSS 和回环接收字节。该字节值包含受控的业务流量与控制流量。每节点 Agent 在公网的网络开销仍需分别测量。[主控资源日志](https://github.com/mingeven/Forwardmax/actions/runs/46044865341)
+
+## 最终 60 分钟验收
+
+主控与四个节点运行于同一 cgroup v2 资源组。先读取实际 `cpu.max`、`memory.max` 和 `memory.swap.max`，并核对五个容器 PID 的 cgroup 归属。要求 CPU 配额相当于 2 核，内存 1 GiB，组内禁用 swap。受控负载发生器在资源组外。每 30 秒采集 CPU 时间、内存与 OOM 事件、进程 RSS、SQLite 文件和 WAL/SHM 大小、出口收发字节以及规则 TCP 进度。
+
+控制网接口的收发字节统计包含 Agent 流量和同接口的协议开销。重连后按接口索引识别计数器重置。收发流量、SQLite 增长、吞吐和连接中断依据原始记录计算。控制网探测与业务传输分属两张隔离网。
+
+当前本地 cgroup 的 `cpu.max` 为 `400000 100000`，`memory.max` 为 `34359738368`，Docker 驱动为 `none`。预检退出，故没有本轮 60 分钟的 CPU、RSS、SQLite 增长、上报开销和连接中断实测数据。[本轮本地记录](evidence/phase031-local.jsonl)

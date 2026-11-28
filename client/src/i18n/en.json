@@ -5699,7 +5699,7 @@
   "TCP 拥塞": "TCP congestion",
   "TCP 恢复": "TCP recovered",
   "实测计量节点": "Observed metering nodes",
-  "实测 FXP TCP 下一跳": "Observed FXP TCP next hop",
+  "实测 TCP 下一跳": "Observed TCP next hop",
   "转发建立失败": "Forwarding setup failures",
   "客户端侧 TCP RTT": "Client-side TCP RTT",
   "客户端侧 TCP 重传增量": "Client-side TCP retransmissions",

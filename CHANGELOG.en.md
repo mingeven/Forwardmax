@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+## [2.3.314] - 2026-11-28
+
+- Bind and dial over IPv4 in Guard and report next hops from established TCP sockets.
+- Gate the stable release on four-node isolated acceptance.
+- Panel `2.3.314`, Agent `2.2.222`, ForwardX FXP runtime `2.2.124`.
+
 ## [2.3.313] - 2026-11-28
 
 - Adopt a new baseline when traffic settles so later growth can trigger a separate alert. Require complete attributable evidence across consecutive samples before reporting TCP recovery.
