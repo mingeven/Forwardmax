@@ -24,5 +24,10 @@ jobs:
           set -euo pipefail
           checksum="$(sha256sum acceptance/phase031-acceptance.jsonl | cut -d' ' -f1)"
           printf '::warning title=Raw acceptance log SHA-256::%s\n' "$checksum"
-          python3 scripts/isolated-exit-result-summary.py acceptance/phase031-acceptance.jsonl |
-            while IFS= read -r metric; do printf '::warning title=Isolated exit acceptance result::%s\n' "$metric"; done
+          python3 scripts/isolated-exit-result-summary.py acceptance/phase031-acceptance.jsonl > "$RUNNER_TEMP/rows.jsonl"
+          jq -cs '[.[]|select(.stage=="resource-summary" or .stage=="independent-counter-summary" or .stage=="process")] |
+            group_by(.stage)|map(if .[0].stage=="process" then
+              group_by(.kind|split("/")[0]) | map({stage:"processes", node:(.[0].kind|split("/")[0]), readings:.})
+            else . end)|flatten|.[]' "$RUNNER_TEMP/rows.jsonl" |
+            while IFS= read -r metric; do printf '::warning title=Measured isolated resources::%s\n' "$metric"; done
+
