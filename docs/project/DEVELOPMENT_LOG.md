@@ -76,3 +76,9 @@ VPS 验收状态和测量方法见 [PHASE_02_ACCEPTANCE](PHASE_02_ACCEPTANCE.md)
 - 活动采样直接触发 Agent 上报。GOST 目标变更使用私有 Unix API 替换对应规则的监听，失败时还原此前服务。
 - 源码 `c4a78c60384050da01b4bd52a8eaecf5077086f4` 完成全部四节点及发布门禁。正式实测覆盖 120 条规则、2 核和 1 GiB 下 24 路 3,600.62 秒、0 条原连接中断。
 - 独立比对 Release 标签、双架构 OCI 标签和 AMD64 实测镜像 ID。发布清单覆盖并校验元数据、源码归档和完整原始记录。[发布与原始工件](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.314)
+
+## 2026-11-28 Phase 04 候选发布
+
+- 从 v2.3.314 和 Phase 03.1 交接文档提交 `ebcb7e7` 创建 `feature/phase-04-smart-balancing`。健康、容量、联合路径、影子后台、稳定性、管理界面和验收各有独立提交。[开发分支](https://github.com/mingeven/Forwardmax/tree/feature/phase-04-smart-balancing)
+- 根据隔离原始记录调整试验的协议边界和快速拥塞预警，保留 3 秒预警门限及连续强证据确认条件。PostgreSQL 回归修复整数在线标志和 BIGSERIAL 路径关联。41 项本地相关回归、类型检查、文档站构建和跨库回归通过。[验收过程](SMART_BALANCING_ACCEPTANCE.md)
+- v2.3.315 作为 `test` 预发行版本发布。构建与实际四节点验收对应 `8a585b03e70abc45a571a356f7f5950c6dea5baa`。24 条原 TCP 连接持续 3,600.37 秒，零中断。核对两架构 OCI 标签、Git 标签、源码包和原始记录摘要。[Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.315) · [四节点原始记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.315/phase04-acceptance.jsonl)

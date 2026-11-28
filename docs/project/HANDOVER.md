@@ -30,4 +30,6 @@
 
 `fix/phase-03-1-monitoring` 继承 `ba07ec7`。后台采样和异常落库已经独立于浏览器。Agent v2.2.221、FXP v2.2.124 提供新的原生计数。线上已有转发由维护窗口逐台处理，先做完整 SQLite 备份。[监控架构](MONITORING_ARCHITECTURE.md) · [验收与限制](MONITORING_ACCEPTANCE.md#第三阶段专项补强) · [升级与回滚](DEPLOYMENT.md#当前测试主控升级)
 
-Phase 03.1 已发布 v2.3.314，面板镜像对应源码 `c4a78c6`。`fix/phase-03-1-monitoring` 保存源码与验收文档。两入口、两出口、120 条规则计量、真实 netem、2 核和 1 GiB 限额下的 24 路 60 分钟长跑，以及 AMD64、ARM64 原生构建通过。Phase 04 等待人工验收。[正式 Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.314) · [最终验收](MONITORING_ACCEPTANCE.md#phase-031-正式验收-v23314) · [资源](RESOURCE_BENCHMARK.md#v23314-正式资源数据) · [维护命令](DEPLOYMENT.md#phase-031-正式主控升级与回滚)
+Phase 03.1 正式版 v2.3.314 对应源码 `c4a78c6`，作为 Phase 04 稳定基线。`fix/phase-03-1-monitoring` 保存源码与验收文档。两入口、两出口、120 条规则计量、真实 netem、2 核和 1 GiB 限额下的 24 路 60 分钟长跑，以及 AMD64、ARM64 原生构建通过。[正式 Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.314) · [最终验收](MONITORING_ACCEPTANCE.md#phase-031-正式验收-v23314) · [资源](RESOURCE_BENCHMARK.md#v23314-正式资源数据) · [维护命令](DEPLOYMENT.md#phase-031-正式主控升级与回滚)
+
+Phase 04 测试候选 v2.3.315 对应源码 `8a585b0`，开发分支为 `feature/phase-04-smart-balancing`，等待人工验收。候选通过同等资源的四节点长跑，24 条原 TCP 连接零中断。主控重启、Agent 离线及恢复、影子故障恢复与路由配置一致性均有实验记录。影子调度默认关闭，管理员可开启只读评估。[候选 Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.315) · [验收](SMART_BALANCING_ACCEPTANCE.md) · [升级与回滚](DEPLOYMENT.md#phase-04-候选测试与回滚)

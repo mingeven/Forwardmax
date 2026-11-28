@@ -78,4 +78,16 @@ GitHub 四节点短程验收实际读取 `cpu.max=200000 100000`，`memory.max=1
 
 ## Phase 04 影子资源边界
 
-长跑仍以一个 cgroup 包含测试主控、四个 Agent 和对应转发组件。负载发生器位于组外。核对 CPU 累积时间、进程 RSS、cgroup 内存、SQLite 与 WAL、Agent 控制网开销以及原 24 路 TCP 连接。新增影子日志最多 16 条批次快照，完整隔离数据见 [调度验收](SMART_BALANCING_ACCEPTANCE.md)。
+v2.3.315 的实测长跑为 3,600.37 秒。一个 cgroup 覆盖测试主控、四个 Agent、各自转发进程及出口接收程序。客户端负载发生器在组外。`cpu.max` 为 `200000 100000`，`memory.max` 为 `1073741824`，`memory.swap.max` 为 `0`。每个容器 PID 均检查了实际 cgroup 成员关系。[原始证据](https://github.com/mingeven/Forwardmax/releases/download/v2.3.315/phase04-acceptance.jsonl)
+
+| 指标 | 实测 |
+| --- | --- |
+| 采样窗口 | 120 个周期样本，首末样本相隔 3,570.78 秒 |
+| cgroup CPU | 795.24 CPU 秒，折合所配 2 核的平均 11.14% |
+| cgroup 内存 | 周期样本最大 518.56 MiB，内核峰值 633.23 MiB，OOM 和 OOM kill 均为零 |
+| 进程 RSS | 同时采样的全组 RSS 合计最高 730.93 MiB。各容器独立峰值为主控 236.61 MiB、入口 1 为 123.06 MiB、入口 2 为 146.53 MiB、出口 1 为 125.48 MiB、出口 2 为 124.84 MiB |
+| SQLite | DB 从 3,145,728 增至 6,246,400 字节，净增 3,100,672 字节。首末 WAL 均为 4,264,232 字节 |
+| Agent 控制网 | 四节点采样接口合计入站 125,484,372 字节、出站 196,268,703 字节。入口 2 重连时接口重建，按分段计数。数值包括管理通信和协议开销 |
+| 转发 | 24 路原 TCP 连接零中断。单路约 7 Mbps，突增流以独立接收端核对 11.9998 Mbps |
+
+RSS 可重复计算共享页，内存预算以 cgroup 数据为准。各容器独立峰值发生在不同采样时点。测试报告同时保留了 16 条影子批次日志的上限、故障恢复事件和两阶段的路由指纹。[调度验收](SMART_BALANCING_ACCEPTANCE.md)

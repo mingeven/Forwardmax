@@ -194,6 +194,44 @@ forwardmax_phase031_stable open
 
 ## Phase 04 候选测试与回滚
 
-候选仅用于授权测试环境。将经审核且已发布的候选镜像摘要和其完整源码提交传入 `sudo bash scripts/upgrade-forwardmax-vps.sh IMAGE@sha256:摘要 完整源码提交`。命令会保存一致性 SQLite 备份和旧镜像。新装默认关闭调度，验收时由管理员开启影子模式。
+v2.3.315 的测试通道适用于现有 `/opt/forwardmax-lab` SQLite 测试主控。命令校验发布清单与源码归档，再根据本机架构使用固定镜像摘要升级。升级会短暂停止主控，并保存一致性 SQLite 备份和旧镜像。保留命令输出的备份 ID。[候选 Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.315) · [验收](SMART_BALANCING_ACCEPTANCE.md)
 
-暂停影子时在调度策略保存「关闭」。回滚到 Phase 03.1 时使用本页的 `forwardmax_phase031_stable rollback '备份ID'` 以及通用节点备份回滚流程。v2.3.315 的 Agent 仍为 v2.2.222，可保留当前匹配版本。正式基线命令在上一节。[调度验收](SMART_BALANCING_ACCEPTANCE.md)
+```bash
+forwardmax_phase04_candidate() (
+  set -euo pipefail
+  version=2.3.315
+  source_sha='8a585b03e70abc45a571a356f7f5950c6dea5baa'
+  image='ghcr.io/mingeven/forwardmax@sha256:a1b7e590c4c14f9ee321f78b9ebe5543bededc39e93582d4978b206cb4aa8660'
+  manifest_sha256='7ff18761f3addb978b9f6148bc3189fde153d18c5a259c8a964fc5de973a3e85'
+  work="$(mktemp -d)"
+  trap 'rm -rf -- "$work"' EXIT
+  cd "$work"
+  base="https://github.com/mingeven/Forwardmax/releases/download/v$version"
+  archive="forwardmax-source-$version.tar.gz"
+  for file in forwardmax-release.json SHA256SUMS "$archive"; do
+    curl -4fsSL --proto '=https' --proto-redir '=https' --retry 3 "$base/$file" -o "$file"
+  done
+  printf '%s  %s\n' "$manifest_sha256" SHA256SUMS | sha256sum -c -
+  awk -v archive="$archive" '
+    $2 == archive || $2 == "forwardmax-release.json" {print; count++}
+    END {exit count != 2}
+  ' SHA256SUMS | sha256sum -c -
+  tar -xzf "$archive"
+  scripts="Forwardmax-$version/scripts"
+  case "${1:-upgrade}" in
+    upgrade) sudo bash "$scripts/upgrade-forwardmax-vps.sh" "$image" "$source_sha" ;;
+    rollback|open) sudo bash "$scripts/install-forwardmax-lab.sh" "$@" ;;
+    *) printf '%s\n' 'Usage: forwardmax_phase04_candidate [upgrade|rollback BACKUP_ID|open]' >&2; exit 2 ;;
+  esac
+)
+forwardmax_phase04_candidate upgrade
+```
+
+新启用调度功能时，默认状态为关闭。验收时由管理员在「智能调度 → 调度策略」保存影子模式。暂停评估可在同一页面保存「关闭」。已使用 v2.2.222 Agent 和 v2.2.124 FXP 的节点继续沿用这些版本，节点备份和恢复命令见本页 systemd 节点维护部分。[操作步骤](SMART_BALANCING.md#启用与核对)
+
+回滚恢复升级前的数据库与镜像。替换实际备份 ID，核对 HTTPS、健康、登录、规则和 Agent 重连后再恢复实验访问。新 SSH 会话先加载上面的函数定义。
+
+```bash
+forwardmax_phase04_candidate rollback '备份ID'
+forwardmax_phase04_candidate open
+```

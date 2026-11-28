@@ -15,3 +15,5 @@ Forwardmax 用于约 24 名主播、峰值 12 个直播间的 TCP 长连接转�
 ## Phase 04 智能调度
 
 按健康评分、容量预留、入口出口联合选路、后台影子与回放、防抖和连接保护、管理界面、最终隔离验收推进。稳定基线为 v2.3.314 及最新 Phase 03.1 文档。维护范围为影子和关闭两种模式。Phase 05 的客户端恢复及实际故障切换等待后续授权。[调度设计](SMART_BALANCING.md) · [验收](SMART_BALANCING_ACCEPTANCE.md)
+
+v2.3.315 测试候选已完成 04.1 至 04.7 的开发、隔离验收与发布，当前等待人工验收。正式基线仍为 v2.3.314。[测试候选](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.315)
