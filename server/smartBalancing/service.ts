@@ -7,10 +7,12 @@ import { seamlessBackgroundPaused } from "../seamlessMigrationState";
 import { withKeyedTaskLock } from "../keyedTaskLock";
 import { buildCapacity, prepareDecisions, simulateDecisions, type CapacityInput, type DecisionInput } from "./decisions";
 import { isExactTunnel, tunnelRevision } from "./paths";
+import { RecommendationStability } from "./stability";
 
 const configKey = "smart-balancing:v1:config";
 const slots = Array.from({ length: 16 }, (_, index) => "smart-balancing:v1:log:" + index);
 const intervalMs = 15_000;
+const recommendation = new RecommendationStability();
 const history = new Map<number, { revision: number; fetchedAt: number; result: { at: number; ratio: number } | undefined }>();
 
 type DecisionLog = {
@@ -34,6 +36,7 @@ export async function saveBalancingConfig(config: BalancingConfig) {
     await setSetting(configKey, JSON.stringify(config));
     latest = null;
     state = config.mode === "off" ? "off" : "sampling";
+    recommendation.reset();
   });
 }
 
@@ -93,6 +96,7 @@ export async function runBalancingCycle() {
       if (configFingerprint !== fingerprint) {
         latest = null;
         configFingerprint = fingerprint;
+        recommendation.reset();
       }
       const hosts = new Set([
         ...config.groups.flatMap(group => group.members.map(node => node.hostId)),
@@ -101,16 +105,18 @@ export async function runBalancingCycle() {
       const telemetry = await getBalancingTelemetry([...hosts], [...new Set(config.paths.map(path => path.tunnelId))], config.rules.map(row => row.ruleId));
       const stability = await readStability(config, telemetry.tunnels, Date.now());
       const at = Date.now();
-      const resources = buildCapacity(config, telemetry);
+      const resources = buildCapacity(config, telemetry, at);
       const inputs = prepareDecisions(config, telemetry, at, stability);
-      const output = simulateDecisions(inputs.decisions, resources, config.capacity.reservePercent);
+      const policies = recommendation.evaluate(inputs.decisions, config.stability, at);
+      const output = simulateDecisions(policies, resources, config.capacity.reservePercent);
       const record: DecisionLog = {
-        at, reservePercent: config.capacity.reservePercent, policies: inputs.decisions, resources,
+        at, reservePercent: config.capacity.reservePercent, policies, resources,
         outcome: output.decisions.map(row => ({ ruleId: row.ruleId, proposed: row.proposed,
           candidates: row.alternatives.map(candidate => ({ id: candidate.id, reasons: candidate.reasons })) })),
       };
       if (seamlessBackgroundPaused()) return;
       await setSetting(slots[Math.floor(at / intervalMs) % slots.length], JSON.stringify(record));
+      recommendation.record(output.decisions, at);
       latest = { ...inputs, ...output, at };
       state = "ready";
     });

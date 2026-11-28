@@ -35,6 +35,11 @@ export const balancingConfig = z.object({
   mode: z.enum(["off", "shadow"]).default("off"),
   weights: healthWeights.default({}),
   capacity: capacityPolicy.default({}),
+  stability: z.object({
+    observations: z.number().int().min(2).max(6).default(2),
+    hysteresis: z.number().min(0).max(40).default(8),
+    cooldownSeconds: z.number().int().min(15).max(900).default(60),
+  }).default({}),
   groups: z.array(z.object({
     id: balancingId, name: label, role: z.enum(["entry", "exit"]),
     members: z.array(member).min(1).max(32),
