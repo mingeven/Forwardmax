@@ -43,18 +43,25 @@
 
 跨主机公网线路持续运行、逐跳抓包、生产条件的 SQLite 增长和 Agent 网络开销需要独立验收。P0 拥塞通道的阈值仍需真实受控网络压测评估误报率。
 
-## Phase 03.1 最终验收候选 v2.3.314
+## Phase 03.1 正式验收 v2.3.314
 
-| 验收项 | 本轮实际状态 |
+| 验收项 | 正式版本实测 |
 | --- | --- |
-| Guard IPv4 与路径归属 | Linux 本地真实 IPv4 套接字测试通过。确认读取 TCP_INFO、同一下一跳按活动连接引用计数，最后一条连接关闭后清除旧归属。 |
-| INET_DIAG | 当前云内核对两项诊断 socket 用例返回 ENOENT，用例跳过。四节点门禁要求实际收到对应规则的 RTT、重传基线与活跃 TCP 信息。 |
-| 四节点隔离、120 条规则与故障恢复 | GitHub 隔离短程诊断通过两入口、两出口、120 条规则的独立计量和实际路径验证。出口故障恢复和手动改路由完整验收任务验证。 |
-| netem 注入、检测延迟及准确率 | 调整活动采样与上报后，短程诊断两轮实测预警为 515 毫秒、777 毫秒，确认 1.536 秒、1.800 秒。两轮正常窗口均未误报。发布候选仍需完整验收。 |
-| 24 路原 TCP 连接、无登录长跑及控制面故障 | 60 分钟整段待专用 runner。v2.3.313 的 5 分钟记录仍仅覆盖该次试验。 |
-| 双架构及发布 | 候选 AMD64、ARM64 镜像原生构建及相关回归通过。正式 Release 和 OCI 摘要核对依赖完整验收任务的结果。 |
+| 四节点 IPv4 与独立计量 | 两入口、两出口。GOST、FXP、Guard 各 40 条规则完成真实 TCP/UDP 验证。120 条规则的入口上下行累计与独立出口负载逐条一致，字节差为 0。每条只有一个计量边界。FXP、Guard 上报的 TCP 下一跳与实测路径对应。 |
+| 路径故障和改路 | 断开指定出口的业务接口，受影响路径停止收发，另一路继续转发。恢复出口后改动 GOST 规则 25，实际出口从节点 3 切到节点 4，原有无关 TCP 连接中断数为 0。 |
+| 规则网络质量 | 实际 TCP 连接数、客户端侧 RTT、重传和发送队列均取得可归属样本。FXP 和 Guard 有活动 UDP 会话数据。GOST 的独立 UDP 会话数和 TCP 下一跳显示缺失。 |
+| netem 与拥塞检测 | 重度拥塞预警耗时 1.288、0.523 秒，确认耗时 2.312、1.543 秒。四轮分类正确，假阳性 0/2，假阴性 0/2。两轮正常工况施加低延迟与抖动。重度工况的限速、延迟、抖动和丢包有 qdisc 计数。 |
+| 24 路原 TCP 连接 | 实际 2 核、1 GiB、禁用 swap 的 cgroup 中继续运行 3,600.62 秒。单路接收平均 7.000 至 7.053 Mbps，原连接中断为 0。主控重启和 Agent 控制网重连均验证了原连接继续送达数据。 |
+| 无浏览器监控及单路突增 | 退出管理员会话，全程无浏览器。出口测得单路 11.998 Mbps，突增约 2.243 秒后进入首个异常样本并写入 SQLite。该次健康突增未被判为拥塞。 |
+| 双架构及发布 | AMD64、ARM64 原生镜像和 Linux 兼容检查通过。正式 CI 要求 Guard 与 INET_DIAG 回归无跳过，后者在本地云内核的两项跳过记录保留。 |
 
-首轮 GitHub 验收通过原生 AMD64、ARM64 构建、Linux 兼容性和相关回归。runner 实际启用 2 核、1 GiB、无 swap 的 cgroup，四个 Agent 上线后，夹具设置未列在 Agent 上报地址中的主 IPv4 被主控拒绝。已改为使用现有入口和隧道地址配置，等待复测。发布门禁保留失败记录。[首轮验收](https://github.com/mingeven/Forwardmax/actions/runs/46110407462) · [实际 cgroup 与失败证据](https://github.com/mingeven/Forwardmax/actions/runs/46111177224)
+Release 标签、两种架构的 OCI 配置标签和完整验收记录均对应源码 `c4a78c60384050da01b4bd52a8eaecf5077086f4`。发布记录的 AMD64 镜像配置摘要与实测镜像 ID 相同。已独立核对源码归档、元数据及 157 行原始 JSONL 的 SHA-256。[正式 Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.314) · [完整原始记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.314/phase031-acceptance.jsonl) · [资源报告](RESOURCE_BENCHMARK.md#v23314-正式资源数据) · [正式 CI](https://github.com/mingeven/Forwardmax/actions/runs/46116976495)
+
+镜像引用为 `ghcr.io/mingeven/forwardmax@sha256:55b84a82ebd6e31f47497e0cbc8b6cdb197e7ec7a3bcf5993feaf7e8ae15cdbd`。正式验收的四个节点位于 GitHub runner 的独立 IPv4 网络命名空间，延迟及误报率对应四轮已记录试验。[发布元数据](https://github.com/mingeven/Forwardmax/releases/download/v2.3.314/forwardmax-release.json)
+
+### 诊断与复测记录
+
+首轮 GitHub 验收通过原生 AMD64、ARM64 构建、Linux 兼容性和相关回归。runner 实际启用 2 核、1 GiB、无 swap 的 cgroup，四个 Agent 上线后，夹具设置未列在 Agent 上报地址中的主 IPv4 被主控拒绝。改用现有入口和隧道地址配置后，节点注册通过。发布门禁保留失败记录。[首轮验收](https://github.com/mingeven/Forwardmax/actions/runs/46110407462) · [实际 cgroup 与失败证据](https://github.com/mingeven/Forwardmax/actions/runs/46111177224)
 
 短程诊断复用通过原生检查的 AMD64 镜像。固定 cgroup 下，全部 120 条 TCP/UDP 规则通过实测路径、独立出口双向字节和唯一计量边界检查。批量配置初期部分 GOST 与 Guard 规则尚未上报，夹具等待本地动作和至少两个计量样本收敛后开始正式测量。短程诊断范围止于独立计量，不计入拥塞或持续运行验收。[短程四节点诊断](https://github.com/mingeven/Forwardmax/actions/runs/46112369767)
 

@@ -54,6 +54,24 @@ AMD64 同容器的实际 2 核、1 GiB 试验也追加了 150 轮、每轮约 2 
 
 控制网接口的收发字节统计包含 Agent 流量和同接口的协议开销。重连后按接口索引识别计数器重置。收发流量、SQLite 增长、吞吐和连接中断依据原始记录计算。控制网探测与业务传输分属两张隔离网。
 
-当前本地 cgroup 的 `cpu.max` 为 `400000 100000`，`memory.max` 为 `34359738368`，Docker 驱动为 `none`。预检退出，故没有本轮 60 分钟的 CPU、RSS、SQLite 增长、上报开销和连接中断实测数据。[本轮本地记录](evidence/phase031-local.jsonl)
+本地 cgroup 的 `cpu.max` 为 `400000 100000`，`memory.max` 为 `34359738368`，Docker 驱动为 `none`。本地预检退出，正式资源指标来自 GitHub runner 的实际配额。[本地预检原始记录](evidence/phase031-local.jsonl)
 
 GitHub 四节点短程验收实际读取 `cpu.max=200000 100000`，`memory.max=1073741824`，`memory.swap.max=0`。该次覆盖三类运行时、独立计量、出口故障、改路与拥塞。完整持续运行数据以正式候选工件为准。[短程原始工件](https://github.com/mingeven/Forwardmax/actions/runs/46116578090) · [正式候选](https://github.com/mingeven/Forwardmax/actions/runs/46116976495)
+
+对照提交 `dc428a4` 在同等实际配额下完成 3,600.33 秒长跑。24 条原 TCP 连接中断为 0，单路平均实测 7.000 至 7.053 Mbps，出口测得突增 11.997 Mbps。主控重启与 Agent 控制网重连期间流量持续，管理员退出后的突增事件写入 SQLite。该次作业随后因旧版 GOST 手动改路中断无关连接而失败。[对照组原始工件](https://github.com/mingeven/Forwardmax/actions/runs/46114909410) · [可公开核对的原始数据摘要](https://github.com/mingeven/Forwardmax/actions/runs/46120629791)
+
+对照组 120 个资源样本覆盖 3,570.74 秒，组内累计 CPU 时间 831.04 秒。组内内存峰值为 644,427,776 字节，进程 RSS 合计最大采样为 766,976 KiB。SQLite 主文件由 2,584,576 字节增长到 3,821,568 字节，WAL 由 4,206,552 字节增长到 4,243,632 字节。按接口索引处理重连后的计数器变化，四个 Agent 控制网双向共记录 310,518,979 字节，包含同接口协议开销。
+
+### v2.3.314 正式资源数据
+
+源码 `c4a78c6` 的正式验收使用实际 cgroup v2 `cpu.max=200000 100000`、`memory.max=1073741824`、`memory.swap.max=0`。五个容器 PID 均验证归属该组。24 路同一 TCP 连接持续 3,600.62 秒，收到的单路平均吞吐为 7.000 至 7.053 Mbps，瞬时升速场景的出口实测均值 11.998 Mbps。原连接中断数、OOM 和 OOM kill 均为 0。[完整原始记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.314/phase031-acceptance.jsonl)
+
+| 指标 | 正式验收实测 |
+| --- | --- |
+| CPU | 120 个采样点覆盖 3,570.07 秒，使用 791.71 CPU 秒，约为两核限额的 11.09% |
+| 内存 | cgroup 峰值 638.17 MiB，采样最大使用量 540.48 MiB，进程 RSS 合计最大采样 742.28 MiB |
+| SQLite | 主文件 2,605,056 → 3,829,760 字节，增长 1,224,704 字节。WAL 为 4,251,872 字节，SHM 为 32,768 字节 |
+| Agent 控制网 | 两入口与两出口双向合计 311,725,586 字节，约 0.699 Mbps。对重连前后的接口索引分别计算计数增量，包含控制接口协议开销 |
+| 最新规则采样间隔 | 120 条活动规则快照的最新间隔为 1,000 至 1,003 毫秒，中位数 1,001.5 毫秒 |
+
+进程 RSS 合计可以重复计算共享页，组内实际内存以 cgroup 为准。IPv4 业务接口与 Agent 控制接口分开观察。CPU、SQLite 和控制接口采样区间按首末周期样本计算，连接存活时长按单调时钟计算。[正式 CI](https://github.com/mingeven/Forwardmax/actions/runs/46116976495)

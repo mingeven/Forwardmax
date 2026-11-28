@@ -70,3 +70,9 @@ VPS 验收状态和测量方法见 [PHASE_02_ACCEPTANCE](PHASE_02_ACCEPTANCE.md)
 - 新增隔离 IPv4 测试拓扑、真实 TCP/UDP 负载发生器、独立出口计量、60 分钟 cgroup 验收、netem 分类试验和正式发布门禁。
 - 本地 Guard 套接字相关回归、类型检查、版本和英文目录检查通过。静态 Agent 在 AMD64 主机生成 AMD64、ARM64 工件。两项 INET_DIAG 用例因云内核限制跳过。
 - 本地 rootless Docker 无可用的 cgroup 驱动，完整隔离验收移至 GitHub Actions。短程诊断验证 120 条规则，双架构原生构建和 Linux 兼容性检查通过。发布状态及待补证据见 [验收记录](MONITORING_ACCEPTANCE.md)。
+
+## 2026-11-28 Phase 03.1 正式发布
+
+- 活动采样直接触发 Agent 上报。GOST 目标变更使用私有 Unix API 替换对应规则的监听，失败时还原此前服务。
+- 源码 `c4a78c60384050da01b4bd52a8eaecf5077086f4` 完成全部四节点及发布门禁。正式实测覆盖 120 条规则、2 核和 1 GiB 下 24 路 3,600.62 秒、0 条原连接中断。
+- 独立比对 Release 标签、双架构 OCI 标签和 AMD64 实测镜像 ID。发布清单覆盖并校验元数据、源码归档和完整原始记录。[发布与原始工件](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.314)

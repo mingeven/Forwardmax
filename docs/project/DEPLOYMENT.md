@@ -116,16 +116,17 @@ forwardmax_phase031 rollback '备份ID'
 
 回退后由有权限的来源检查管理员、数据及 HTTPS。需要重新开放测试节点接入时执行 `forwardmax_phase031 open`。
 
-## Phase 03.1 正式候选的维护命令
+## Phase 03.1 正式主控升级与回滚
 
-v2.3.314 的正式部署依赖四节点、netem、60 分钟实际配额及双架构 CI 均通过。当前继续使用上一节经过核验的 v2.3.313 测试包。正式工件可用后，在授权的测试主控上执行下面命令。将 `manifest_sha256` 设置为独立审核的 `SHA256SUMS` 文件哈希，并复核 `source_sha`、CI 及镜像摘要。
+下面命令适用于已经初始化、状态目录为 `/opt/forwardmax-lab` 的 SQLite 测试主控。命令锁定 v2.3.314 源码、镜像与发布清单，使用现有备份流程和共享 Caddy 站点。升级会短暂停止主控。保留输出的备份 ID。[正式发布](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.314) · [验收记录](MONITORING_ACCEPTANCE.md#phase-031-正式验收-v23314)
 
 ```bash
-(
+forwardmax_phase031_stable() (
   set -euo pipefail
   version=2.3.314
-  manifest_sha256='填写已审核的 SHA256SUMS 文件哈希'
-  [[ "$manifest_sha256" =~ ^[a-f0-9]{64}$ ]]
+  source_sha='c4a78c60384050da01b4bd52a8eaecf5077086f4'
+  image='ghcr.io/mingeven/forwardmax@sha256:55b84a82ebd6e31f47497e0cbc8b6cdb197e7ec7a3bcf5993feaf7e8ae15cdbd'
+  manifest_sha256='8ad43262c19e298cad80cdd4a575435e85a1d2a1e6228e04c4bb6f364f4b5228'
   work="$(mktemp -d)"
   trap 'rm -rf -- "$work"' EXIT
   cd "$work"
@@ -134,21 +135,31 @@ v2.3.314 的正式部署依赖四节点、netem、60 分钟实际配额及双架
     curl -4fsSL --proto '=https' --proto-redir '=https' --retry 3 "$base/$file" -o "$file"
   done
   printf '%s  %s\n' "$manifest_sha256" SHA256SUMS | sha256sum -c -
-  awk -v source="forwardmax-source-$version.tar.gz" '$2 == source || $2 == "forwardmax-release.json"' SHA256SUMS | sha256sum -c -
-  jq -e --arg version "$version" '
-    .channel == "stable" and .panel_version == $version and
-    (.source_sha | test("^[a-f0-9]{40}$")) and
-    (.image | test("^ghcr[.]io/mingeven/forwardmax@sha256:[a-f0-9]{64}$"))
-  ' forwardmax-release.json
+  awk -v source="forwardmax-source-$version.tar.gz" '
+    $2 == source || $2 == "forwardmax-release.json" {print; count++}
+    END {exit count != 2}
+  ' SHA256SUMS | sha256sum -c -
   tar -xzf "forwardmax-source-$version.tar.gz"
-  sudo bash "Forwardmax-$version/scripts/upgrade-forwardmax-vps.sh" \
-    "$(jq -r .image forwardmax-release.json)" "$(jq -r .source_sha forwardmax-release.json)"
+  scripts="Forwardmax-$version/scripts"
+  case "${1:-upgrade}" in
+    upgrade) sudo bash "$scripts/upgrade-forwardmax-vps.sh" "$image" "$source_sha" ;;
+    rollback|open) sudo bash "$scripts/install-forwardmax-lab.sh" "$@" ;;
+    *) printf '%s\n' 'Usage: forwardmax_phase031_stable [upgrade|rollback BACKUP_ID|open]' >&2; exit 2 ;;
+  esac
 )
+forwardmax_phase031_stable upgrade
 ```
 
-记录脚本输出的备份 ID。需回滚主控时，使用上一节同一状态目录的维护函数执行 `forwardmax_phase031 rollback '备份ID'`，校验数据库、登录与规则，然后按实验访问策略执行 `forwardmax_phase031 open`。已升级节点按维护窗口分别处理。
+主控回滚使用同一函数。替换备份 ID，核对数据库、登录和规则后恢复测试访问。新的 SSH 会话先加载上面的函数定义。
 
-systemd 测试节点升级前，保存当前 Agent、GOST 和 FXP 工件。升级入口复用该节点的 Token 与配置。确认主控已提供对应发布版本后逐台执行。
+```bash
+forwardmax_phase031_stable rollback '备份ID'
+forwardmax_phase031_stable open
+```
+
+### systemd 测试节点升级与回滚
+
+升级前保存已安装的 Agent、GOST 和 FXP 工件。升级入口复用该节点的 Token 与配置。确认主控已提供 Agent v2.2.222 后逐台执行。
 
 ```bash
 (
