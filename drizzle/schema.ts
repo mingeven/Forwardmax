@@ -927,6 +927,7 @@ export const agentTokens = table("agent_tokens", {
   id: serial("id"),
   token: text("token").notNull().unique(),
   discoveryRegistrationId: varchar("discoveryRegistrationId", { length: 64 }).unique(),
+  discoveryExitGroupId: int("discoveryExitGroupId"),
   firstOnlineAt: epoch("firstOnlineAt"),
   hostId: int("hostId"),
   description: text("description"),

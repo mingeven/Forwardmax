@@ -131,3 +131,23 @@ test("public enrollment API validates keys and identities and serves no secret i
   await assert.rejects(discovery.enrollDiscoveredAgent(config.key, "7".repeat(64), "blocked-owner"), { code: "FORBIDDEN" });
   await runtime.executeRaw('UPDATE users SET accountEnabled = ? WHERE id = ?', [true, 1]);
 });
+
+test("one exit group command stages independent Agents and leaves removed hosts outside the group", async () => {
+  const { createHostGroup, getHostGroupById, updateHostGroup } = await import("./repositories/hostGroupRepository");
+  const groupId = await createHostGroup({ name: "Isolated exits", userId: 1 });
+  const otherId = await createHostGroup({ name: "Other exits", userId: 1 });
+  const command = await tokens.createCaller(ctx()).configureDiscovery({ exitGroupId: groupId });
+  const other = await tokens.createCaller(ctx()).configureDiscovery({ exitGroupId: otherId });
+  assert.notEqual(command.key, other.key);
+  await assert.rejects(discovery.enrollDiscoveredAgent(command.key, "8".repeat(64), "bad scope", otherId), { code: "FORBIDDEN" });
+  const [first, second] = await Promise.all(["8", "9"].map(n => discovery.enrollDiscoveredAgent(command.key, n.repeat(64), "exit-" + n, groupId)));
+  assert.notEqual(first.token, second.token);
+  await assert.rejects(discovery.enrollDiscoveredAgent(other.key, "8".repeat(64), "wrong scope", otherId), { code: "FORBIDDEN" });
+  assert.deepEqual((await getHostGroupById(groupId))?.hostIds, []);
+  const a = await register(first.token, "8".repeat(64));
+  const b = await register(second.token, "9".repeat(64));
+  assert.deepEqual((await getHostGroupById(groupId))?.hostIds, [a.hostId, b.hostId]);
+  await updateHostGroup(groupId, { name: "Isolated exits", hostIds: [b.hostId] });
+  await register(first.token, "8".repeat(64));
+  assert.deepEqual((await getHostGroupById(groupId))?.hostIds, [b.hostId]);
+});

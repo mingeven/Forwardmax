@@ -12,12 +12,14 @@ import { resolvePanelUrl } from "./agentPanelUrl";
 import { getMigratedToPanelUrl } from "./panelMigrationAgentState";
 import { managementAsset } from "./managementAssets";
 import { pruneMapEntries, setBoundedMapValue } from "./boundedCache";
+import { appendEnrolledExitGroupMember, getHostGroupById } from "./repositories/hostGroupRepository";
 
 const SETTING = "agentDiscoveryConfig";
 type DiscoveryConfig = { key: string; enabled: boolean; userId: number };
+const discoverySetting = (exitGroupId?: number) => exitGroupId ? `exit-enrollment:v1:${exitGroupId}` : SETTING;
 
-async function readConfig(): Promise<DiscoveryConfig | null> {
-  const value = await getSetting(SETTING);
+async function readConfig(setting: string): Promise<DiscoveryConfig | null> {
+  const value = await getSetting(setting);
   if (!value) return null;
   const config = JSON.parse(value) as DiscoveryConfig;
   if (!/^[a-f0-9]{64}$/.test(config.key) || !Number.isInteger(config.userId)) throw new Error("Invalid discovery configuration");
@@ -26,23 +28,29 @@ async function readConfig(): Promise<DiscoveryConfig | null> {
 
 // Discovery keys only authorize enrollment. They never enter the Agent token
 // table and cannot authenticate heartbeats, configuration pulls or reports.
-export async function configureAgentDiscovery(userId: number, input: { enabled?: boolean; rotate?: boolean } = {}) {
-  return withKeyedTaskLock(SETTING, async () => {
-    let config = await readConfig();
+export async function configureAgentDiscovery(userId: number, input: { enabled?: boolean; rotate?: boolean; exitGroupId?: number } = {}) {
+  const setting = discoverySetting(input.exitGroupId);
+  return withKeyedTaskLock(setting, async () => {
+    if (input.exitGroupId) {
+      const group = await getHostGroupById(input.exitGroupId);
+      if (!group?.isEnabled || group.userId !== userId) throw new TRPCError({ code: "FORBIDDEN", message: "请先创建当前管理员的启用主机组" });
+    }
+    let config = await readConfig(setting);
     if (!config) config = { key: randomBytes(32).toString("hex"), enabled: true, userId };
     if (input.rotate) config = { ...config, key: randomBytes(32).toString("hex"), userId };
     if (input.enabled !== undefined) config.enabled = input.enabled;
     // Only an explicit enable/rotation transfers enrollment ownership.
     if (input.enabled === true) config.userId = userId;
-    await setSetting(SETTING, JSON.stringify(config));
+    await setSetting(setting, JSON.stringify(config));
     return { enabled: config.enabled, key: config.key };
   });
 }
 
-export async function enrollDiscoveredAgent(key: string, registrationId: string, hostname: string) {
+export async function enrollDiscoveredAgent(key: string, registrationId: string, hostname: string, exitGroupId?: number) {
   if (!/^[a-f0-9]{64}$/.test(registrationId)) throw new TRPCError({ code: "BAD_REQUEST", message: "Invalid registration identity" });
-  return withKeyedTaskLock(SETTING, async () => {
-    const config = await readConfig();
+  const setting = discoverySetting(exitGroupId);
+  return withKeyedTaskLock(setting, async () => {
+    const config = await readConfig(setting);
     const hash = (value: string) => createHash("sha256").update(value).digest();
     if (!config?.enabled || !timingSafeEqual(hash(key), hash(config.key))) {
       throw new TRPCError({ code: "FORBIDDEN", message: "自动发现已关闭或接入密钥无效" });
@@ -50,6 +58,10 @@ export async function enrollDiscoveredAgent(key: string, registrationId: string,
     const owner = await getUserById(config.userId);
     if (!owner || owner.role !== "admin" || owner.accountEnabled === false) {
       throw new TRPCError({ code: "FORBIDDEN", message: "自动发现的管理员账户不可用，请重新开启自动发现" });
+    }
+    if (exitGroupId) {
+      const group = await getHostGroupById(exitGroupId);
+      if (!group?.isEnabled || group.userId !== config.userId) throw new TRPCError({ code: "FORBIDDEN", message: "出口设备组不可用" });
     }
     const result = await withDatabaseTransaction(async () => {
       const db = await getDb();
@@ -59,18 +71,27 @@ export async function enrollDiscoveredAgent(key: string, registrationId: string,
       const existing = (await db.select().from(agentTokens)
         .where(eq(agentTokens.discoveryRegistrationId, registrationId)).limit(1))[0];
       if (existing) {
-        if (existing.userId !== config.userId) throw new TRPCError({ code: "FORBIDDEN", message: "Registration identity belongs to another administrator" });
+        if (existing.userId !== config.userId || (existing.discoveryExitGroupId ?? null) !== (exitGroupId ?? null)) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Registration identity belongs to another enrollment scope" });
+        }
         return { token: existing.token };
       }
       const name = String(hostname || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 120);
       const token = randomBytes(32).toString("hex");
       await createAgentToken({ token, userId: config.userId, discoveryRegistrationId: registrationId,
+        discoveryExitGroupId: exitGroupId,
         description: name || `Agent-${registrationId.slice(0, 8)}` });
       return { token };
     });
     invalidateAgentAuthTokenCandidates();
     return result;
   });
+}
+
+export async function attachFirstDiscoveredExit(token: { discoveryExitGroupId: number | null; firstOnlineAt: Date | null; userId: number }, hostId: number) {
+  if (token.discoveryExitGroupId && !token.firstOnlineAt) {
+    await appendEnrolledExitGroupMember(token.discoveryExitGroupId, hostId, token.userId);
+  }
 }
 
 export function registerAgentDiscoveryRoutes(router: Router) {
@@ -100,7 +121,11 @@ export function registerAgentDiscoveryRoutes(router: Router) {
       if (typeof req.body?.registrationId !== "string" || typeof req.body?.hostname !== "string" || req.body.hostname.length > 256) {
         res.status(400).json({ error: "Invalid enrollment request" }); return;
       }
-      res.json(await enrollDiscoveredAgent(auth.slice(7), req.body.registrationId, req.body.hostname));
+      const exitGroupId = req.body?.exitGroupId;
+      if (exitGroupId !== undefined && (!Number.isInteger(exitGroupId) || exitGroupId <= 0 || exitGroupId > 2_147_483_647)) {
+        res.status(400).json({ error: "Invalid exit group" }); return;
+      }
+      res.json(await enrollDiscoveredAgent(auth.slice(7), req.body.registrationId, req.body.hostname, exitGroupId));
     } catch (error) {
       const status = error instanceof TRPCError ? (error.code === "BAD_REQUEST" ? 400 : 403) : 500;
       res.status(status).json({ error: error instanceof TRPCError ? error.message : "Agent enrollment failed" });

@@ -3,7 +3,7 @@ import * as db from "./db";
 import { AGENT_VERSION } from "./_core/systemRouter";
 import { AGENT_ASSET_NAME_SET, getBundledAgentAssetPath, hashBundledAgentAsset } from "./agentAssets";
 import { registerMimicBuildCacheRoutes } from "./mimicBuildCache";
-import { registerAgentDiscoveryRoutes } from "./agentDiscovery";
+import { attachFirstDiscoveredExit, registerAgentDiscoveryRoutes } from "./agentDiscovery";
 import { appendPanelLog } from "./_core/panelLogger";
 import { generateInstallScript } from "./agentInstallScripts";
 import { registerAgentEventClient, unregisterAgentEventClient, supersedeAgentEventClient } from "./agentEvents";
@@ -480,6 +480,7 @@ agentApiRouter.post("/api/agent/register", async (req: Request, res: Response) =
         isOnline: true,
         lastHeartbeat: new Date(),
       });
+      await attachFirstDiscoveredExit(agentToken, existingHost.id);
       await db.markAgentTokenUsed(token, existingHost.id, existingHost.lastHeartbeat ? existingHost.createdAt : new Date());
       if (entryChanged) {
         const updatedHost = await db.getHostById(existingHost.id);
@@ -524,6 +525,7 @@ agentApiRouter.post("/api/agent/register", async (req: Request, res: Response) =
       userId: agentToken.userId,
     });
 
+    await attachFirstDiscoveredExit(agentToken, hostId);
     await db.markAgentTokenUsed(token, hostId);
     await claimAgentInstallation(hostId, installationId);
     prepareAgentDesiredStateResync(hostId);

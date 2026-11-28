@@ -5,7 +5,8 @@ import {
   type InsertHostGroup,
   type InsertHostGroupMember,
 } from "../../drizzle/schema";
-import { executeRaw, getDb, insertAndGetId, nowDate, queryRaw } from "../dbRuntime";
+import { executeRaw, getDb, insertAndGetId, nowDate, queryRaw, withDatabaseTransaction } from "../dbRuntime";
+import { withKeyedTaskLock } from "../keyedTaskLock";
 import { inList, quoteIdentifier } from "../dbCompat";
 
 export type HostGroupInput = {
@@ -133,6 +134,15 @@ export async function getHostGroupById(id: number) {
   return mapHostGroup(rows[0], membersByGroup.get(id) || []);
 }
 
+export async function appendEnrolledExitGroupMember(groupId: number, hostId: number, ownerId: number) {
+  return withKeyedTaskLock(`exit-enrollment-group:${groupId}`, () => withDatabaseTransaction(async () => {
+    const group = await getHostGroupById(groupId);
+    if (!group?.isEnabled || group.userId !== ownerId || group.hostIds.includes(hostId)) return;
+    const sortOrder = (group.members.at(-1)?.sortOrder ?? -1) + 1;
+    await insertAndGetId("host_group_members", { groupId, hostId, sortOrder });
+  }));
+}
+
 export async function createHostGroup(input: HostGroupInput) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -150,16 +160,18 @@ export async function createHostGroup(input: HostGroupInput) {
 }
 
 export async function updateHostGroup(id: number, input: Omit<HostGroupInput, "userId">) {
-  const db = await getDb();
-  if (!db) return;
-  const payload: Partial<InsertHostGroup> = {
-    name: input.name.trim(),
-    isEnabled: input.isEnabled !== false,
-    updatedAt: nowDate(),
-  };
-  if (input.sortOrder !== undefined) payload.sortOrder = normalizeSortOrder(input.sortOrder);
-  await db.update(hostGroups).set(payload).where(eq(hostGroups.id, id));
-  await replaceHostGroupMembers(id, input.hostIds || []);
+  return withKeyedTaskLock(`exit-enrollment-group:${id}`, () => withDatabaseTransaction(async () => {
+    const db = await getDb();
+    if (!db) return;
+    const payload: Partial<InsertHostGroup> = {
+      name: input.name.trim(),
+      isEnabled: input.isEnabled !== false,
+      updatedAt: nowDate(),
+    };
+    if (input.sortOrder !== undefined) payload.sortOrder = normalizeSortOrder(input.sortOrder);
+    await db.update(hostGroups).set(payload).where(eq(hostGroups.id, id));
+    await replaceHostGroupMembers(id, input.hostIds || []);
+  }));
 }
 
 export async function deleteHostGroup(id: number) {

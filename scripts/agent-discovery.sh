@@ -6,11 +6,14 @@ umask 077
 PANEL_URL="${PANEL_URL:-${PANEL_URL_DEFAULT:-}}"
 PANEL_URL="${PANEL_URL%/}"
 DISCOVERY_KEY="${1:-}"
+EXIT_GROUP_ID="${FORWARDMAX_EXIT_GROUP_ID:-0}"
 CONFIG_DIR="${FORWARDX_DISCOVERY_CONFIG_DIR:-/etc/forwardx/agent}"
 LEGACY_CONFIG_DIR="${FORWARDX_DISCOVERY_LEGACY_CONFIG_DIR:-/etc/forwardx-agent}"
 if [ "$(id -u)" != 0 ]; then echo '[错误] 请使用 root 执行安装命令'; exit 1; fi
 if [[ ! "$DISCOVERY_KEY" =~ ^[a-f0-9]{64}$ ]]; then echo '[错误] 自动发现密钥无效'; exit 1; fi
+if [[ ! "$EXIT_GROUP_ID" =~ ^(0|[1-9][0-9]{0,9})$ ]] || (( EXIT_GROUP_ID > 2147483647 )); then echo '[错误] 出口设备组编号无效'; exit 1; fi
 case "$PANEL_URL" in http://*|https://*) ;; *) echo '[错误] 面板地址无效'; exit 1 ;; esac
+if [[ "$EXIT_GROUP_ID" != 0 && "$PANEL_URL" != https://* ]]; then echo '[错误] 出口设备组安装需要 HTTPS 面板地址'; exit 1; fi
 shift
 fwx_agent_proxy_args install "$@" || exit 1
 if ! command -v jq >/dev/null 2>&1; then
@@ -29,6 +32,10 @@ WORK="$(mktemp -d "$CONFIG_DIR/.discovery.XXXXXX")"
 cleanup() { rm -f "$WORK/auth" "$WORK/payload" "$WORK/response" "$WORK/state" "$WORK/install.sh"; rmdir "$WORK"; }
 trap cleanup EXIT
 STATE="$CONFIG_DIR/discovery.json"
+matching_discovery_state() {
+  [ -f "$STATE" ] && jq -e --arg panel "$PANEL_URL" --argjson group "$EXIT_GROUP_ID" \
+    '.panelUrl == $panel and (.exitGroupId // 0) == $group' "$STATE" >/dev/null
+}
 AGENT_TOKEN=''
 # An already configured machine must keep its original identity and rules.
 for file in "$CONFIG_DIR/config.json" "$LEGACY_CONFIG_DIR/config.json"; do
@@ -37,7 +44,7 @@ for file in "$CONFIG_DIR/config.json" "$LEGACY_CONFIG_DIR/config.json"; do
     [ -z "$AGENT_TOKEN" ] || break
   fi
 done
-if [ -z "$AGENT_TOKEN" ] && [ -f "$STATE" ] && [ "$(jq -r '.panelUrl // empty' "$STATE")" = "$PANEL_URL" ]; then
+if [ -z "$AGENT_TOKEN" ] && matching_discovery_state; then
   AGENT_TOKEN="$(jq -r '.token // empty' "$STATE")"
 fi
 # Fetch the installer before reserving credentials. Failed downloads leave the
@@ -47,28 +54,28 @@ curl -4fsS --connect-timeout 15 --max-time 120 "$PANEL_URL/api/agent/install.sh"
 bash -n "$WORK/install.sh"
 if [ -z "$AGENT_TOKEN" ]; then
   REGISTRATION_ID=''
-  if [ -f "$STATE" ] && [ "$(jq -r '.panelUrl // empty' "$STATE")" = "$PANEL_URL" ]; then
+  if matching_discovery_state; then
     REGISTRATION_ID="$(jq -r '.registrationId // empty' "$STATE")"
   fi
   if [[ ! "$REGISTRATION_ID" =~ ^[a-f0-9]{64}$ ]]; then
     REGISTRATION_ID="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
     [[ "$REGISTRATION_ID" =~ ^[a-f0-9]{64}$ ]] || exit 1
-    jq -n --arg panelUrl "$PANEL_URL" --arg registrationId "$REGISTRATION_ID" \
-      '{panelUrl:$panelUrl,registrationId:$registrationId}' > "$WORK/state"
+    jq -n --arg panelUrl "$PANEL_URL" --arg registrationId "$REGISTRATION_ID" --argjson group "$EXIT_GROUP_ID" \
+      '{panelUrl:$panelUrl,registrationId:$registrationId,exitGroupId:$group}' > "$WORK/state"
     chmod 600 "$WORK/state"
     mv -f "$WORK/state" "$STATE"
   fi
   printf 'header = "Authorization: Bearer %s"\n' "$DISCOVERY_KEY" > "$WORK/auth"
-  jq -n --arg registrationId "$REGISTRATION_ID" --arg hostname "$(hostname | cut -c1-120)" \
-    '{registrationId:$registrationId,hostname:$hostname}' > "$WORK/payload"
+  jq -n --arg registrationId "$REGISTRATION_ID" --arg hostname "$(hostname | cut -c1-120)" --argjson group "$EXIT_GROUP_ID" \
+    '{registrationId:$registrationId,hostname:$hostname} + (if $group == 0 then {} else {exitGroupId:$group} end)' > "$WORK/payload"
   if ! curl -4fsS --connect-timeout 15 --max-time 60 --config "$WORK/auth" \
     -H 'Content-Type: application/json' --data-binary "@$WORK/payload" \
     "$PANEL_URL/api/agent/discover" -o "$WORK/response"; then
     echo '[错误] 自动发现注册失败；请检查面板地址、接入开关与安装指令。可使用同一指令重试。'; exit 1
   fi
   AGENT_TOKEN="$(jq -er '.token | select(type == "string" and test("^[a-f0-9]{64}$"))' "$WORK/response")"
-  jq -n --arg panelUrl "$PANEL_URL" --arg registrationId "$REGISTRATION_ID" --arg token "$AGENT_TOKEN" \
-    '{panelUrl:$panelUrl,registrationId:$registrationId,token:$token}' > "$WORK/state"
+  jq -n --arg panelUrl "$PANEL_URL" --arg registrationId "$REGISTRATION_ID" --arg token "$AGENT_TOKEN" --argjson group "$EXIT_GROUP_ID" \
+    '{panelUrl:$panelUrl,registrationId:$registrationId,token:$token,exitGroupId:$group}' > "$WORK/state"
   chmod 600 "$WORK/state"
   mv -f "$WORK/state" "$STATE"
   echo '[信息] 自动发现注册成功，继续安装 Agent；上线后会自动出现在面板。'
