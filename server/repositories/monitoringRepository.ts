@@ -33,7 +33,7 @@ type Tunnel = { id: number; name: string; entryGroupId: number | null; exitGroup
 
 async function inventory() {
   return metadataCache.get("inventory", { ttlMs: 6000 }, async () => {
-    const [rawHosts, rules, tunnels, businesses, groups, groupMembers, hopRows, exitRows, hostGroups] = await Promise.all([
+    const [rawHosts, rawRules, rawTunnels, businesses, groups, groupMembers, hopRows, exitRows, hostGroups] = await Promise.all([
       db.getHosts(),
       queryRaw<RuleMetadata>(`SELECT ${names("id", "hostId", "tunnelId", "forwardGroupId", "forwardGroupRuleId", "isForwardGroupTemplate", "isEnabled", "isRunning", "name", "forwardType", "protocol", "targetIp", "targetPort", "monitoringBusinessId", "pendingDelete", "runtimeDiagnostic")} FROM ${q("forward_rules")} WHERE ${q("pendingDelete")} = FALSE ORDER BY ${q("id")} LIMIT 4097`),
       queryRaw<Tunnel>(`SELECT ${names("id", "name", "entryGroupId", "exitGroupId", "entryHostId", "exitHostId", "mode", "rateLimitMbps", "isEnabled", "connectHost", "createdAt", "loadBalanceEnabled", "connectionDirection", "forwardxVersion", "listenPort")} FROM ${q("tunnels")} ORDER BY ${q("id")} LIMIT 1024`),
@@ -48,7 +48,10 @@ async function inventory() {
       id: Number(host.id), name: String(host.name), isOnline: host.isOnline, lastHeartbeat: host.lastHeartbeat,
       agentVersion: host.agentVersion, config: readMonitoringCapacity(host.monitoringConfig),
     }));
-    const configs = new Map(groups.map(group => [group.id, group]));
+    // PostgreSQL returns raw BIGSERIAL identities as strings, while configuration and live telemetry use numbers.
+    const rules = rawRules.map(rule => ({ ...rule, id: Number(rule.id) }));
+    const tunnels = rawTunnels.map(tunnel => ({ ...tunnel, id: Number(tunnel.id) }));
+    const configs = new Map(groups.map(group => [Number(group.id), group]));
     const groupHostIds = new Map<number, number[]>();
     for (const { groupId, hostId, memberType } of groupMembers) {
       if (memberType !== "host" || !bool(configs.get(groupId)?.isEnabled)) continue;
@@ -70,7 +73,7 @@ async function inventory() {
     const entries = new Map(tunnels.map(tunnel => [tunnel.id, positiveIds([tunnel.entryHostId, ...(configs.get(Number(tunnel.entryGroupId))?.groupMode === "entry" ? groupHostIds.get(Number(tunnel.entryGroupId)) ?? [] : [])])]));
     const exits = new Map(tunnels.map(tunnel => [tunnel.id, positiveIds([tunnel.exitHostId, ...(extraExits.get(tunnel.id) ?? []), ...(groupHostIds.get(Number(tunnel.exitGroupId)) ?? [])])]));
     const contexts = await db.getForwardRuleTrafficContextsByIds(rules.slice(0, maxRules).map(rule => rule.id));
-    const businessRows = businesses.map(business => ({ ...business, enabled: bool(business.enabled) }));
+    const businessRows = businesses.map(business => ({ ...business, id: Number(business.id), enabled: bool(business.enabled) }));
     return {
       hosts, tunnels, rules: rules.slice(0, maxRules), businesses: businessRows, entries, exits, hops, extraExits,
       hiddenRules: new Set(positiveIds(groupMembers.map(member => member.ruleId))),

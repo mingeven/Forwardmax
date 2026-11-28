@@ -36,8 +36,10 @@ for (const kind of ["mysql", "postgresql"] as const) {
         await ensureDatabaseSchema();
         await r.executeRaw("INSERT INTO users (id,username,password,role) VALUES (1,'fixture','fixture','admin')");
         await r.executeRaw("INSERT INTO hosts (id,name,ip,userId,monitoringConfig) VALUES (10,'entry','192.0.2.10',1,?)", ['{"ratedIn":50}']);
+        await r.executeRaw("INSERT INTO hosts (id,name,ip,userId) VALUES (11,'exit','192.0.2.11',1)");
+        await r.executeRaw("INSERT INTO tunnels (id,name,userId,entryHostId,exitHostId,mode,connectHost,listenPort) VALUES (50,'fixture tunnel',1,10,11,'forwardx','192.0.2.11',18050)");
         await r.executeRaw("INSERT INTO monitoring_businesses (id,code,name) VALUES (20,'LAB','Monitor')");
-        await r.executeRaw("INSERT INTO forward_rules (id,hostId,userId,name,sourcePort,targetIp,targetPort,monitoringBusinessId) VALUES (30,10,1,'stream',8000,'192.0.2.30',8001,20)");
+        await r.executeRaw("INSERT INTO forward_rules (id,hostId,userId,name,sourcePort,targetIp,targetPort,monitoringBusinessId,tunnelId) VALUES (30,10,1,'stream',8000,'192.0.2.30',8001,20,50)");
         await r.executeRaw("INSERT INTO monitoring_events (id,businessId,ruleId,hostId,type,details) VALUES (40,20,30,10,'bandwidth_burst',?)", ['{"instanceId":30}']);
         await saveBalancingConfig(balancingConfig.parse({mode:'shadow',
           groups:[{id:1,name:'entry',role:'entry',members:[{hostId:10}]},{id:2,name:'exit',role:'exit',members:[{hostId:11}]}],
@@ -73,15 +75,17 @@ for (const kind of ["mysql", "postgresql"] as const) {
         try {
           assert.equal((await readBalancingConfig()).mode, 'shadow');
           const telemetry = await getBalancingTelemetry([10, 11], [50], [30]);
-          assert.ok(telemetry.hosts.some(host => host.id === 10));
+          assert.deepEqual(telemetry.hosts.map(host => host.id).sort(), [10, 11]);
+          assert.equal(telemetry.rules[0]?.id, 30);
+          assert.equal(telemetry.rules[0]?.business?.id, 20);
+          assert.equal(telemetry.tunnels[0]?.id, 50);
           await runBalancingCycle();
           const status = balancingStatus();
           assert.equal(status.state, 'ready');
-          assert.equal(status.latest.nodes[0].id, 10);
           assert.equal(status.latest.capacity['node:10'], null);
           assert.equal(status.latest.decisions[0].proposed, null);
-          assert.ok(status.latest.decisions[0].alternatives[0].reasons.includes('probe-unavailable') ||
-            status.latest.decisions[0].alternatives[0].reasons.includes('path-unverified'));
+          assert.ok(status.latest.decisions[0].alternatives[0].reasons.includes('probe-unavailable'),
+            JSON.stringify(status.latest.decisions[0].alternatives[0].reasons));
           assert.equal((await readDecisionLogs())[0].outcome[0].ruleId, 30);
           console.log('shadow telemetry and decision persistence verified');
         } finally { await r.closeDatabase(); }
