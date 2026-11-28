@@ -8,58 +8,23 @@ permissions:
 jobs:
   diagnose:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 46111278730
-          name: tested-image-amd64
-          path: ${{ runner.temp }}/tested-amd64
-      - name: Load the previously validated image
-        working-directory: ${{ runner.temp }}/tested-amd64
-        run: |
-          set -euo pipefail
-          sha256sum -c amd64.sha256
-          docker load --input amd64.tar
-          sudo modprobe inet_diag
-          sudo modprobe tcp_diag
-      - name: Check enrollment and accounting only
-        env:
-          FORWARDMAX_PHASE031_DISPOSABLE: "1"
-        run: |
-          set -euo pipefail
-          node --input-type=module <<'NODE'
-          import assert from "node:assert/strict";
-          import fs from "node:fs";
-          const path = "scripts/test-phase031-acceptance.mjs";
-          const script = fs.readFileSync(path, "utf8");
-          const start = script.indexOf('  stage = "soak";', script.indexOf('let stage = "preflight";'));
-          const end = script.indexOf('\n} catch (error)', start);
-          assert.ok(start > 0 && end > start);
-          fs.writeFileSync(path, script.slice(0, start) +
-            '  evidence("diagnostic-accounting", { result: "short-pilot-only" });' + script.slice(end));
-          NODE
-          node scripts/test-phase031-acceptance.mjs forwardmax:ci b658a0180f9c931a7a82f821481bcf48a12a6583 "$RUNNER_TEMP/phase031-pilot.jsonl"
-      - name: Render isolated diagnostic outcome
-        if: always()
-        run: |
-          report="$RUNNER_TEMP/phase031-pilot.jsonl"
-          if [[ -s "$report" ]]; then
-            jq -c 'select(.stage == "cgroup" or .stage == "result" or .stage == "diagnostic-accounting")' "$report" |
-              while IFS= read -r line; do
-                printf '::warning title=Phase 03.1 diagnostic only::%s\n' "${line//%/%25}"
-              done
-          fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
+          run-id: 46112168015
           name: phase031-diagnostic-only
-          path: ${{ runner.temp }}/phase031-pilot.jsonl
-          if-no-files-found: ignore
+          path: ${{ runner.temp }}/report
+      - name: Group coverage by provider and entry
+        run: |
+          set -euo pipefail
+          jq -scr '
+            (map(select(.stage == "configured"))[0].rules | INDEX(.id | tostring)) as $configured |
+            (map(select(.stage == "accounting-snapshot-on-failure"))[0].rules
+             | map(. + {provider:$configured[(.id|tostring)].source, entry:$configured[(.id|tostring)].entry})
+             | group_by([.provider,.entry,.status]))[] |
+            {provider:.[0].provider,entry:.[0].entry,status:.[0].status,count:length,
+              examples:(.[0:2] | map({id,at,source,isEnabled,isRunning,diagnostic}))}
+          ' "$RUNNER_TEMP/report/phase031-pilot.jsonl" |
+          while IFS= read -r line; do printf '::warning title=Phase 03.1 provider coverage::%s\n' "${line//%/%25}"; done
