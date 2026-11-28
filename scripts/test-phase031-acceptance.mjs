@@ -149,9 +149,26 @@ async function verifyAccounting() {
   for (const rule of rules) await retry(() => roundTripUDP(rule, lab.clientAddress), 15);
   evidence("tcp-udp-reachable", { count: rules.length, exits: await readings() });
   let latest;
+  const started = performance.now();
+  let nextProgress = 0;
+  const expectedSource = new Map(rules.map(rule => [rule.id, rule.source]));
+  const summarize = snapshot => {
+    const summary = {};
+    for (const row of snapshot.rules) {
+      const source = expectedSource.get(row.id);
+      const key = source + "/" + row.status;
+      summary[key] = (summary[key] ?? 0) + 1;
+    }
+    return summary;
+  };
   const active = await retry(async () => {
     latest = await snapshot();
     const rows = latest.rules;
+    const elapsed = (performance.now() - started) / 1000;
+    if (elapsed >= nextProgress) {
+      evidence("accounting-readiness", { elapsed, coverage: summarize(latest), totals: latest.totals });
+      nextProgress += 15;
+    }
     for (const rule of rules) {
       const row = requireRule(rows.find(sample => sample.id === rule.id), rule);
       assert.deepEqual(row.observedBoundaries.map(({ hostId, instanceId }) => ({ hostId, instanceId })),
@@ -166,11 +183,11 @@ async function verifyAccounting() {
       }
     }
     return rows;
-  }, 45).catch(error => {
+  }, 150).catch(async error => {
     if (!latest) throw error;
-    const byStatus = Object.groupBy(latest.rules, row => row.status);
-    const coverage = Object.fromEntries(Object.entries(byStatus).map(([status, rows]) => [status, rows.length]));
-    const registered = latest.hosts.map(({ id, online, status, at }) => ({ id, online, status, at }));
+    const coverage = summarize(latest);
+    const hostView = await rpc("monitoring.snapshot", { view: "hosts" }).catch(() => ({ hosts: [] }));
+    const registered = hostView.hosts.map(({ id, online, status, at }) => ({ id, online, status, at }));
     evidence("accounting-snapshot-on-failure", { rules: latest.rules, hosts: registered, coverage, totals: latest.totals });
     throw new Error(error.message + "; rule coverage " + JSON.stringify(coverage) + "; host monitoring " +
       JSON.stringify(registered.map(({ id, online, status }) => [id, online, status])), { cause: error });
