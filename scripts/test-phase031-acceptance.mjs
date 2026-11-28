@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createShadowChecks } from "./phase04-shadow.mjs";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
@@ -23,6 +24,7 @@ const admin = { username: "phase031@fixture.invalid", password: randomBytes(24).
 let lab;
 let workload;
 let cookie = "";
+let shadow;
 
 async function rpc(route, json, method = "GET") {
   const headers = { "content-type": "application/json" };
@@ -92,6 +94,8 @@ async function prepare() {
       assert.ok(Number(tunnel.id) > 0);
       assert.equal(Number(tunnel.listenPort), listenPort);
       tunnels.set(entry.id + ":" + exit.id, Number(tunnel.id));
+      exit.tunnelIds ??= new Map();
+      exit.tunnelIds.set(entry.id, Number(tunnel.id));
       exit.tunnelPorts ??= new Map();
       exit.tunnelPorts.set(entry.id, Number(tunnel.listenPort));
     }
@@ -260,6 +264,7 @@ async function soak() {
   let panelRestarted = false;
   let agentReconnected = false;
   let burstEnded = false;
+  let shadowFailureChecked = false;
   let next = 0;
   while (performance.now() - started < soakSeconds * 1000) {
     const elapsed = (performance.now() - started) / 1000;
@@ -288,10 +293,17 @@ async function soak() {
     if (!agentReconnected && elapsed >= 600) {
       await lab.reconnect(lab.entry[1], async () => {
         const streams = workload.snapshot();
-        await wait(20_000);
+        await wait(shadow ? 35_000 : 20_000);
+        await shadow?.checkOffline();
         evidence("control-disconnected", { hostId: lab.entry[1].id, streams: sameConnections(streams) });
       });
       agentReconnected = true;
+    }
+    if (shadow && !shadowFailureChecked && elapsed >= 900) {
+      const streams = workload.snapshot();
+      await shadow.checkFailure();
+      sameConnections(streams);
+      shadowFailureChecked = true;
     }
     if (elapsed >= next) {
       evidence("soak-sample", { elapsed, streams: workload.snapshot(), resources: await lab.resources(), exits: await readings() });
@@ -487,8 +499,14 @@ try {
   for (const rule of rules.slice(0, 24)) await workload.open(rule, 7);
   stage = "netem";
   await verifyCongestion();
+  if (process.env.FORWARDMAX_PHASE04_SHADOW === "1") {
+    stage = "shadow-prepare";
+    shadow = createShadowChecks({ lab, rules, rpc, post, evidence });
+    await shadow.configure();
+  }
   stage = "soak";
   await soak();
+  await shadow?.finish();
   evidence("result", { result: "passed", source: revision });
 } catch (error) {
   evidence("result", { result: "failed", check: stage, error: error.message, source: revision });

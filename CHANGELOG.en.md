@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+## [2.3.315] - 2026-11-28
+
+- Add shadow-only balancing, shared capacity reservations, IPv4 path recommendations, and replay.
+- Panel `2.3.315`, Agent `2.2.222`, ForwardX FXP runtime `2.2.124`.
+
 ## [2.3.314] - 2026-11-28
 
 - Bind and dial over IPv4 in Guard and report next hops from established TCP sockets.
