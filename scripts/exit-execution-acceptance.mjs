@@ -19,7 +19,7 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
       loadBalanceEnabled: true, loadBalanceStrategy: "fallback", loadBalanceExits: [{ hostId: secondary.id, connectHost: secondary.ip }] });
     const port = 20125 + index;
     const rule = await post("rules.create", { name: "TCP admission fixture " + index, hostId: entry.id, tunnelId: tunnel.id,
-      protocol: "tcp", sourcePort: port, targetIp: primary.ip, targetPort: 31119 });
+      forwardType: "gost", protocol: "tcp", sourcePort: port, targetIp: primary.ip, targetPort: 31119 });
     entries.push({ entry, tunnelId: tunnel.id, ruleId: rule.id, port });
   }
   const config = (drain = false) => ({ mode: "isolated", tunnels: entries.map(row => ({
@@ -34,7 +34,7 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
     assert.equal(status.entries.length, 2);
     for (const row of status.entries) {
       const limits = row.policies[0].policy.exits;
-      assert.ok(limits[1].limit > 0, "backup needs real availability and a fresh Agent probe");
+      assert.ok(limits[1].limit > 0, "backup needs real availability and a fresh Agent probe " + JSON.stringify(limits));
       assert.equal(limits[0].limit > 0, !drain);
     }
     return status.entries;
