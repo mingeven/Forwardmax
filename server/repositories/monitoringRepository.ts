@@ -29,14 +29,14 @@ type RuleMetadata = {
 type Business = { id: number } & Omit<z.infer<typeof monitoringBusinessInput>, "ruleIds">;
 type HostRow = { id: number; name: string; isOnline: boolean; lastHeartbeat: Date | null; agentVersion: string | null; monitoringConfig?: string | null };
 type HostGroupRow = { id: number; name: string; hostIds: number[] };
-type Tunnel = { id: number; name: string; entryGroupId: number | null; exitGroupId: number | null; entryHostId: number; exitHostId: number; mode: string; rateLimitMbps: number; isEnabled: unknown };
+type Tunnel = { id: number; name: string; entryGroupId: number | null; exitGroupId: number | null; entryHostId: number; exitHostId: number; mode: string; rateLimitMbps: number; isEnabled: unknown; connectHost: string | null; updatedAt: number | Date; loadBalanceEnabled: unknown };
 
 async function inventory() {
   return metadataCache.get("inventory", { ttlMs: 6000 }, async () => {
     const [rawHosts, rules, tunnels, businesses, groups, groupMembers, hopRows, exitRows, hostGroups] = await Promise.all([
       db.getHosts(),
       queryRaw<RuleMetadata>(`SELECT ${names("id", "hostId", "tunnelId", "forwardGroupId", "forwardGroupRuleId", "isForwardGroupTemplate", "isEnabled", "isRunning", "name", "forwardType", "protocol", "targetIp", "targetPort", "monitoringBusinessId", "pendingDelete", "runtimeDiagnostic")} FROM ${q("forward_rules")} WHERE ${q("pendingDelete")} = FALSE ORDER BY ${q("id")} LIMIT 4097`),
-      queryRaw<Tunnel>(`SELECT ${names("id", "name", "entryGroupId", "exitGroupId", "entryHostId", "exitHostId", "mode", "rateLimitMbps", "isEnabled")} FROM ${q("tunnels")} ORDER BY ${q("id")} LIMIT 1024`),
+      queryRaw<Tunnel>(`SELECT ${names("id", "name", "entryGroupId", "exitGroupId", "entryHostId", "exitHostId", "mode", "rateLimitMbps", "isEnabled", "connectHost", "updatedAt", "loadBalanceEnabled")} FROM ${q("tunnels")} ORDER BY ${q("id")} LIMIT 1024`),
       queryRaw<Business>(`SELECT * FROM ${q("monitoring_businesses")} ORDER BY ${q("id")} LIMIT 2048`),
       queryRaw<{ id: number; groupMode: string; isEnabled: unknown }>(`SELECT ${names("id", "groupMode", "isEnabled")} FROM ${q("forward_groups")} LIMIT 4096`),
       queryRaw<{ groupId: number; hostId: number; memberType: string; ruleId: number | null }>(`SELECT ${names("groupId", "hostId", "memberType", "ruleId")} FROM ${q("forward_group_members")} WHERE ${q("isEnabled")} = TRUE LIMIT 8192`),
@@ -249,6 +249,34 @@ export function startMonitoringBackground() {
     void flushMonitoringDetections().catch(error => console.warn("[Monitoring] event batch failed",
       error instanceof Error ? error.message : String(error)));
   }, 3000).unref();
+}
+
+// The worker needs selected telemetry and topology only. Avoid UI history and
+// daily accounting queries in the background path.
+export async function getBalancingTelemetry(hostIds: number[], tunnelIds: number[], ruleIds: number[]) {
+  const data = await inventory();
+  const online = new Set(data.hosts.filter(isHostStatusOnline).map(host => host.id));
+  const selectedHosts = new Set(hostIds);
+  const selectedTunnels = new Set(tunnelIds);
+  const selectedRules = new Set(ruleIds);
+  const [metrics, probes] = await Promise.all([
+    db.getLatestHostMetricRows(hostIds),
+    db.getLatestTunnelLatencies(tunnelIds),
+  ]);
+  const byHost = new Map(metrics.flatMap(row => row ? [[Number(row.hostId), row] as const] : []));
+  return {
+    hosts: data.hosts.filter(host => selectedHosts.has(host.id)).map(host => ({
+      ...host, online: online.has(host.id), live: monitoringLive.host(host.id, host.config.interface), system: byHost.get(host.id),
+    })),
+    tunnels: data.tunnels.filter(tunnel => selectedTunnels.has(tunnel.id)).map(tunnel => ({
+      ...tunnel, enabled: bool(tunnel.isEnabled), balanced: bool(tunnel.loadBalanceEnabled),
+      entries: data.entries.get(tunnel.id) ?? [], exits: data.exits.get(tunnel.id) ?? [],
+      relays: data.hops.get(tunnel.id) ?? [], probe: probes.get(tunnel.id),
+    })),
+    rules: monitoredRules({ ...data, rules: data.rules.filter(rule => selectedRules.has(rule.id) ||
+      (rule.forwardGroupRuleId !== null && selectedRules.has(rule.forwardGroupRuleId))) }, online)
+      .filter(rule => selectedRules.has(rule.id)),
+  };
 }
 
 export async function getMonitoringSnapshot(view: "overview" | "hosts" | "rules" | "links" | "events", focus?: { hostId?: number; ruleId?: number; businessId?: number; linkId?: number }) {
