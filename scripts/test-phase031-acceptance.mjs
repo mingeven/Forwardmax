@@ -31,10 +31,12 @@ async function rpc(route, json, method = "GET") {
   if (method === "POST") options.body = JSON.stringify({ json });
   const query = method === "GET" && json ? "?input=" + encodeURIComponent(JSON.stringify({ json })) : "";
   const response = await fetch("http://" + lab.panelAddress + ":3000/api/trpc/" + route + query, options);
-  assert.ok(response.ok, route + " HTTP " + response.status);
+  const body = await response.json();
+  const detail = /^(hosts|tunnels|rules|monitoring)\./.test(route) ? body.error?.json?.message : undefined;
+  assert.ok(response.ok, route + " HTTP " + response.status + (detail ? " " + detail.slice(0, 240) : ""));
   const session = response.headers.get("set-cookie");
   if (session) cookie = session.split(";", 1)[0];
-  return (await response.json()).result.data.json;
+  return body.result.data.json;
 }
 
 const post = (route, json) => rpc(route, json, "POST");
@@ -77,7 +79,7 @@ async function prepare() {
   }, 60);
   await post("agentTokens.configureDiscovery", { enabled: false });
   for (const node of lab.nodes) {
-    await post("hosts.update", { id: node.id, entryIp: node.ip, tunnelEntryIp: node.ip, preferredIpv4: node.ip });
+    await post("hosts.update", { id: node.id, entryIp: node.ip, tunnelEntryIp: node.ip });
   }
   const tunnels = new Map();
   for (const entry of lab.entry) {

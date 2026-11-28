@@ -277,6 +277,16 @@ jobs:
         env:
           FORWARDMAX_PHASE031_DISPOSABLE: "1"
         run: node scripts/test-phase031-acceptance.mjs forwardmax:ci "$GITHUB_SHA" "$RUNNER_TEMP/phase031-acceptance.jsonl"
+      - name: Report the failed acceptance check
+        if: failure()
+        run: |
+          report="$RUNNER_TEMP/phase031-acceptance.jsonl"
+          if [[ -s "$report" ]]; then
+            result="$(jq -rc 'select(.stage == "result" and .result == "failed") | {check,error}' "$report")"
+            if [[ -n "$result" ]]; then
+              printf '::error title=Phase 03.1 acceptance::%s\n' "${result//%/%25}"
+            fi
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
