@@ -65,12 +65,15 @@ for (const kind of ["mysql", "postgresql"] as const) {
       const verification = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", String.raw`
         import assert from 'node:assert/strict';
         import * as r from './server/dbRuntime.ts';
+        import { getBalancingTelemetry } from './server/repositories/monitoringRepository.ts';
         import { balancingStatus, readBalancingConfig, readDecisionLogs, runBalancingCycle } from './server/smartBalancing/service.ts';
         const config=r.readDatabaseConfig();
         assert.equal(config.type, process.env.FORWARDMAX_TEST_MONITORING_KIND);
         await r.connectDatabase(config);
         try {
           assert.equal((await readBalancingConfig()).mode, 'shadow');
+          const telemetry = await getBalancingTelemetry([10, 11], [50], [30]);
+          assert.ok(telemetry.hosts.some(host => host.id === 10));
           await runBalancingCycle();
           const status = balancingStatus();
           assert.equal(status.state, 'ready');

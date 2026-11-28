@@ -58,6 +58,6 @@ jobs:
           if ! node --import tsx --test server/monitoringDatabaseSwitch.integration.test.ts | tee "$output"; then
             while IFS= read -r message; do
               printf '::error title=Monitoring database acceptance::%s\n' "$message"
-            done < <(awk '/^not ok |DatabaseSwitch.*failed stage=|^ *error: /' "$output")
+            done < <(awk '/^not ok |DatabaseSwitch.*failed stage=|^ *error: |AssertionError|^ *[+-] (actual|expected)|^ *cause:/ || /^[[:space:]]*(error|Error): /' "$output")
             exit 1
           fi
