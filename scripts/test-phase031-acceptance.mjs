@@ -136,7 +136,7 @@ function sentAndReceived(row) {
 }
 
 function requireRule(row, rule) {
-  assert.ok(row && row.status === "fresh", "fresh sample required for " + rule.id);
+  assert.ok(row?.status === "fresh", "fresh sample required for " + rule.id + " (" + (row?.status ?? "absent") + ")");
   assert.equal(row.accountingHostId, rule.entry.id);
   assert.equal(row.observedInstance, rule.id);
   assert.equal(row.source, rule.source);
@@ -147,8 +147,11 @@ function requireRule(row, rule) {
 async function verifyAccounting() {
   for (const rule of rules) await retry(() => workload.open(rule, 0.6), 40);
   for (const rule of rules) await retry(() => roundTripUDP(rule, lab.clientAddress), 15);
+  evidence("tcp-udp-reachable", { count: rules.length, exits: await readings() });
+  let latest;
   const active = await retry(async () => {
-    const { rules: rows } = await snapshot();
+    latest = await snapshot();
+    const rows = latest.rules;
     for (const rule of rules) {
       const row = requireRule(rows.find(sample => sample.id === rule.id), rule);
       assert.deepEqual(row.observedBoundaries.map(({ hostId, instanceId }) => ({ hostId, instanceId })),
@@ -163,7 +166,15 @@ async function verifyAccounting() {
       }
     }
     return rows;
-  }, 45);
+  }, 45).catch(error => {
+    if (!latest) throw error;
+    const byStatus = Object.groupBy(latest.rules, row => row.status);
+    const coverage = Object.fromEntries(Object.entries(byStatus).map(([status, rows]) => [status, rows.length]));
+    const registered = latest.hosts.map(({ id, online, status, at }) => ({ id, online, status, at }));
+    evidence("accounting-snapshot-on-failure", { rules: latest.rules, hosts: registered, coverage, totals: latest.totals });
+    throw new Error(error.message + "; rule coverage " + JSON.stringify(coverage) + "; host monitoring " +
+      JSON.stringify(registered.map(({ id, online, status }) => [id, online, status])), { cause: error });
+  });
   evidence("active-paths", { rules: active });
   for (const rule of rules) workload.setRate(rule.id, 0);
   await wait(7000);
