@@ -13,7 +13,10 @@ export const dataSubnet = "198.18.94.";
 function run(command, args, input) {
   return new Promise((resolve, reject) => {
     const process = execFile(command, args, { maxBuffer: 4 * 1024 * 1024, timeout: 60_000 }, (error, stdout, stderr) => {
-      if (error) reject(new Error(command + " " + args[0] + " failed: " + stderr.trim(), { cause: error }));
+      if (error) {
+        const output = (stderr.trim() || stdout.trim()).slice(0, 400);
+        reject(new Error(command + " " + args[0] + " failed (" + error.code + "): " + output, { cause: error }));
+      }
       else resolve(stdout.trim());
     });
     if (input !== undefined) {
@@ -145,11 +148,12 @@ export async function startLab({ image, revision, evidence }) {
           "echo $$ >/tmp/phase031-agent.pid; exec /app/dist/agent/forwardx-agent-linux-amd64 -config /tmp/phase031-agent.json >/tmp/phase031-agent.log 2>&1");
       },
       async agentSignal(node, signal) {
+        assert.ok(["STOP", "CONT"].includes(signal));
         const agentPid = Number(await docker("exec", node.name, "cat", "/tmp/phase031-agent.pid"));
         assert.ok(Number.isInteger(agentPid) && agentPid > 1);
         const name = await docker("exec", node.name, "readlink", "/proc/" + agentPid + "/exe");
         assert.match(name, /\/forwardx-agent-linux-amd64$/);
-        await docker("exec", node.name, "kill", "-" + signal, String(agentPid));
+        await docker("exec", node.name, "sh", "-c", 'kill "-$1" "$2"', "phase031-agent-signal", signal, String(agentPid));
       },
       async reconnect(node, waitForDisconnect) {
         await docker("network", "disconnect", networks.control, node.name);
