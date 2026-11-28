@@ -8,61 +8,20 @@ permissions:
 jobs:
   diagnose:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 46115953125
-          name: tested-image-amd64
-          path: ${{ runner.temp }}/tested-amd64
-      - name: Load the previously validated image
-        working-directory: ${{ runner.temp }}/tested-amd64
+          run-id: 46114909410
+          name: phase031-acceptance
+          path: ${{ runner.temp }}/report
+      - name: Summarize the measured resource and stability evidence
         run: |
           set -euo pipefail
-          sha256sum -c amd64.sha256
-          docker load --input amd64.tar
-          sudo modprobe inet_diag
-          sudo modprobe tcp_diag
-          sudo modprobe sch_netem
-          sudo modprobe sch_prio
-          sudo modprobe cls_u32
-      - name: Check enrollment, accounting and netem without the soak
-        env:
-          FORWARDMAX_PHASE031_DISPOSABLE: "1"
-        run: |
-          set -euo pipefail
-          node --input-type=module <<'NODE'
-          import assert from "node:assert/strict";
-          import fs from "node:fs";
-          const path = "scripts/test-phase031-acceptance.mjs";
-          const script = fs.readFileSync(path, "utf8");
-          const start = script.indexOf('  stage = "soak";', script.indexOf('let stage = "preflight";'));
-          const end = script.indexOf('\n} catch (error)', start);
-          assert.ok(start > 0 && end > start);
-          fs.writeFileSync(path, script.slice(0, start) +
-            '  evidence("diagnostic-netem", { result: "short-pilot-only" });' + script.slice(end));
-          NODE
-          node scripts/test-phase031-acceptance.mjs forwardmax:ci 9da2c25030d825e4c630261835efe2241afadf13 "$RUNNER_TEMP/phase031-pilot.jsonl"
-      - name: Render isolated diagnostic outcome
-        if: always()
-        run: |
-          report="$RUNNER_TEMP/phase031-pilot.jsonl"
-          if [[ -s "$report" ]]; then
-            jq -c 'select(.stage == "cgroup" or .stage == "result" or .stage == "diagnostic-netem" or .stage == "netem-classification")' "$report" |
-              while IFS= read -r line; do
-                printf '::warning title=Phase 03.1 diagnostic only::%s\n' "${line//%/%25}"
-              done
-          fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: phase031-diagnostic-only
-          path: ${{ runner.temp }}/phase031-pilot.jsonl
-          if-no-files-found: ignore
+          python3 .github/phase031-rollup.py "$RUNNER_TEMP/report/phase031-acceptance.jsonl" |
+            jq -c 'to_entries[] | {measurement:.key,data:.value}' |
+            while IFS= read -r line; do printf '::warning title=Phase 03.1 actual older-candidate evidence::%s\n' "${line//%/%25}"; done
