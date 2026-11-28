@@ -231,8 +231,6 @@ function sameConnections(earlier) {
 }
 
 async function soak() {
-  for (const rule of rules.slice(24)) workload.close(rule.id);
-  for (const rule of rules.slice(0, 24)) workload.setRate(rule.id, 7);
   await post("auth.logout", {});
   cookie = "";
   await wait(10_000);
@@ -320,6 +318,7 @@ async function verifyCongestion() {
       const row = requireRule((await snapshot(rule.id)).rules[0], rule);
       assert.ok(row.clientTCP?.sockets > 0 && row.clientTCP.rttMs >= 0);
       assert.ok(!row.congestion && !row.congestionWarning);
+      assert.ok(row.rx >= 6.3 && row.tx >= 6.3, "unshaped netem baseline must sustain the stream");
     }, 65);
     // Exceed the detector recovery cooldown before a new positive trial.
     if (trials.some(row => row.expected)) await wait(32_000);
@@ -462,10 +461,12 @@ try {
   await prepare();
   stage = "accounting";
   await verifyAccounting();
-  stage = "soak";
-  await soak();
+  for (const rule of rules.slice(24)) workload.close(rule.id);
+  for (const rule of rules.slice(0, 24)) workload.setRate(rule.id, 7);
   stage = "netem";
   await verifyCongestion();
+  stage = "soak";
+  await soak();
   stage = "path-change";
   await verifyChange();
   evidence("result", { result: "passed", source: revision });
