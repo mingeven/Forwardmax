@@ -1077,7 +1077,7 @@ func (runtime *entryRuntime) acceptTCP(ln net.Listener, gate *connGate, inLimite
 		go func() {
 			defer runtime.sessionWG.Done()
 			defer release()
-			if err := handleEntryTCP(client, cfg, runtime.selector, inLimiter, outLimiter, runtime); err != nil && !isClosedErr(err) {
+			if err := handleEntryTCP(client, cfg, runtime.selector, inLimiter, outLimiter, runtime); err != nil && !isClosedErr(err) && !errors.Is(err, errNoTCPExit) {
 				log.Printf("entry tcp session error: %v", err)
 			}
 		}()

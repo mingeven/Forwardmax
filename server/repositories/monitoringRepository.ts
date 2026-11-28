@@ -1,4 +1,5 @@
 import { TRPCError } from "@trpc/server";
+import { isIPv4 } from "node:net";
 import * as db from "../db";
 import { queryRaw, executeRaw, insertAndGetId, withDatabaseTransaction } from "../dbRuntime";
 import { quoteIdentifier as q } from "../dbCompat";
@@ -41,7 +42,7 @@ async function inventory() {
       queryRaw<{ id: number; groupMode: string; isEnabled: unknown }>(`SELECT ${names("id", "groupMode", "isEnabled")} FROM ${q("forward_groups")} LIMIT 4096`),
       queryRaw<{ groupId: number; hostId: number; memberType: string; ruleId: number | null }>(`SELECT ${names("groupId", "hostId", "memberType", "ruleId")} FROM ${q("forward_group_members")} WHERE ${q("isEnabled")} = TRUE LIMIT 8192`),
       queryRaw<{ tunnelId: number; hostId: number }>(`SELECT ${names("tunnelId", "hostId")} FROM ${q("tunnel_hops")} LIMIT 8192`),
-      queryRaw<{ tunnelId: number; hostId: number }>(`SELECT ${names("tunnelId", "hostId")} FROM ${q("tunnel_exit_nodes")} WHERE ${q("isEnabled")} = TRUE LIMIT 8192`),
+      queryRaw<{ tunnelId: number; hostId: number; listenPort: number; connectHost: string | null }>(`SELECT ${names("tunnelId", "hostId", "listenPort", "connectHost")} FROM ${q("tunnel_exit_nodes")} WHERE ${q("isEnabled")} = TRUE LIMIT 8192`),
       db.getHostGroups(),
     ]);
     const hosts = (rawHosts as HostRow[]).slice(0, 1024).map(host => ({
@@ -70,12 +71,23 @@ async function inventory() {
     };
     const hops = collectTunnelHosts(hopRows);
     const extraExits = collectTunnelHosts(exitRows);
+    const exitPeers = new Map<number, Map<string, Set<number>>>();
+    for (const endpoint of [...exitRows, ...tunnels.map(tunnel => ({ tunnelId: tunnel.id, hostId: tunnel.exitHostId,
+      listenPort: tunnel.listenPort, connectHost: tunnel.connectHost }))]) {
+      if (!endpoint.connectHost || !isIPv4(endpoint.connectHost) || endpoint.listenPort <= 0 || endpoint.hostId <= 0) continue;
+      const peers = exitPeers.get(endpoint.tunnelId) ?? new Map<string, Set<number>>();
+      const address = `${endpoint.connectHost}:${endpoint.listenPort}`;
+      const nodes = peers.get(address) ?? new Set<number>();
+      nodes.add(endpoint.hostId);
+      peers.set(address, nodes);
+      exitPeers.set(endpoint.tunnelId, peers);
+    }
     const entries = new Map(tunnels.map(tunnel => [tunnel.id, positiveIds([tunnel.entryHostId, ...(configs.get(Number(tunnel.entryGroupId))?.groupMode === "entry" ? groupHostIds.get(Number(tunnel.entryGroupId)) ?? [] : [])])]));
     const exits = new Map(tunnels.map(tunnel => [tunnel.id, positiveIds([tunnel.exitHostId, ...(extraExits.get(tunnel.id) ?? []), ...(groupHostIds.get(Number(tunnel.exitGroupId)) ?? [])])]));
     const contexts = await db.getForwardRuleTrafficContextsByIds(rules.slice(0, maxRules).map(rule => rule.id));
     const businessRows = businesses.map(business => ({ ...business, id: Number(business.id), enabled: bool(business.enabled) }));
     return {
-      hosts, tunnels, rules: rules.slice(0, maxRules), businesses: businessRows, entries, exits, hops, extraExits,
+      hosts, tunnels, rules: rules.slice(0, maxRules), businesses: businessRows, entries, exits, hops, extraExits, exitPeers,
       hiddenRules: new Set(positiveIds(groupMembers.map(member => member.ruleId))),
       contexts: new Map(contexts.map(context => [Number(context.rule.id), context])),
       groups: (hostGroups as HostGroupRow[]).map(group => ({ id: Number(group.id), name: String(group.name), hostIds: group.hostIds as number[] })),
@@ -181,15 +193,23 @@ function monitoredRules(data: Inventory, online: Set<number>) {
         const version = hosts.get(row.hostId)?.agentVersion;
         return /^2\.2\.(\d+)$/.test(String(version || "")) && Number(String(version).split(".").at(-1)) < 218;
       }) ? "unsupported" : "missing";
+    const observedTCPPeers = carrying.flatMap(row => (row.sample.latest?.tcpPeers ?? [])
+      .map(address => ({ hostId: row.hostId, instanceId: row.instanceId, address })));
+    const peers = tunnelIds.length === 1 ? data.exitPeers.get(tunnelIds[0]) : undefined;
+    const observedExitIds = rate && peers && chosen?.sample.latest?.source === "fxp-entry-v1" ? positiveIds(
+      observedTCPPeers.flatMap(peer => {
+        const matches = peers.get(peer.address);
+        return matches?.size === 1 ? [...matches] : [];
+      })) : [];
     return {
       id: rule.id, name: rule.name, forwardType: rule.forwardType, protocol: rule.protocol,
       business: rule.monitoringBusinessId ? businesses.get(rule.monitoringBusinessId) ?? null : null,
       status, at, entryIds, exitIds, relayIds, tunnelIds, target: rule.targetIp, targetPort: rule.targetPort,
       observedEntry: rate && carrying.length === 1 && entryIds.includes(chosen!.hostId) ? chosen!.hostId : null,
+      observedExitIds,
       observedInstance: rate ? chosen!.instanceId : null, accountingHostId: rate ? chosen!.hostId : null,
       observedBoundaries: carrying.map(row => ({ hostId: row.hostId, instanceId: row.instanceId, at: row.sample.at })),
-      observedTCPPeers: carrying.flatMap(row => (row.sample.latest?.tcpPeers ?? [])
-        .map(address => ({ hostId: row.hostId, instanceId: row.instanceId, address }))),
+      observedTCPPeers,
       accountingCandidates: unique.map(row => ({ hostId: row.hostId, instanceId: row.instanceId })),
       source: rate ? chosen!.sample.latest?.source ?? null : null,
       bytesIn: rate ? chosen!.sample.latest!.rx : null, bytesOut: rate ? chosen!.sample.latest!.tx : null,

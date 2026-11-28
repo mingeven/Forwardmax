@@ -46,6 +46,8 @@ import { updateAgentToolInventory } from "./agentToolInventory";
 import { updateAgentHostCompatibility } from "./agentHostCompatibility";
 import { recordAgentConnectionStats } from "./agentConnectionStats";
 import { getAgentHostFromRequest, getAgentPresenceHostFromRequest, getResolvedAgentToken } from "./agentAuth";
+import { agentExitPolicies } from "./smartBalancing/exitExecution";
+import { decodeMonitoringPayload } from "./monitoringEncoding";
 import { normalizeAgentText, normalizeNetworkInterface } from "./agentInputValidation";
 import { pruneMapEntries, setBoundedMapValue } from "./boundedCache";
 import { mergeAgentReportedAddress } from "./agentAddressState";
@@ -1460,13 +1462,14 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
         });
     }
     const panelMigration = await getPanelMigrationAgentDirective(Number(host.id));
-    if (req.body?.monitoringSample) {
-      monitoringLive.record(Number(host.id), req.body.monitoringSample);
-    }
+    const sample = decodeMonitoringPayload(req.body);
+    if (sample) monitoringLive.record(Number(host.id), sample);
     const presence = buildPresenceAgentHeartbeatResponse({ panelMigration, metricsWatching: isHostMetricsWatching(host.id) });
+    const tcpExitPolicies = req.body?.exitExecution === true ? agentExitPolicies(Number(host.id)) : undefined;
     res.json({
-      ...presence, monitoringRequested: true, monitoringContinuous: true,
-      nextPresenceInterval: monitoringLive.active(Number(host.id)) ? 2 : presence.nextPresenceInterval,
+      ...presence, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
+      nextPresenceInterval: monitoringLive.active(Number(host.id)) ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,
+      tcpExitPolicies,
     });
   } catch (error) {
     if (respondAgentDatabaseBusy(error, res)) return;

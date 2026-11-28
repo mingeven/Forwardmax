@@ -106,6 +106,11 @@ func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*en
 	if len(configured) != len(addresses) {
 		return errors.New("policy contains an unconfigured exit")
 	}
+	for id, entry := range entries {
+		if protocolHas(entry.cfg, "tcp") && rules[id].ID == 0 {
+			return errors.New("policy must include every TCP rule in the runtime")
+		}
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.active == nil {
@@ -118,12 +123,22 @@ func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*en
 			return errors.New("shared upstream changes require draining the active exit first")
 		}
 	}
+	now := time.Now()
+	for _, exit := range input.Exits {
+		for _, prior := range a.exits {
+			if exit.Address == prior.Address && prior.Limit == 0 && exit.Limit > 0 {
+				state := a.health[exit.Address]
+				state.recovered = now
+				a.health[exit.Address] = state
+			}
+		}
+	}
 	for address := range a.health {
 		if !addresses[address] && a.active[address] == 0 {
 			delete(a.health, address)
 		}
 	}
-	a.until, a.rules, a.exits, a.upstream = time.Now().Add(time.Duration(input.LeaseSeconds)*time.Second), rules, input.Exits, input.Upstreams
+	a.until, a.rules, a.exits, a.upstream = now.Add(time.Duration(input.LeaseSeconds)*time.Second), rules, input.Exits, input.Upstreams
 	return nil
 }
 
@@ -132,7 +147,10 @@ func (a *tcpExitAdmission) acquire(entry *entryRuntime, excluded map[string]bool
 	defer a.mu.Unlock()
 	rule, enabled := a.rules[entry.cfg.RuleID]
 	if !enabled {
-		return exitEndpoint{}, "", nil, false, nil
+		if a.rules == nil {
+			return exitEndpoint{}, "", nil, false, nil
+		}
+		return exitEndpoint{}, "", nil, true, errNoTCPExit
 	}
 	if !now.Before(a.until) {
 		return exitEndpoint{}, "", nil, true, errNoTCPExit

@@ -4,11 +4,14 @@ import { balancingConfig } from "../../shared/smartBalancing";
 import { adminProcedure, router } from "../_core/trpc";
 import { simulateDecisions } from "../smartBalancing/decisions";
 import { balancingStatus, readBalancingConfig, readDecisionLogs, saveBalancingConfig } from "../smartBalancing/service";
+import { exitExecutionConfig, exitExecutionStatus, readExitExecutionConfig, saveExitExecutionConfig } from "../smartBalancing/exitExecution";
 
 export const smartBalancingRouter = router({
   config: adminProcedure.query(readBalancingConfig),
   save: adminProcedure.input(balancingConfig).mutation(({ input }) => saveBalancingConfig(input)),
   overview: adminProcedure.query(balancingStatus),
+  exitExecution: adminProcedure.query(async () => ({ config: await readExitExecutionConfig(), ...exitExecutionStatus() })),
+  saveExitExecution: adminProcedure.input(exitExecutionConfig).mutation(({ input }) => saveExitExecutionConfig(input)),
   logs: adminProcedure.query(async () => (await readDecisionLogs()).map(({ at, outcome }) => ({ at, count: outcome.length, recommended: outcome.filter(row => row.proposed !== null).length }))),
   replay: adminProcedure.input(z.object({
     at: z.number().int().positive(), reservePercent: z.number().min(0).max(95).optional(),

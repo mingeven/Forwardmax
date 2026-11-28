@@ -56,20 +56,25 @@ func readFXPMonitoring(ctx context.Context, socket string) []fxpMonitoringRow {
 
 func fxpNativeMonitoring(states []localRuleState) map[string]nativeTrafficSample {
 	expected := make(map[int]localRuleState)
+	tunnels := make(map[int]bool)
 	for _, state := range states {
 		if strings.EqualFold(state.ForwardType, "forwardx") || strings.EqualFold(state.ForwardType, "fxp") {
 			expected[parseStatePort(state.Port)] = state
+			tunnels[state.TunnelID] = true
 		}
 	}
 	if len(expected) == 0 {
 		return nil
 	}
 	paths := map[string]struct{}{}
-	for _, spec := range activeFXPSpecsSnapshot() {
-		if strings.EqualFold(spec.Role, "entry") || isFXPEntryGroup(spec) {
-			paths[fxpConfigPath(spec)+".monitor.sock"] = struct{}{}
+	fxpMu.Lock()
+	for _, process := range fxpServers {
+		if process != nil && process.configPath != "" && tunnels[process.spec.TunnelID] &&
+			(strings.EqualFold(process.spec.Role, "entry") || isFXPEntryGroup(process.spec)) {
+			paths[process.configPath+".monitor.sock"] = struct{}{}
 		}
 	}
+	fxpMu.Unlock()
 	sockets := make([]string, 0, len(paths))
 	for path := range paths {
 		sockets = append(sockets, path)

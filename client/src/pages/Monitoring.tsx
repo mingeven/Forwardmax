@@ -257,6 +257,7 @@ function RuleDetail({ rule, hostName, linkName }: { rule: Rule; hostName: (id: n
           : "—"}</dd></div>
         <div><dt className="text-muted-foreground">{t("配置隧道")}</dt><dd>{rule.tunnelIds.map(id => <Link key={id} className="mr-2 text-primary hover:underline" href={monitorLink("links", { linkId: id })}>{linkName(id)}</Link>)}{!rule.tunnelIds.length && "—"}</dd></div>
         <div><dt className="text-muted-foreground">{t("配置出口")}</dt><dd>{rule.exitIds.map(id => <Link key={id} className="mr-2 text-primary hover:underline" href={monitorLink("hosts", { hostId: id })}>{hostName(id)}</Link>)}{!rule.exitIds.length && "—"}</dd></div>
+        <div><dt className="text-muted-foreground">{t("实测 TCP 出口")}</dt><dd>{rule.observedExitIds.map(id => <Link key={id} className="mr-2 text-primary hover:underline" href={monitorLink("hosts", { hostId: id })}>{hostName(id)}</Link>)}{!rule.observedExitIds.length && t("实际路径未知")}</dd></div>
         <div><dt className="text-muted-foreground">{t("配置落地")}</dt><dd className="break-all">{rule.target}:{rule.targetPort}</dd></div>
         <div><dt className="text-muted-foreground">{t("实测 TCP 下一跳")}</dt><dd className="break-all">
           {rule.observedTCPPeers.length ? rule.observedTCPPeers.map(row => `${hostName(row.hostId)} → ${row.address}`).join(" · ") : t("实际路径未知")}</dd></div>
@@ -276,6 +277,7 @@ function RuleDetail({ rule, hostName, linkName }: { rule: Rule; hostName: (id: n
         {rule.congestion ? t("TCP 拥塞") : t("TCP 拥塞预警")}
       </p>}
       {rule.diagnostic && <p className="text-sm text-destructive">{rule.diagnostic}</p>}
+      {rule.business?.notes && <p className="whitespace-pre-wrap break-words text-sm">{t("备注")} · {rule.business.notes}</p>}
     </CardContent>
   </Card>;
 }
@@ -286,6 +288,7 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
   const [sort, setSort] = useState("total");
   const [entry, setEntry] = useState("");
   const [exit, setExit] = useState("");
+  const [observedExitsOnly, setObservedExitsOnly] = useState(false);
   const [link, setLink] = useState("");
   const [page, setPage] = useState(0);
   const [editing, setEditing] = useState<Business | "new" | null>(null);
@@ -299,9 +302,12 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
   const rank = (row: Rule) => sort === "upload" ? row.rx ?? -1 : sort === "download" ? row.tx ?? -1
     : row.rx === null ? -1 : row.rx + (row.tx ?? 0);
   const needle = search.trim().toLowerCase();
-  const rows = data.rules.filter(row => (!entry || row.entryIds.includes(Number(entry))) && (!exit || row.exitIds.includes(Number(exit)))
+  const anomaly = (row: Rule) => row.congestion ? 4 : row.congestionWarning ? 3 : row.diagnostic || row.status === "offline" ? 2 : row.burst || row.warning ? 1 : 0;
+  const rows = data.rules.filter(row => (!entry || row.entryIds.includes(Number(entry))) &&
+    (!exit || (observedExitsOnly ? row.observedExitIds : row.exitIds).includes(Number(exit)))
     && (!link || row.tunnelIds.includes(Number(link))) && (!mode || (mode === "burst" ? !!(row.burst || row.warning) : mode === "error" ? !!(row.diagnostic || row.congestion || row.congestionWarning) : (row.rx ?? 0) + (row.tx ?? 0) > 0))
-    && [row.name, row.business?.name, row.business?.code, row.business?.studio].some(value => value?.toLowerCase().includes(needle))).sort((a, b) => rank(b) - rank(a));
+    && [row.name, row.business?.name, row.business?.code, row.business?.studio, row.business?.notes].some(value => value?.toLowerCase().includes(needle)))
+    .sort((a, b) => (sort === "anomaly" ? anomaly(b) - anomaly(a) : 0) || rank(b) - rank(a));
   const detail = focus.ruleId ? data.rules.find(rule => rule.id === focus.ruleId) : null;
   const currentPage = Math.min(page, Math.max(0, Math.ceil(rows.length / 24) - 1));
   return <>
@@ -326,11 +332,14 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
       </select>
       <select className={control} aria-label={t("排序方式")} value={sort} onChange={e => setSort(e.target.value)}>
         <option value="total">{t("合计带宽")}</option><option value="upload">{t("业务上传")}</option><option value="download">{t("业务下载")}</option>
+        <option value="anomaly">{t("异常优先")}</option>
       </select>
       {([[entry, setEntry, "入口", data.hosts], [exit, setExit, "出口", data.hosts], [link, setLink, "隧道", data.links]] as const).map(([value, setter, label, choices]) =>
         <select className={control} aria-label={t(label)} value={value} key={label} onChange={e => { setPage(0); setter(e.target.value); }}>
           <option value="">{t(label)}</option>{choices.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
         </select>)}
+      {exit && <label className="flex items-center gap-2 px-2 text-sm"><input type="checkbox" checked={observedExitsOnly}
+        onChange={event => { setObservedExitsOnly(event.target.checked); setPage(0); }} />{t("仅实测 TCP 出口")}</label>}
       <Button size="sm" className="ml-auto" onClick={() => setEditing("new")}>{t("新增主播业务")}</Button>
     </div>
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -351,6 +360,7 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
             </td>
             <td className="px-3 py-2.5">
               {rule.observedEntry ? <Link className="text-primary hover:underline" href={monitorLink("hosts", { hostId: rule.observedEntry })}>{hostName(rule.observedEntry)}</Link> : "—"}
+              {rule.observedExitIds.length > 0 && <span className="ml-1 text-primary">→ {rule.observedExitIds.map(hostName).join(" / ")}</span>}
               {(rule.tunnelIds.length > 0 || rule.exitIds.length > 0) && <div className="mt-1 text-xs text-muted-foreground">
                 {t("配置")} {rule.tunnelIds.map(id => <Link className="mr-1 hover:underline" key={id} href={monitorLink("links", { linkId: id })}>{linkName(id)}</Link>)}
                 {rule.exitIds.map(id => <Link className="mr-1 hover:underline" key={id} href={monitorLink("hosts", { hostId: id })}>{hostName(id)}</Link>)}

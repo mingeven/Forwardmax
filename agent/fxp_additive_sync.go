@@ -256,12 +256,16 @@ func runningFXPListenerCanPreserve(a action) bool {
 }
 
 func requestFXPAddition(ctx context.Context, path string, payload []byte) error {
+	return requestFXPControl(ctx, path, "/additive", payload)
+}
+
+func requestFXPControl(ctx context.Context, path, endpoint string, payload []byte) error {
 	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", path)
 	}}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 15 * time.Second}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://unix/additive", bytes.NewReader(payload))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://unix"+endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}

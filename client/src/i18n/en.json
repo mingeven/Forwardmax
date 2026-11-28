@@ -5774,5 +5774,14 @@
   "规则通过 ruleId 与 pathIds 定义候选路径。可设置正常和突增码率、人工锁定及防抖策略。": "Configure candidate paths using ruleId and pathIds. Set normal and peak bitrate, a manual pin, and stability policy.",
   "剩余容量": "Available capacity",
   "UDP 可达性未确认": "UDP reachability unverified",
-  "主机在线历史": "Host availability history"
+  "主机在线历史": "Host availability history",
+  "实测 TCP 出口": "Observed TCP exit",
+  "仅实测 TCP 出口": "Observed TCP exits only",
+  "异常优先": "Issues first",
+  "出口组统一安装": "Shared exit group installation",
+  "关闭统一安装": "Disable shared installation",
+  "出口设备组安装需要 HTTPS 面板地址": "Exit group installation requires an HTTPS panel URL",
+  "出口执行策略": "Exit execution policy",
+  "关闭出口执行": "Disable exit execution",
+  "隔离出口执行": "Isolated exit execution"
 }

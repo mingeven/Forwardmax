@@ -884,6 +884,8 @@ type heartbeatResp struct {
 	NextPresenceInterval    int                      `json:"nextPresenceInterval,omitempty"`
 	MonitoringRequested     bool                     `json:"monitoringRequested,omitempty"`
 	MonitoringContinuous    bool                     `json:"monitoringContinuous,omitempty"`
+	MonitoringGzip          bool                     `json:"monitoringGzip,omitempty"`
+	TCPExitPolicies         *[]agentTCPExitPolicy    `json:"tcpExitPolicies,omitempty"`
 	MetricsOnly             bool                     `json:"metricsOnly,omitempty"`
 	RefreshMetrics          bool                     `json:"refreshMetrics,omitempty"`
 	TrafficReportInterval   int                      `json:"trafficReportInterval,omitempty"`
@@ -2788,6 +2790,9 @@ func main() {
 	go agentEventStream(cfg)
 	go agentPresenceLoop(cfg)
 	go monitoringLoop()
+	if isolatedExitExecution {
+		go runTCPExitPolicyUpdates()
+	}
 	go agentMetricsScheduler(cfg)
 	go agentDNSWatchScheduler()
 	go func() {
@@ -4221,6 +4226,9 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 		"agentLastReceivedHash":     receivedHash,
 		"agentLastAppliedHash":      appliedHash,
 	}
+	if isolatedExitExecution {
+		payload["exitExecution"] = true
+	}
 	if presenceNetworkMetricsRequested.Load() {
 		payload["networkSample"] = map[string]any{
 			"networkIn": netBytes(0), "networkOut": netBytes(1), "uptime": uptime(),
@@ -4231,7 +4239,11 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 		if latest := monitoringLatest.Load(); latest != nil &&
 			time.Since(latest.at) <= 10*time.Second && latest.tick > monitoringReportedTick.Load() {
 			monitoringSent = latest
-			payload["monitoringSample"] = latest.payload
+			if monitoringGzipSupported.Load() && latest.gzip != "" {
+				payload["monitoringGzip"] = latest.gzip
+			} else {
+				payload["monitoringSample"] = latest.payload
+			}
 		}
 	}
 	var resp heartbeatResp
@@ -4268,6 +4280,10 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 	agentPresenceSupported.Store(true)
 	monitoringRequested.Store(resp.MonitoringRequested)
 	monitoringContinuous.Store(resp.MonitoringContinuous)
+	monitoringGzipSupported.Store(resp.MonitoringGzip)
+	if isolatedExitExecution && resp.TCPExitPolicies != nil {
+		queueTCPExitPolicies(*resp.TCPExitPolicies)
+	}
 	if monitoringSent != nil {
 		monitoringReportedTick.Store(monitoringSent.tick)
 	}

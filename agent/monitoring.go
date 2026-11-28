@@ -1,6 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
@@ -11,6 +15,7 @@ import (
 
 var monitoringRequested atomic.Bool
 var monitoringContinuous atomic.Bool
+var monitoringGzipSupported atomic.Bool
 var monitoringLatest atomic.Pointer[localMonitoringSample]
 var monitoringReportedTick atomic.Int64
 var monitoringSampleReady = make(chan struct{}, 1)
@@ -20,6 +25,7 @@ type localMonitoringSample struct {
 	at      time.Time
 	tick    int64
 	active  bool
+	gzip    string
 }
 
 // The sampler never waits for HTTP, the panel, or the browser. A slow or
@@ -27,9 +33,16 @@ type localMonitoringSample struct {
 func monitoringLoop() {
 	var previous []monitoringRule
 	var lastActive time.Time
+	var inventoryAt time.Time
+	var states []localRuleState
+	var encoder monitoringGzipEncoder
 	for {
 		started := time.Now()
-		payload := collectMonitoringSample()
+		if started.Sub(inventoryAt) >= 2*time.Second {
+			states = monitoringRuleStates()
+			inventoryAt = started
+		}
+		payload := collectMonitoringSample(states)
 		rules := payload["rules"].([]monitoringRule)
 		now := time.Now()
 		if len(rules) > 0 && len(previous) == 0 || monitoringHasActivity(previous, rules) {
@@ -38,8 +51,11 @@ func monitoringLoop() {
 		previous = rules
 		active := now.Sub(lastActive) < 30*time.Second
 		payload["active"] = active
-		monitoringLatest.Store(&localMonitoringSample{payload: payload, at: now,
-			tick: payload["tick"].(int64), active: active})
+		sample := &localMonitoringSample{payload: payload, at: now, tick: payload["tick"].(int64), active: active}
+		if monitoringGzipSupported.Load() && len(rules) >= 8 {
+			sample.gzip = encoder.encode(payload)
+		}
+		monitoringLatest.Store(sample)
 		delay := 8 * time.Second
 		if len(rules) > 0 {
 			delay = 4 * time.Second
@@ -56,6 +72,31 @@ func monitoringLoop() {
 		// Include collection time in the target cadence.
 		time.Sleep(max(250*time.Millisecond, time.Until(started.Add(delay))))
 	}
+}
+
+type monitoringGzipEncoder struct {
+	buffer bytes.Buffer
+	writer *gzip.Writer
+}
+
+func (encoder *monitoringGzipEncoder) encode(value map[string]any) string {
+	raw, err := json.Marshal(value)
+	if err != nil || len(raw) > 256<<10 {
+		return ""
+	}
+	encoder.buffer.Reset()
+	if encoder.writer == nil {
+		encoder.writer, _ = gzip.NewWriterLevel(&encoder.buffer, gzip.BestSpeed)
+	} else {
+		encoder.writer.Reset(&encoder.buffer)
+	}
+	_, err = encoder.writer.Write(raw)
+	closeErr := encoder.writer.Close()
+	length := base64.StdEncoding.EncodedLen(encoder.buffer.Len())
+	if err != nil || closeErr != nil || length > 128<<10 || length >= len(raw)*3/4 {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(encoder.buffer.Bytes())
 }
 
 func monitoringHasActivity(previous, current []monitoringRule) bool {
@@ -170,7 +211,7 @@ func monitoringHostTCP(data string) *monitoringTCP {
 	return nil
 }
 
-func collectMonitoringSample() map[string]any {
+func monitoringRuleStates() []localRuleState {
 	var states []localRuleState
 	for _, state := range readLocalRuleStates() {
 		switch strings.ToLower(state.ForwardType) {
@@ -183,6 +224,10 @@ func collectMonitoringSample() map[string]any {
 	if len(states) > 512 {
 		states = states[:512]
 	}
+	return states
+}
+
+func collectMonitoringSample(states []localRuleState) map[string]any {
 	// Read only existing listener counters. In particular this path does not
 	// run kernel reconciliation or change the persisted billing baselines.
 	native := gostNativeTrafficSnapshotWithTimeout(states, 700*time.Millisecond)

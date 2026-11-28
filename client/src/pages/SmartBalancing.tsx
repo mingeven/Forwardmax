@@ -146,6 +146,66 @@ function History() {
   </div>;
 }
 
+function ExitEnrollment() {
+  const groups = trpc.hosts.hostGroups.useQuery();
+  const options: { id: number; name: string; isEnabled: boolean }[] = groups.data ?? [];
+  const configure = trpc.agentTokens.configureDiscovery.useMutation();
+  const [group, setGroup] = useState(0);
+  const origin = window.location.origin;
+  const command = configure.data && group && configure.data.enabled && origin.startsWith("https://")
+    ? `curl -4fsS --proto '=https' --connect-timeout 15 '${origin}/api/agent/discovery.sh' | PANEL_URL='${origin}' FORWARDMAX_EXIT_GROUP_ID=${group} bash -s -- '${configure.data.key}'`
+    : "";
+  return <Card><CardHeader><CardTitle className="text-base">{t("出口组统一安装")}</CardTitle></CardHeader>
+    <CardContent className="space-y-2">
+      <label className="flex items-center gap-2 text-sm">{t("主机组")}
+        <select className="rounded-md border bg-background p-2" value={group} onChange={event => { setGroup(Number(event.target.value)); configure.reset(); }}>
+          <option value={0}>—</option>{options.filter(row => row.isEnabled).map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
+        </select>
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={!group || configure.isPending} onClick={() => configure.mutate({ exitGroupId: group, enabled: true })}>{t("生成安装命令")}</Button>
+        <Button variant="outline" disabled={!group || configure.isPending} onClick={() => configure.mutate({ exitGroupId: group, enabled: true, rotate: true })}>{t("更换接入密钥")}</Button>
+        <Button variant="outline" disabled={!group || configure.isPending} onClick={() => configure.mutate({ exitGroupId: group, enabled: false })}>{t("关闭统一安装")}</Button>
+      </div>
+      {configure.error && <p role="alert" className="text-sm text-destructive">{configure.error.message}</p>}
+      {command ? <Textarea readOnly value={command} aria-label={t("安装命令")} className="font-mono" />
+        : configure.data?.enabled && <p className="text-sm">{t("出口设备组安装需要 HTTPS 面板地址")}</p>}
+    </CardContent>
+  </Card>;
+}
+
+type Execution = inferRouterOutputs<AppRouter>["smartBalancing"]["exitExecution"];
+
+function IsolatedExitPolicy({ config }: { config: Execution["config"] }) {
+  const [policy, setPolicy] = useState(() => JSON.stringify(config, null, 2));
+  const [parseError, setParseError] = useState(false);
+  const utils = trpc.useUtils();
+  const save = trpc.smartBalancing.saveExitExecution.useMutation({ onSuccess: () => void utils.smartBalancing.exitExecution.invalidate() });
+  return <>
+    <Textarea value={policy} spellCheck={false} rows={13} onChange={event => { setPolicy(event.target.value); setParseError(false); }} aria-label={t("出口执行策略")} className="font-mono" />
+    <div className="flex gap-2">
+      <Button disabled={save.isPending} onClick={() => { try { save.mutate(JSON.parse(policy)); } catch { setParseError(true); } }}>{t("保存")}</Button>
+      <Button variant="outline" disabled={save.isPending} onClick={() => save.mutate({ ...config, mode: "off" })}>{t("关闭出口执行")}</Button>
+    </div>
+    {(save.error || parseError) && <p role="alert" className="text-sm text-destructive">{save.error?.message ?? t("配置 JSON 格式无效")}</p>}
+  </>;
+}
+
+function ExitExecution() {
+  const status = trpc.smartBalancing.exitExecution.useQuery(undefined, { refetchInterval: 5000 });
+  if (!status.data?.available) return null;
+  const { config, entries, phase, sampledAt } = status.data;
+  return <Card><CardHeader><CardTitle className="text-base">{t("隔离出口执行")}</CardTitle></CardHeader>
+    <CardContent className="space-y-2">
+      <p className="text-sm">{label(phase === "waiting" ? "sampling" : phase)} · {time(sampledAt)}</p>
+      {entries.flatMap(entry => entry.policies.map(row => <div className="text-sm" key={`${entry.hostId}:${row.tunnelId}`}>
+        #{entry.hostId} → #{row.tunnelId} · {row.policy.exits.map(exit => `${exit.address} (${exit.limit})`).join(" · ")}
+      </div>))}
+      <IsolatedExitPolicy key={JSON.stringify(config)} config={config} />
+    </CardContent>
+  </Card>;
+}
+
 export default function SmartBalancing() {
   const [location] = useLocation();
   const [ruleFilter, setRuleFilter] = useState("");
@@ -194,5 +254,7 @@ export default function SmartBalancing() {
         {page.key === "logs" && <History />}
       </CardContent>
     </Card>
+    {page.key === "groups" && <ExitEnrollment />}
+    {page.key === "policy" && <ExitExecution />}
   </div>;
 }
