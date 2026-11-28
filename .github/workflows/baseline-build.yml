@@ -275,7 +275,7 @@ jobs:
           pnpm exec tsc --noEmit
           node scripts/check-versions.mjs
           node --import tsx --test client/src/i18n/language.test.ts shared/githubAccelerator.test.ts shared/sidebarMenu.test.ts \
-            server/smartBalancing/*.test.ts server/managementPermissions.test.ts
+            server/smartBalancing/*.test.ts server/managementPermissions.test.ts server/monitoringLive.test.ts
           fixture="$(docker create forwardmax:ci)"
           trap 'docker rm -v "$fixture" >/dev/null' EXIT
           export FORWARDX_TEST_GOST_BINARY="$RUNNER_TEMP/forwardx-runtime-linux-amd64"

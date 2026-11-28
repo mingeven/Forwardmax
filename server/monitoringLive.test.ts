@@ -136,6 +136,33 @@ test("requires attributable TCP evidence for congestion and confirms and recover
   assert.equal(live.rule(1, 8).congestion, null);
 });
 
+test("corroborated moderate congestion warns early but needs two strong samples to confirm", () => {
+  let now = start;
+  let bytes = 0;
+  const live = new MonitoringLive(() => now);
+  live.record(1, sample(0, 0, 0));
+  const record = (mbps: number, rttMs: number, sendQueueBytes: number, retransmits: number) => {
+    now += 1000;
+    bytes += mbps * 125_000;
+    const payload = sample(now - start, bytes, bytes);
+    live.record(1, { ...payload, rules: [{ ...payload.rules[0], clientTCP: { sockets: 1, rttMs, sendQueueBytes, retransmits } }] });
+  };
+  record(7, 15, 0, 0);
+  record(7, 15, 0, 0);
+  record(7, 15, 0, 0);
+  record(7, 145, 47_784, 1);
+  assert.equal(live.rule(1, 8).congestionWarning, null, "a sustained flow has no early warning");
+  record(4, 145, 47_784, 1);
+  assert.ok(live.rule(1, 8).congestionWarning);
+  assert.equal(live.pending().length, 0);
+  record(2, 250, 95_000, 0);
+  assert.equal(live.rule(1, 8).congestion, null);
+  assert.equal(live.pending().length, 0);
+  record(2, 275, 100_000, 0);
+  assert.ok(live.rule(1, 8).congestion);
+  assert.deepEqual(live.pending().map(([, event]) => event.type), ["tcp_congestion"]);
+});
+
 test("stable new traffic becomes a baseline for the next growth event", () => {
   let now = start;
   let total = 0;

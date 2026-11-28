@@ -48,6 +48,7 @@ type Series<T extends Counter> = {
   baselineFrom?: number;
   congestion?: Congestion;
   congestionWarning?: Congestion;
+  confirmableCongestionWarning?: boolean;
   congestionCooldownUntil?: number;
   consecutiveHealthy?: number;
 };
@@ -200,8 +201,20 @@ export class MonitoringLive {
     const signals = [retransmits && "retransmits", queue && "send_queue", rtt && "rtt"].filter((signal): signal is string => !!signal);
     const businessTraffic = point.rx + point.tx >= 0.5 || queue;
     const abnormal = quality.sockets > 0 && signals.length >= 2 && businessTraffic;
+    const previous = entry.points.at(-1);
+    const losingThroughput = previous && previous.rx + previous.tx >= 1 &&
+      point.rx + point.tx <= (previous.rx + previous.tx) * 0.8;
+    const early = quality.sockets > 0 && businessTraffic && rtt && quality.retransmits === 1 &&
+      quality.sendQueueBytes >= 32 * 1024 && losingThroughput;
+    const since = prior.congestion?.since ?? prior.congestionWarning?.since ?? point.at;
+    const cooled = (prior.congestionCooldownUntil ?? 0) <= point.at;
     if (!abnormal) {
-      if (!prior.congestion) return;
+      if (!prior.congestion) {
+        if (early && cooled) {
+          entry.congestionWarning = { since, signals: ["retransmits", "send_queue", "rtt"], interfaceErrors };
+        }
+        return;
+      }
       if (quality.retransmits === undefined || quality.rttMs === undefined || quality.sendQueueBytes >= 32 * 1024) {
         entry.congestion = prior.congestion;
         return;
@@ -214,14 +227,14 @@ export class MonitoringLive {
       }
       return;
     }
-    const since = prior.congestion?.since ?? prior.congestionWarning?.since ?? point.at;
     // Interface errors are context only. They never create a per-rule signal.
     const evidence: Congestion = { since, signals, interfaceErrors };
-    if (prior.congestion || prior.congestionWarning) {
+    if (prior.congestion || prior.confirmableCongestionWarning) {
       entry.congestion = evidence;
       if (!prior.congestion) emit("tcp_congestion", evidence);
-    } else if ((prior.congestionCooldownUntil ?? 0) <= point.at) {
+    } else if (cooled) {
       entry.congestionWarning = evidence;
+      entry.confirmableCongestionWarning = true;
     }
   }
 
