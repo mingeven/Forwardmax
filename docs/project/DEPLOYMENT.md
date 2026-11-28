@@ -191,3 +191,9 @@ forwardmax_phase031_stable open
   sudo systemctl is-active forwardx-agent.service
 )
 ```
+
+## Phase 04 候选测试与回滚
+
+候选仅用于授权测试环境。将经审核且已发布的候选镜像摘要和其完整源码提交传入 `sudo bash scripts/upgrade-forwardmax-vps.sh IMAGE@sha256:摘要 完整源码提交`。命令会保存一致性 SQLite 备份和旧镜像。新装默认关闭调度，验收时由管理员开启影子模式。
+
+暂停影子时在调度策略保存「关闭」。回滚到 Phase 03.1 时使用本页的 `forwardmax_phase031_stable rollback '备份ID'` 以及通用节点备份回滚流程。v2.3.315 的 Agent 仍为 v2.2.222，可保留当前匹配版本。正式基线命令在上一节。[调度验收](SMART_BALANCING_ACCEPTANCE.md)

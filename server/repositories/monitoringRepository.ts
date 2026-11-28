@@ -29,14 +29,14 @@ type RuleMetadata = {
 type Business = { id: number } & Omit<z.infer<typeof monitoringBusinessInput>, "ruleIds">;
 type HostRow = { id: number; name: string; isOnline: boolean; lastHeartbeat: Date | null; agentVersion: string | null; monitoringConfig?: string | null };
 type HostGroupRow = { id: number; name: string; hostIds: number[] };
-type Tunnel = { id: number; name: string; entryGroupId: number | null; exitGroupId: number | null; entryHostId: number; exitHostId: number; mode: string; rateLimitMbps: number; isEnabled: unknown; connectHost: string | null; updatedAt: number | Date; loadBalanceEnabled: unknown; connectionDirection: string; forwardxVersion: string; listenPort: number };
+type Tunnel = { id: number; name: string; entryGroupId: number | null; exitGroupId: number | null; entryHostId: number; exitHostId: number; mode: string; rateLimitMbps: number; isEnabled: unknown; connectHost: string | null; createdAt: number | Date; loadBalanceEnabled: unknown; connectionDirection: string; forwardxVersion: string; listenPort: number };
 
 async function inventory() {
   return metadataCache.get("inventory", { ttlMs: 6000 }, async () => {
     const [rawHosts, rules, tunnels, businesses, groups, groupMembers, hopRows, exitRows, hostGroups] = await Promise.all([
       db.getHosts(),
       queryRaw<RuleMetadata>(`SELECT ${names("id", "hostId", "tunnelId", "forwardGroupId", "forwardGroupRuleId", "isForwardGroupTemplate", "isEnabled", "isRunning", "name", "forwardType", "protocol", "targetIp", "targetPort", "monitoringBusinessId", "pendingDelete", "runtimeDiagnostic")} FROM ${q("forward_rules")} WHERE ${q("pendingDelete")} = FALSE ORDER BY ${q("id")} LIMIT 4097`),
-      queryRaw<Tunnel>(`SELECT ${names("id", "name", "entryGroupId", "exitGroupId", "entryHostId", "exitHostId", "mode", "rateLimitMbps", "isEnabled", "connectHost", "updatedAt", "loadBalanceEnabled", "connectionDirection", "forwardxVersion", "listenPort")} FROM ${q("tunnels")} ORDER BY ${q("id")} LIMIT 1024`),
+      queryRaw<Tunnel>(`SELECT ${names("id", "name", "entryGroupId", "exitGroupId", "entryHostId", "exitHostId", "mode", "rateLimitMbps", "isEnabled", "connectHost", "createdAt", "loadBalanceEnabled", "connectionDirection", "forwardxVersion", "listenPort")} FROM ${q("tunnels")} ORDER BY ${q("id")} LIMIT 1024`),
       queryRaw<Business>(`SELECT * FROM ${q("monitoring_businesses")} ORDER BY ${q("id")} LIMIT 2048`),
       queryRaw<{ id: number; groupMode: string; isEnabled: unknown }>(`SELECT ${names("id", "groupMode", "isEnabled")} FROM ${q("forward_groups")} LIMIT 4096`),
       queryRaw<{ groupId: number; hostId: number; memberType: string; ruleId: number | null }>(`SELECT ${names("groupId", "hostId", "memberType", "ruleId")} FROM ${q("forward_group_members")} WHERE ${q("isEnabled")} = TRUE LIMIT 8192`),
@@ -259,17 +259,37 @@ export async function getBalancingTelemetry(hostIds: number[], tunnelIds: number
   const selectedHosts = new Set(hostIds);
   const selectedTunnels = new Set(tunnelIds);
   const selectedRules = new Set(ruleIds);
-  const [metrics, probes] = await Promise.all([
+  const asOf = Math.floor(Date.now() / 1000);
+  const beginning = asOf - 3600;
+  const [metrics, probes, revisions, availability] = await Promise.all([
     db.getLatestHostMetricRows(hostIds),
     db.getLatestTunnelLatencies(tunnelIds),
+    tunnelIds.length ? queryRaw<{ id: number; revision: number }>(
+      `SELECT ${q("resourceId")} AS id, MAX(${q("createdAt")}) AS revision FROM ${q("config_audit_events")}
+        WHERE ${q("resourceType")} = 'tunnel' AND ${q("action")} IN ('create','update','delete','restore')
+          AND ${q("resourceId")} IN (${targets(tunnelIds)})
+        GROUP BY ${q("resourceId")}`, tunnelIds) : [],
+    hostIds.length ? queryRaw<{ id: number; covered: number; online: number; at: number }>(
+      `SELECT host_id AS id, SUM(seconds_in_window) AS covered,
+        SUM(CASE WHEN online_sample = TRUE THEN seconds_in_window ELSE 0 END) AS online, MAX(observed_end) AS at
+      FROM (SELECT ${q("hostId")} AS host_id, ${q("online")} AS online_sample, ${q("endAt")} AS observed_end,
+          (CASE WHEN ${q("endAt")} > ? THEN ? ELSE ${q("endAt")} END) -
+          (CASE WHEN ${q("startAt")} < ? THEN ? ELSE ${q("startAt")} END) AS seconds_in_window
+        FROM ${q("host_availability_intervals")} WHERE ${q("endAt")} > ? AND ${q("startAt")} < ?
+          AND ${q("hostId")} IN (${targets(hostIds)})) bounded
+      WHERE seconds_in_window > 0 GROUP BY host_id`,
+      [asOf, asOf, beginning, beginning, beginning, asOf, ...hostIds]) : [],
   ]);
   const byHost = new Map(metrics.flatMap(row => row ? [[Number(row.hostId), row] as const] : []));
+  const byRevision = new Map(revisions.map(row => [Number(row.id), Number(row.revision)]));
+  const byAvailability = new Map(availability.filter(row => Number(row.covered) >= 60 && Number(row.online) <= Number(row.covered))
+    .map(row => [Number(row.id), { ratio: Number(row.online) / Number(row.covered), at: Number(row.at) * 1000 }]));
   return {
     hosts: data.hosts.filter(host => selectedHosts.has(host.id)).map(host => ({
-      ...host, online: online.has(host.id), live: monitoringLive.host(host.id, host.config.interface), system: byHost.get(host.id),
+      ...host, online: online.has(host.id), live: monitoringLive.host(host.id, host.config.interface), system: byHost.get(host.id), availability: byAvailability.get(host.id),
     })),
     tunnels: data.tunnels.filter(tunnel => selectedTunnels.has(tunnel.id)).map(tunnel => ({
-      ...tunnel, enabled: bool(tunnel.isEnabled), balanced: bool(tunnel.loadBalanceEnabled),
+      ...tunnel, revision: byRevision.get(tunnel.id) ?? tunnel.createdAt, enabled: bool(tunnel.isEnabled), balanced: bool(tunnel.loadBalanceEnabled),
       entries: data.entries.get(tunnel.id) ?? [], exits: data.exits.get(tunnel.id) ?? [],
       relays: data.hops.get(tunnel.id) ?? [], probe: probes.get(tunnel.id),
     })),

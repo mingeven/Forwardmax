@@ -17,7 +17,7 @@ export function isExactTunnel(tunnel: Tunnel | undefined, path: CandidatePath) {
 }
 
 export function tunnelRevision(tunnel: Tunnel | undefined) {
-  const updatedAt = tunnel?.updatedAt;
+  const updatedAt = tunnel?.revision;
   return updatedAt instanceof Date ? updatedAt.getTime() : Number(updatedAt) * 1000;
 }
 
@@ -52,6 +52,7 @@ export function evaluatePath(path: CandidatePath, rule: Rule, config: BalancingC
   if (path.excluded || entrance?.excluded || exit?.excluded) reasons.push("excluded");
   if (rule.forwardType !== "gost" || (rule.protocol === "both" ? !["tcp", "udp"].every(proto => path.protocols.includes(proto as "tcp" | "udp"))
     : !path.protocols.includes(rule.protocol as "tcp" | "udp"))) reasons.push("protocol-incompatible");
+  if (rule.protocol !== "tcp") reasons.push("udp-reachability-unknown");
   if (!isIPv4(rule.target) || !path.targetAllowlist.includes(rule.target)) reasons.push("target-not-allowed");
   if (!rule.isEnabled) reasons.push("rule-disabled");
   // Rule-side congestion describes its currently observed leg only.

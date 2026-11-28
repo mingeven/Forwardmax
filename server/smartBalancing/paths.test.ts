@@ -14,12 +14,12 @@ test("enforces explicit group membership, IPv4 and shadow/off only", () => {
   assert.equal(balancingConfig.safeParse({ ...config, paths: [{ ...path, exitAddress: "::1" }] }).success, false);
   assert.equal(balancingConfig.safeParse({ ...config, paths: [{ ...path, exitHostId: 3 }] }).success, false);
   const tunnel = { id: 3, enabled: true, mode: "forwardx", forwardxVersion: "v1", connectionDirection: "forward",
-    balanced: false, relays: [], entries: [1], exits: [2], connectHost: "198.18.0.2", updatedAt: 1,
+    balanced: false, relays: [], entries: [1], exits: [2], connectHost: "198.18.0.2", revision: 1,
     probe: { recordedAt: new Date(1000), isTimeout: false, latencyMs: 10 } } as BalancingTelemetry["tunnels"][number];
   assert.equal(isExactTunnel(tunnel, config.paths[0]), true);
   assert.equal(isExactTunnel({ ...tunnel, exits: [2, 3] }, config.paths[0]), false);
   assert.deepEqual(pathHealth(tunnel, true, undefined, config, 2000).reasons, ["probe-unavailable"]);
-  assert.deepEqual(pathHealth({ ...tunnel, updatedAt: 0 }, true, undefined, config, 2000).reasons, []);
+  assert.deepEqual(pathHealth({ ...tunnel, revision: 0 }, true, undefined, config, 2000).reasons, []);
 });
 
 test("path ranking excludes inadmissible candidates and honours primary and priority", () => {

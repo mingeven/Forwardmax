@@ -5772,5 +5772,7 @@
   "安全预留默认 25%。共享上游按成员节点的实测负载扣除容量。": "Safety reserve defaults to 25%. Measured member traffic counts against the shared upstream.",
   "规则通过 ruleId 与 pathIds 定义候选路径。可设置正常和突发码率、人工锁定及防抖策略。": "Configure candidate paths using ruleId and pathIds. Set normal and peak bitrate, a manual pin, and stability policy.",
   "规则通过 ruleId 与 pathIds 定义候选路径。可设置正常和突增码率、人工锁定及防抖策略。": "Configure candidate paths using ruleId and pathIds. Set normal and peak bitrate, a manual pin, and stability policy.",
-  "剩余容量": "Available capacity"
+  "剩余容量": "Available capacity",
+  "UDP 可达性未确认": "UDP reachability unverified",
+  "主机在线历史": "Host availability history"
 }

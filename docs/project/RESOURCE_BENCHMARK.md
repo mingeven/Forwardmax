@@ -75,3 +75,7 @@ GitHub 四节点短程验收实际读取 `cpu.max=200000 100000`，`memory.max=1
 | 最新规则采样间隔 | 120 条活动规则快照的最新间隔为 1,000 至 1,003 毫秒，中位数 1,001.5 毫秒 |
 
 进程 RSS 合计可以重复计算共享页，组内实际内存以 cgroup 为准。IPv4 业务接口与 Agent 控制接口分开观察。CPU、SQLite 和控制接口采样区间按首末周期样本计算，连接存活时长按单调时钟计算。[正式 CI](https://github.com/mingeven/Forwardmax/actions/runs/46116976495)
+
+## Phase 04 影子资源边界
+
+长跑仍以一个 cgroup 包含测试主控、四个 Agent 和对应转发组件。负载发生器位于组外。核对 CPU 累积时间、进程 RSS、cgroup 内存、SQLite 与 WAL、Agent 控制网开销以及原 24 路 TCP 连接。新增影子日志最多 16 条批次快照，完整隔离数据见 [调度验收](SMART_BALANCING_ACCEPTANCE.md)。

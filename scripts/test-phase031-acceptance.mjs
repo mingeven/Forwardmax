@@ -496,6 +496,10 @@ try {
   await verifyChange();
   workload.close(rules[6].id);
   workload.close(rules[24].id);
+  if (process.env.FORWARDMAX_PHASE04_SHADOW === "1") {
+    // Preserve the 120-rule dual-protocol checks, then make one idle rule TCP-only for the shadow probe gate.
+    await post("rules.update", { id: rules[25].id, protocol: "tcp" });
+  }
   for (const rule of rules.slice(0, 24)) await workload.open(rule, 7);
   stage = "netem";
   await verifyCongestion();

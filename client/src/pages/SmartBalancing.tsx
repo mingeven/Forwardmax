@@ -16,6 +16,7 @@ const labels: Record<string, string> = {
   "path-unverified": "路径尚未核实", "probe-unavailable": "探测证据不足",
   "probe-unreachable": "探测失败", "node-unavailable": "节点不可用",
   excluded: "已人工排除", "target-not-allowed": "目标不在 IPv4 白名单",
+  "udp-reachability-unknown": "UDP 可达性未确认", "availability-history": "主机在线历史",
   "protocol-incompatible": "协议不兼容", "rule-unavailable": "规则不可用",
   "rule-disabled": "规则已停用", "severe-congestion": "严重拥塞",
   "pinned-to-other-path": "已手动锁定其他路径", "score-below-threshold": "评分低于门槛",

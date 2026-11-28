@@ -17,10 +17,11 @@ export function nodeHealth(node: BalancingTelemetry["hosts"][number], weights: H
   if (node.config.maintenance) reasons.push("maintenance");
   if (bandwidth.status === "critical") reasons.push("capacity-critical");
   const at = node.system?.recordedAt.getTime() ?? null;
-  return scoreHealth({ weights, now, reasons, applicable: ["bandwidth", "cpu", "memory"], metrics: {
+  return scoreHealth({ weights, now, reasons, applicable: ["bandwidth", "cpu", "memory", "stability"], metrics: {
     bandwidth: evidence("nic", node.live.at, bandwidth.peak),
     cpu: evidence("agent-host", at, node.system?.cpuUsage, 600_000),
     memory: evidence("agent-host", at, node.system?.memoryUsage, 600_000),
+    stability: evidence("availability-history", node.availability?.at ?? null, node.availability?.ratio, 600_000),
   } });
 }
 

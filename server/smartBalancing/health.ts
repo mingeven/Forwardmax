@@ -1,6 +1,6 @@
 import { healthMetrics, type HealthMetric, type HealthWeights } from "../../shared/smartBalancing";
 
-export type EvidenceSource = "nic" | "agent-host" | "rule-runtime" | "tunnel-probe" | "probe-history";
+export type EvidenceSource = "nic" | "agent-host" | "rule-runtime" | "tunnel-probe" | "probe-history" | "availability-history";
 export type HealthEvidence = {
   value: number | null;
   at: number | null;
