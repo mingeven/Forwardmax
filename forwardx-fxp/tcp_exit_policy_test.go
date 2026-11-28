@@ -58,7 +58,8 @@ func TestIsolatedTCPExitPolicyRoutesNewConnectionsWithoutRestart(t *testing.T) {
 	}
 	address := func(port int) string { return fmt.Sprintf("127.0.0.1:%d", port) }
 	portA := freeTCPUDPPort(t)
-	stopA := start(config{Role: "exit", TunnelID: tunnelID, Key: "fixture-a", Protocol: "tcp", ListenPort: portA, ControlSocket: filepath.Join(dir, "a.sock")}, portA)
+	exitA := config{Role: "exit", TunnelID: tunnelID, Key: "fixture-a", Protocol: "tcp", ListenPort: portA, ControlSocket: filepath.Join(dir, "a.sock")}
+	stopA := start(exitA, portA)
 	portB := freeTCPUDPPort(t)
 	start(config{Role: "exit", TunnelID: tunnelID, Key: "fixture-b", Protocol: "tcp", ListenPort: portB, ControlSocket: filepath.Join(dir, "b.sock")}, portB)
 	entryPort := freeTCPUDPPort(t)
@@ -172,6 +173,17 @@ func TestIsolatedTCPExitPolicyRoutesNewConnectionsWithoutRestart(t *testing.T) {
 		t.Fatalf("new flow did not fail over before data transfer: %v", err)
 	}
 	checkPeers(address(portB))
+	third.Close()
+	start(exitA, portA)
+	// The original FXP process survives policy changes and independently
+	// admits a canary after its failed endpoint cooldown.
+	time.Sleep(5100 * time.Millisecond)
+	recovered := connect()
+	defer recovered.Close()
+	if err := echo(recovered); err != nil {
+		t.Fatalf("recovered exit did not take a new connection: %v", err)
+	}
+	checkPeers(address(portA), address(portB))
 	post(tcpExitPolicyInput{}, http.StatusNoContent)
 	if err := echo(peer); err != nil {
 		t.Fatalf("policy rollback closed a previous stream: %v", err)
