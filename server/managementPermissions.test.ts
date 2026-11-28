@@ -51,6 +51,38 @@ test("live monitoring rejects anonymous, ordinary and impersonated sessions", as
   assert.ok(Array.isArray(admin.hosts));
 });
 
+test("shadow scheduling is administrator-only and persists unknown evidence in the isolated SQLite database", async () => {
+  const { smartBalancingRouter } = await import("./routers/smartBalancing");
+  const { runBalancingCycle } = await import("./smartBalancing/service");
+  const admin = smartBalancingRouter.createCaller(context("admin"));
+  for (const ctx of [context("user"), { ...context("admin"), impersonation: { actorId: 1 } }]) {
+    await assert.rejects(smartBalancingRouter.createCaller(ctx).overview(), { code: "FORBIDDEN" });
+    await assert.rejects(smartBalancingRouter.createCaller(ctx).save({ mode: "shadow" }), { code: "FORBIDDEN" });
+  }
+  assert.equal((await admin.config()).mode, "off");
+  await assert.rejects(admin.save({ mode: "active" } as any), { code: "BAD_REQUEST" });
+  await admin.save({
+    mode: "shadow",
+    groups: [
+      { id: 101, name: "Missing entry", role: "entry", members: [{ hostId: 101 }] },
+      { id: 102, name: "Missing exit", role: "exit", members: [{ hostId: 102 }] },
+    ],
+    paths: [{ id: 11, name: "Unverified path", entryGroupId: 101, exitGroupId: 102, entryHostId: 101, exitHostId: 102,
+      tunnelId: 101, exitAddress: "192.0.2.12", protocols: ["tcp"], targetAllowlist: ["192.0.2.18"] }],
+    rules: [{ ruleId: 101, pathIds: [11] }],
+  });
+  try {
+    await runBalancingCycle();
+    const state = await admin.overview();
+    assert.equal(state.state, "ready");
+    assert.equal(state.latest?.decisions[0]?.proposed, null);
+    assert.ok(state.latest?.decisions[0]?.alternatives[0].reasons.includes("rule-unavailable"));
+    const logs = await admin.logs();
+    const replay = await admin.replay({ at: logs[0].at, reservePercent: 50 });
+    assert.equal(replay.decisions[0].proposed, null);
+  } finally { await admin.save({ mode: "off" }); }
+});
+
 test("ordinary users cannot mint infrastructure or recover tokens, even when they own legacy resources", async () => {
   await runtime.insertAndGetId("hosts", { id: 10, name: "legacy-user-host", ip: "192.0.2.10", userId: 2, agentToken: "legacy-host-secret" });
   await runtime.insertAndGetId("agent_tokens", { id: 10, token: "legacy-user-secret", userId: 2 });
