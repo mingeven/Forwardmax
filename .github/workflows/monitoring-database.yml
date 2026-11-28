@@ -1,12 +1,14 @@
 name: Forwardmax monitoring database acceptance
 on:
   push:
-    branches: ["fix/phase-03-1-monitoring"]
+    branches: ["fix/phase-03-1-monitoring", "feature/phase-04-smart-balancing"]
     paths:
       - ".github/workflows/monitoring-database.yml"
       - "server/monitoringDatabaseSwitch.integration.test.ts"
       - "server/migration.ts"
       - "server/dbSchema.ts"
+      - "server/repositories/monitoringRepository.ts"
+      - "server/smartBalancing/**"
   workflow_dispatch:
 
 permissions:

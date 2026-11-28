@@ -29,6 +29,8 @@ for (const kind of ["mysql", "postgresql"] as const) {
         import * as r from './server/dbRuntime.ts';
         import {ensureDatabaseSchema} from './server/dbSchema.ts';
         import {startDatabaseSwitch,getDatabaseSwitchJob} from './server/databaseSwitch.ts';
+        const { saveBalancingConfig } = await import('./server/smartBalancing/service.ts');
+        const { balancingConfig } = await import('./shared/smartBalancing.ts');
         const config={type:'sqlite',sqlite:{path:process.env.FORWARDMAX_TEST_MONITORING_SOURCE}};
         await r.connectDatabase(config);
         await ensureDatabaseSchema();
@@ -37,6 +39,12 @@ for (const kind of ["mysql", "postgresql"] as const) {
         await r.executeRaw("INSERT INTO monitoring_businesses (id,code,name) VALUES (20,'LAB','Monitor')");
         await r.executeRaw("INSERT INTO forward_rules (id,hostId,userId,name,sourcePort,targetIp,targetPort,monitoringBusinessId) VALUES (30,10,1,'stream',8000,'192.0.2.30',8001,20)");
         await r.executeRaw("INSERT INTO monitoring_events (id,businessId,ruleId,hostId,type,details) VALUES (40,20,30,10,'bandwidth_burst',?)", ['{"instanceId":30}']);
+        await saveBalancingConfig(balancingConfig.parse({mode:'shadow',
+          groups:[{id:1,name:'entry',role:'entry',members:[{hostId:10}]},{id:2,name:'exit',role:'exit',members:[{hostId:11}]}],
+          paths:[{id:50,name:'unknown path',entryGroupId:1,exitGroupId:2,entryHostId:10,exitHostId:11,tunnelId:50,
+            exitAddress:'192.0.2.11',protocols:['tcp'],targetAllowlist:['192.0.2.30']}],
+          rules:[{ruleId:30,pathIds:[50]}],
+        }));
         const job=startDatabaseSwitch(JSON.parse(process.env.FORWARDMAX_TEST_MONITORING_TARGET));
         for (let i=0; i<200; i++) {
           const latest=getDatabaseSwitchJob(job.id);
@@ -53,6 +61,31 @@ for (const kind of ["mysql", "postgresql"] as const) {
         FORWARDMAX_TEST_MONITORING_TARGET: JSON.stringify(target), FORWARDMAX_TEST_MONITORING_KIND: kind } });
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /monitoring database switch completed/);
+
+      const verification = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", String.raw`
+        import assert from 'node:assert/strict';
+        import * as r from './server/dbRuntime.ts';
+        import { balancingStatus, readBalancingConfig, readDecisionLogs, runBalancingCycle } from './server/smartBalancing/service.ts';
+        const config=r.readDatabaseConfig();
+        assert.equal(config.type, process.env.FORWARDMAX_TEST_MONITORING_KIND);
+        await r.connectDatabase(config);
+        try {
+          assert.equal((await readBalancingConfig()).mode, 'shadow');
+          await runBalancingCycle();
+          const status = balancingStatus();
+          assert.equal(status.state, 'ready');
+          assert.equal(status.latest.nodes[0].id, 10);
+          assert.equal(status.latest.capacity['node:10'], null);
+          assert.equal(status.latest.decisions[0].proposed, null);
+          assert.ok(status.latest.decisions[0].alternatives[0].reasons.includes('probe-unavailable') ||
+            status.latest.decisions[0].alternatives[0].reasons.includes('path-unverified'));
+          assert.equal((await readDecisionLogs())[0].outcome[0].ruleId, 30);
+          console.log('shadow telemetry and decision persistence verified');
+        } finally { await r.closeDatabase(); }
+      `], { timeout: 45_000, encoding: "utf8", env: { ...process.env, DATABASE_TYPE: "", SQLITE_PATH: "",
+        DATABASE_CONFIG_PATH: configPath, FORWARDMAX_TEST_MONITORING_KIND: kind } });
+      assert.equal(verification.status, 0, verification.stderr);
+      assert.match(verification.stdout, /shadow telemetry and decision persistence verified/);
 
       const quote = (name: string) => kind === "mysql" ? "`" + name + "`" : '"' + name + '"';
       const sql = `SELECT h.${quote("monitoringConfig")} AS capacity, b.code, r.${quote("monitoringBusinessId")} AS business,
