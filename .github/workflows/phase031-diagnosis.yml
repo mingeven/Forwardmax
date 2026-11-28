@@ -13,18 +13,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 46112168015
-          name: phase031-diagnostic-only
+          run-id: 46112690968
+          name: phase031-acceptance
           path: ${{ runner.temp }}/report
-      - name: Group coverage by provider and entry
+      - name: Show measured timings and TCP evidence
         run: |
           set -euo pipefail
-          jq -scr '
-            (map(select(.stage == "configured"))[0].rules | INDEX(.id | tostring)) as $configured |
-            (map(select(.stage == "accounting-snapshot-on-failure"))[0].rules
-             | map(. + {provider:$configured[(.id|tostring)].source, entry:$configured[(.id|tostring)].entry})
-             | group_by([.provider,.entry,.status]))[] |
-            {provider:.[0].provider,entry:.[0].entry,status:.[0].status,count:length,
-              examples:(.[0:2] | map({id,at,source,isEnabled,isRunning,diagnostic}))}
-          ' "$RUNNER_TEMP/report/phase031-pilot.jsonl" |
-          while IFS= read -r line; do printf '::warning title=Phase 03.1 provider coverage::%s\n' "${line//%/%25}"; done
+          report="$RUNNER_TEMP/report/phase031-acceptance.jsonl"
+          jq -c 'select(.stage == "cgroup" or .stage == "netem-classification" or .stage == "result")' "$report" |
+            while IFS= read -r line; do printf '::warning title=Phase 03.1 recorded result::%s\n' "${line//%/%25}"; done
+          jq -c 'select(.stage == "netem-trial" and .expected) | {warningMs,detectionMs,early:[.measurements[] | select(.elapsed < 8500) | [.elapsed,.at,.clientTCP.rttMs,.clientTCP.retransmits,.clientTCP.sendQueueBytes,.warning.signals,.congestion.signals]]}' "$report" |
+            while IFS= read -r line; do printf '::warning title=Phase 03.1 first TCP samples::%s\n' "${line//%/%25}"; done
