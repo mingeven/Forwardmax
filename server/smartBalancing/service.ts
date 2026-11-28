@@ -22,7 +22,7 @@ type DecisionLog = {
 
 let running = false;
 let started = false;
-let latest: ReturnType<typeof prepareDecisions> & ReturnType<typeof simulateDecisions> & { at: number } | null = null;
+let latest: Omit<ReturnType<typeof prepareDecisions>, "decisions"> & ReturnType<typeof simulateDecisions> & { at: number } | null = null;
 let state: "off" | "sampling" | "ready" | "error" = "off";
 let configFingerprint = "";
 

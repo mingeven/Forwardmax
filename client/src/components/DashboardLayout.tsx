@@ -98,6 +98,7 @@ import PanelStartView from "./PanelStartView";
 import { readSiteBranding } from "@/lib/siteBranding";
 import { readSidebarPresentation, saveSidebarPresentation } from "@/lib/sidebarPresentation";
 import { monitoringPages } from "@shared/monitoring";
+import { smartBalancingPages } from "@shared/smartBalancing";
 import { pendingPageTitle, SidebarPresentation } from "./SidebarPresentation";
 
 const TWO_FACTOR_SETUP_SECONDS = 5 * 60;
@@ -1178,6 +1179,11 @@ function DashboardLayoutContent({
       icon: Activity, label: translateText("实时监控"), menuKey: "monitoring" as const,
       path: "/monitoring/hosts",
       children: monitoringPages.map(page => ({ path: `/monitoring/${page.key}`, label: translateText(page.label) })),
+    }] : []),
+    ...(isAdmin ? [{
+      icon: Activity, label: translateText("智能调度"), menuKey: "smartBalancing" as const,
+      path: "/smart-balancing/overview",
+      children: smartBalancingPages.map(page => ({ path: `/smart-balancing/${page.key}`, label: translateText(page.label) })),
     }] : []),
     ...userStoreMenuItems,
     ...(!isAdmin ? [{ icon: Handshake, label: translateText(getSidebarMenuLabel("affiliates")), path: "/affiliates", menuKey: "affiliates" as const }] : []),

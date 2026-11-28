@@ -9,7 +9,7 @@ export const smartBalancingRouter = router({
   config: adminProcedure.query(readBalancingConfig),
   save: adminProcedure.input(balancingConfig).mutation(({ input }) => saveBalancingConfig(input)),
   overview: adminProcedure.query(balancingStatus),
-  logs: adminProcedure.query(async () => (await readDecisionLogs()).map(({ at, outcome }) => ({ at, outcome }))),
+  logs: adminProcedure.query(async () => (await readDecisionLogs()).map(({ at, outcome }) => ({ at, count: outcome.length, recommended: outcome.filter(row => row.proposed !== null).length }))),
   replay: adminProcedure.input(z.object({
     at: z.number().int().positive(), reservePercent: z.number().min(0).max(95).optional(),
     peakMbps: z.number().positive().max(10_000_000).optional(), minimumScore: z.number().min(0).max(100).default(0),

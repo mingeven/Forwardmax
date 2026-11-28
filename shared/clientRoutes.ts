@@ -30,6 +30,13 @@ export const clientRoutes = [
   { path: "/monitoring/rules", page: "Monitoring", dashboard: true, admin: true },
   { path: "/monitoring/links", page: "Monitoring", dashboard: true, admin: true },
   { path: "/monitoring/events", page: "Monitoring", dashboard: true, admin: true },
+  { path: "/smart-balancing/overview", page: "SmartBalancing", dashboard: true, admin: true },
+  { path: "/smart-balancing/nodes", page: "SmartBalancing", dashboard: true, admin: true },
+  { path: "/smart-balancing/groups", page: "SmartBalancing", dashboard: true, admin: true },
+  { path: "/smart-balancing/paths", page: "SmartBalancing", dashboard: true, admin: true },
+  { path: "/smart-balancing/capacity", page: "SmartBalancing", dashboard: true, admin: true },
+  { path: "/smart-balancing/policy", page: "SmartBalancing", dashboard: true, admin: true },
+  { path: "/smart-balancing/logs", page: "SmartBalancing", dashboard: true, admin: true },
   { path: "/operations", page: "Operations", dashboard: true, admin: true },
   { path: "/custom-pages/", page: "CustomSidebarPage", dashboard: true, prefix: true },
 ] as const;

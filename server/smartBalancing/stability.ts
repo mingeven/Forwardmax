@@ -24,9 +24,10 @@ export class RecommendationStability {
         const at = row.sampleAt ?? 0;
         const streak = row.reasons.length || at <= 0 ? 0 :
           !old || now - old.at >= 45_000 ? 1 : old.streak + Number(at > old.at);
-        this.samples.set(key, { score: at === old?.at ? old.score : score, streak: Math.min(6, streak), at });
+        const smoothed = at === old?.at && score !== null ? old.score ?? score : score;
+        this.samples.set(key, { score: smoothed, streak: Math.min(6, streak), at });
         return {
-          ...row, score: score === null ? null : Math.round(this.samples.get(key)!.score!),
+          ...row, score: smoothed === null ? null : Math.round(smoothed),
           reasons: !row.reasons.length && streak < policy.observations ? ["awaiting-consecutive-samples"] : row.reasons,
         };
       });

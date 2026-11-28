@@ -89,3 +89,13 @@ export const balancingConfig = z.object({
 
 export type BalancingConfig = z.infer<typeof balancingConfig>;
 export type CandidatePath = BalancingConfig["paths"][number];
+
+export const smartBalancingPages = [
+  { key: "overview", label: "调度概览" },
+  { key: "nodes", label: "节点健康评分" },
+  { key: "groups", label: "入口出口组管理" },
+  { key: "paths", label: "路径管理" },
+  { key: "capacity", label: "容量管理" },
+  { key: "policy", label: "调度策略" },
+  { key: "logs", label: "决策日志" },
+] as const;

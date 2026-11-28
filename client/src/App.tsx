@@ -30,6 +30,7 @@ const EmailSettingsPage = pageComponent("EmailSettings");
 const ForwardGroupsPage = pageComponent("ForwardGroups");
 const HomePage = pageComponent("Home");
 const MonitoringPage = pageComponent("Monitoring");
+const SmartBalancingPage = pageComponent("SmartBalancing");
 const OperationsPage = pageComponent("Operations");
 const HomepagePreviewPage = pageComponent("HomepagePreview");
 const HostMonitorPage = pageComponent("HostMonitor");
@@ -144,6 +145,13 @@ function Router() {
       <Route path="/monitoring/rules">{() => <AdminRoute component={MonitoringPage} />}</Route>
       <Route path="/monitoring/links">{() => <AdminRoute component={MonitoringPage} />}</Route>
       <Route path="/monitoring/events">{() => <AdminRoute component={MonitoringPage} />}</Route>
+      <Route path="/smart-balancing/overview">{() => <AdminRoute component={SmartBalancingPage} />}</Route>
+      <Route path="/smart-balancing/nodes">{() => <AdminRoute component={SmartBalancingPage} />}</Route>
+      <Route path="/smart-balancing/groups">{() => <AdminRoute component={SmartBalancingPage} />}</Route>
+      <Route path="/smart-balancing/paths">{() => <AdminRoute component={SmartBalancingPage} />}</Route>
+      <Route path="/smart-balancing/capacity">{() => <AdminRoute component={SmartBalancingPage} />}</Route>
+      <Route path="/smart-balancing/policy">{() => <AdminRoute component={SmartBalancingPage} />}</Route>
+      <Route path="/smart-balancing/logs">{() => <AdminRoute component={SmartBalancingPage} />}</Route>
       <Route path="/operations">{() => <AdminRoute component={OperationsPage} />}</Route>
       <Route path="/custom-pages/:pageId">
         {(params) => <CustomSidebarPage pageId={params.pageId} />}
