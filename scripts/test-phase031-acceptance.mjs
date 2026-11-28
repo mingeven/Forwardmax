@@ -151,6 +151,7 @@ async function verifyAccounting() {
   let latest;
   const started = performance.now();
   let nextProgress = 0;
+  let nextUDPProbe = 20;
   const expectedSource = new Map(rules.map(rule => [rule.id, rule.source]));
   const summarize = snapshot => {
     const summary = {};
@@ -162,9 +163,17 @@ async function verifyAccounting() {
     return summary;
   };
   const active = await retry(async () => {
+    const elapsed = (performance.now() - started) / 1000;
+    if (elapsed >= nextUDPProbe) {
+      // Keep real UDP traffic in the test window while the rule samples settle.
+      // An expired association may accurately report zero despite an earlier echo.
+      for (const rule of rules) {
+        if (rule.source !== names[0]) await roundTripUDP(rule, lab.clientAddress);
+      }
+      nextUDPProbe = elapsed + 20;
+    }
     latest = await snapshot();
     const rows = latest.rules;
-    const elapsed = (performance.now() - started) / 1000;
     if (elapsed >= nextProgress) {
       evidence("accounting-readiness", { elapsed, coverage: summarize(latest), totals: latest.totals });
       nextProgress += 15;
@@ -231,8 +240,6 @@ function sameConnections(earlier) {
 }
 
 async function soak() {
-  for (const rule of rules.slice(24)) workload.close(rule.id);
-  for (const rule of rules.slice(0, 24)) workload.setRate(rule.id, 7);
   await post("auth.logout", {});
   cookie = "";
   await wait(10_000);
@@ -320,6 +327,7 @@ async function verifyCongestion() {
       const row = requireRule((await snapshot(rule.id)).rules[0], rule);
       assert.ok(row.clientTCP?.sockets > 0 && row.clientTCP.rttMs >= 0);
       assert.ok(!row.congestion && !row.congestionWarning);
+      assert.ok(row.rx >= 6.3 && row.tx >= 6.3, "unshaped netem baseline must sustain the stream");
     }, 65);
     // Exceed the detector recovery cooldown before a new positive trial.
     if (trials.some(row => row.expected)) await wait(32_000);
@@ -343,7 +351,7 @@ async function verifyCongestion() {
           clientTCP: row.clientTCP, warning: row.congestionWarning, congestion: row.congestion, udp: row.currentUDP });
         if (row.congestionWarning && warningMs === null) warningMs = elapsed;
         if (row.congestion && detectionMs === null) detectionMs = elapsed;
-        await wait(950);
+        await wait(250);
       }
       const qdisc = JSON.parse(await tc("-s", "-j", "qdisc", "show", "dev", device));
       evidence("netem-qdisc", { device, expected, qdisc });
@@ -462,10 +470,12 @@ try {
   await prepare();
   stage = "accounting";
   await verifyAccounting();
-  stage = "soak";
-  await soak();
+  for (const rule of rules.slice(24)) workload.close(rule.id);
+  for (const rule of rules.slice(0, 24)) workload.setRate(rule.id, 7);
   stage = "netem";
   await verifyCongestion();
+  stage = "soak";
+  await soak();
   stage = "path-change";
   await verifyChange();
   evidence("result", { result: "passed", source: revision });

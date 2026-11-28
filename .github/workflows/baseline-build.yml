@@ -271,7 +271,7 @@ jobs:
           node scripts/check-versions.mjs
           node --import tsx --test client/src/i18n/language.test.ts shared/githubAccelerator.test.ts
           cd agent
-          go test -json -run 'TestGuardMonitoring(ReadsOwnedTCPInfo|ObservesForwardedIPv4Connection)|TestMonitoringTCPReadsAnEstablishedIPv4Listener' . | tee "$RUNNER_TEMP/phase031-agent-tests.jsonl"
+          go test -json -run 'Test(GuardMonitoring|MonitoringTCPReadsAnEstablishedIPv4Listener|PresenceCarriesRequestedNetworkSamplesWhileFullHeartbeatIsBlocked|PresenceFailurePathRetainsFastTimeoutAndBoundedRetries|PresenceSchedulingSpreadsLoadWithoutExtendingTheDeadline)' . | tee "$RUNNER_TEMP/phase031-agent-tests.jsonl"
           jq -es 'all(.[]; .Action != "skip")' "$RUNNER_TEMP/phase031-agent-tests.jsonl"
       - name: Run four-node IPv4 acceptance with effective cgroup limits
         env:
