@@ -23,3 +23,8 @@ jobs:
           printf '### Isolated runner startup evidence\n\n```json\n' >> "$GITHUB_STEP_SUMMARY"
           jq -c 'select(.stage == "environment" or .stage == "image" or .stage == "cgroup" or .stage == "namespace" or .stage == "result" or .stage == "cleanup-error")' "$report" >> "$GITHUB_STEP_SUMMARY"
           printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+          jq -c 'select(.stage == "environment" or .stage == "cgroup" or .stage == "result" or .stage == "cleanup-error")' "$report" |
+            while IFS= read -r line; do
+              line="${line//%/%25}"
+              printf '::warning title=Phase 03.1 startup evidence::%s\n' "$line"
+            done
