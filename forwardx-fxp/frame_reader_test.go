@@ -274,7 +274,7 @@ func TestV1EntryServerFirstWithoutClientPreread(t *testing.T) {
 	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
 	entryResult := make(chan error, 1)
 	go func() {
-		entryResult <- handleEntryTCP(&serverFirstEntryConn{Conn: entry, accepted: accepted}, cfg, selector, nil, nil)
+		entryResult <- handleEntryTCP(&serverFirstEntryConn{Conn: entry, accepted: accepted}, cfg, selector, nil, nil, nil)
 	}()
 	greeting := make([]byte, len("server greeting"))
 	if _, err := io.ReadFull(client, greeting); err != nil || string(greeting) != "server greeting" {
@@ -325,7 +325,7 @@ func TestV1EntryStillBlocksHTTPWithoutPreread(t *testing.T) {
 	client, entry := v3TestTCPPair(t)
 	_ = client.SetDeadline(time.Now().Add(3 * time.Second))
 	entryResult := make(chan error, 1)
-	go func() { entryResult <- handleEntryTCP(entry, cfg, selector, nil, nil) }()
+	go func() { entryResult <- handleEntryTCP(entry, cfg, selector, nil, nil, nil) }()
 	if _, err := client.Write([]byte("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n")); err != nil {
 		t.Fatal(err)
 	}

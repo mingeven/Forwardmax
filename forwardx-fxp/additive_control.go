@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -115,19 +116,23 @@ func planFXPConfigAddition(old, next config) ([]config, error) {
 }
 
 type additiveFXPRuntime struct {
-	mu       sync.Mutex
-	cfg      config
-	done     <-chan struct{}
-	runtimes []*entryRuntime
-	current  map[int]*entryRuntime
-	wg       sync.WaitGroup
-	closed   bool
+	mu        sync.Mutex
+	cfg       config
+	done      <-chan struct{}
+	runtimes  []*entryRuntime
+	current   map[int]*entryRuntime
+	wg        sync.WaitGroup
+	closed    bool
+	admission *tcpExitAdmission
 }
 
 func newAdditiveFXPRuntime(done <-chan struct{}, cfg config) (*additiveFXPRuntime, error) {
 	cfg = normalizeConfig(cfg)
 	runtime := &additiveFXPRuntime{cfg: cfg, done: done, current: make(map[int]*entryRuntime)}
 	if cfg.Role == "entry-group" {
+		if os.Getenv("FORWARDMAX_ISOLATED_EXIT_EXECUTION") == "1" {
+			runtime.admission = &tcpExitAdmission{}
+		}
 		for _, entry := range cfg.Entries {
 			prepared, err := prepareEntryRuntime(entry)
 			if err != nil {
@@ -148,6 +153,13 @@ func newAdditiveFXPRuntime(done <-chan struct{}, cfg config) (*additiveFXPRuntim
 
 func (runtime *additiveFXPRuntime) start(entries []*entryRuntime) {
 	for _, entry := range entries {
+		if runtime.admission != nil {
+			entry.admission = runtime.admission
+			entry.tcpExits = make(map[string]exitEndpoint, len(entry.selector.endpoints))
+			for _, exit := range entry.selector.endpoints {
+				entry.tcpExits[net.JoinHostPort(exit.Host, strconv.Itoa(exit.Port))] = exit
+			}
+		}
 		runtime.wg.Add(1)
 		go func(entry *entryRuntime) {
 			defer runtime.wg.Done()
@@ -215,6 +227,25 @@ func (runtime *additiveFXPRuntime) apply(next config) error {
 }
 
 func (runtime *additiveFXPRuntime) ServeHTTP(w http.ResponseWriter, request *http.Request) {
+	if request.Method == http.MethodPost && request.URL.Path == "/tcp-exit-policy" && runtime.admission != nil {
+		defer request.Body.Close()
+		var input tcpExitPolicyInput
+		decoder := json.NewDecoder(http.MaxBytesReader(w, request.Body, 128<<10))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF {
+			http.Error(w, "invalid TCP exit policy", http.StatusBadRequest)
+			return
+		}
+		runtime.mu.Lock()
+		err := runtime.admission.replace(input, runtime.current)
+		runtime.mu.Unlock()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if request.Method != http.MethodPost || request.URL.Path != "/additive" {
 		http.NotFound(w, request)
 		return

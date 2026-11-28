@@ -1,0 +1,237 @@
+package main
+
+import (
+	"errors"
+	"net"
+	"net/netip"
+	"sync"
+	"time"
+)
+
+// The control socket supplies admission limits for new TCP sessions only.
+// A lease expiring or a node being drained never closes an admitted session.
+type tcpExitPolicyInput struct {
+	LeaseSeconds int            `json:"leaseSeconds"`
+	Rules        []tcpExitRule  `json:"rules"`
+	Exits        []tcpExitLimit `json:"exits"`
+	Upstreams    map[string]int `json:"upstreams"`
+}
+
+type tcpExitRule struct {
+	ID       int    `json:"id"`
+	LockExit string `json:"lockExit,omitempty"`
+}
+
+type tcpExitLimit struct {
+	Address  string `json:"address"`
+	Limit    int    `json:"limit"`
+	Weight   int    `json:"weight"`
+	Priority int    `json:"priority"`
+	Upstream string `json:"upstream,omitempty"`
+}
+
+type tcpExitHealth struct {
+	retryAt   time.Time
+	recovered time.Time
+}
+
+type tcpExitAdmission struct {
+	mu             sync.Mutex
+	until          time.Time
+	rules          map[int]tcpExitRule
+	exits          []tcpExitLimit
+	upstream       map[string]int
+	active         map[string]int
+	activeUpstream map[string]string
+	health         map[string]tcpExitHealth
+}
+
+var errNoTCPExit = errors.New("no eligible TCP exit with available capacity")
+
+func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*entryRuntime) error {
+	if len(input.Rules) == 0 && len(input.Exits) == 0 && input.LeaseSeconds == 0 && len(input.Upstreams) == 0 {
+		a.mu.Lock()
+		a.rules, a.exits, a.upstream = nil, nil, nil
+		a.mu.Unlock()
+		return nil
+	}
+	if input.LeaseSeconds < 1 || input.LeaseSeconds > 120 || len(input.Rules) == 0 || len(input.Rules) > 512 ||
+		len(input.Exits) == 0 || len(input.Exits) > 32 || len(input.Upstreams) > 32 {
+		return errors.New("invalid TCP exit policy size or lease")
+	}
+	for name, limit := range input.Upstreams {
+		if name == "" || len(name) > 64 || limit < 0 || limit > 100000 {
+			return errors.New("invalid shared upstream limit")
+		}
+	}
+	addresses := make(map[string]bool, len(input.Exits))
+	for _, exit := range input.Exits {
+		addr, err := netip.ParseAddrPort(exit.Address)
+		if err != nil || !addr.Addr().Is4() || (!addr.Addr().IsPrivate() && !addr.Addr().IsLoopback()) || addr.Port() == 0 ||
+			addr.String() != exit.Address || addresses[exit.Address] || exit.Limit < 0 || exit.Limit > 100000 ||
+			exit.Weight < 1 || exit.Weight > 100 || exit.Priority < 0 || exit.Priority > 100 {
+			return errors.New("invalid isolated IPv4 exit limit")
+		}
+		if _, ok := input.Upstreams[exit.Upstream]; exit.Upstream != "" && !ok {
+			return errors.New("exit refers to an unknown upstream")
+		}
+		addresses[exit.Address] = true
+	}
+	rules := make(map[int]tcpExitRule, len(input.Rules))
+	configured := make(map[string]bool, len(addresses))
+	for _, rule := range input.Rules {
+		entry := entries[rule.ID]
+		if entry == nil || rules[rule.ID].ID != 0 || !protocolHas(entry.cfg, "tcp") ||
+			(entry.cfg.TransportVersion != "" && entry.cfg.TransportVersion != "v1") {
+			return errors.New("TCP exit policy requires an existing FXP v1 entry")
+		}
+		target, err := netip.ParseAddr(entry.cfg.TargetIP)
+		if err != nil || !target.Is4() || (!target.IsPrivate() && !target.IsLoopback()) {
+			return errors.New("TCP exit policy requires an isolated IPv4 rule target")
+		}
+		if rule.LockExit != "" && (!addresses[rule.LockExit] || entry.tcpExits[rule.LockExit].Host == "") {
+			return errors.New("locked exit is outside the configured rule")
+		}
+		matched := false
+		for address := range entry.tcpExits {
+			if addresses[address] {
+				configured[address], matched = true, true
+			}
+		}
+		if !matched {
+			return errors.New("rule has no configured exit in this policy")
+		}
+		rules[rule.ID] = rule
+	}
+	if len(configured) != len(addresses) {
+		return errors.New("policy contains an unconfigured exit")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.active == nil {
+		a.active = make(map[string]int)
+		a.activeUpstream = make(map[string]string)
+		a.health = make(map[string]tcpExitHealth)
+	}
+	for _, exit := range input.Exits {
+		if previous, ok := a.activeUpstream[exit.Address]; ok && previous != exit.Upstream {
+			return errors.New("shared upstream changes require draining the active exit first")
+		}
+	}
+	for address := range a.health {
+		if !addresses[address] && a.active[address] == 0 {
+			delete(a.health, address)
+		}
+	}
+	a.until, a.rules, a.exits, a.upstream = time.Now().Add(time.Duration(input.LeaseSeconds)*time.Second), rules, input.Exits, input.Upstreams
+	return nil
+}
+
+func (a *tcpExitAdmission) acquire(entry *entryRuntime, excluded map[string]bool, now time.Time) (exitEndpoint, string, func(), bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	rule, enabled := a.rules[entry.cfg.RuleID]
+	if !enabled {
+		return exitEndpoint{}, "", nil, false, nil
+	}
+	if !now.Before(a.until) {
+		return exitEndpoint{}, "", nil, true, errNoTCPExit
+	}
+	var best tcpExitLimit
+	var bestScore int
+	for _, exit := range a.exits {
+		health := a.health[exit.Address]
+		if entry.tcpExits[exit.Address].Host == "" || excluded[exit.Address] || now.Before(health.retryAt) ||
+			(rule.LockExit != "" && rule.LockExit != exit.Address) {
+			continue
+		}
+		limit := exit.Limit
+		if !health.retryAt.IsZero() {
+			limit = min(limit, 1)
+		} else if !health.recovered.IsZero() {
+			limit = min(limit, 1+int(now.Sub(health.recovered)/(5*time.Second)))
+		}
+		remaining := limit - a.active[exit.Address]
+		if exit.Upstream != "" {
+			remaining = min(remaining, a.upstream[exit.Upstream]-a.active["upstream:"+exit.Upstream])
+		}
+		score := remaining * exit.Weight
+		if score > 0 && (best.Address == "" || exit.Priority < best.Priority || (exit.Priority == best.Priority && score > bestScore)) {
+			best, bestScore = exit, score
+		}
+	}
+	if best.Address == "" {
+		return exitEndpoint{}, "", nil, true, errNoTCPExit
+	}
+	upstream := ""
+	if best.Upstream != "" {
+		upstream = "upstream:" + best.Upstream
+		a.active[upstream]++
+	}
+	a.active[best.Address]++
+	a.activeUpstream[best.Address] = best.Upstream
+	return entry.tcpExits[best.Address], best.Address, func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.release(best.Address)
+		if a.active[best.Address] == 0 {
+			delete(a.activeUpstream, best.Address)
+		}
+		if upstream != "" {
+			a.release(upstream)
+		}
+	}, true, nil
+}
+
+func (a *tcpExitAdmission) release(key string) {
+	if a.active[key] <= 1 {
+		delete(a.active, key)
+	} else {
+		a.active[key]--
+	}
+}
+
+func (a *tcpExitAdmission) recordSetup(address string, success bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !success {
+		a.health[address] = tcpExitHealth{retryAt: time.Now().Add(5 * time.Second)}
+	} else if !a.health[address].retryAt.IsZero() {
+		a.health[address] = tcpExitHealth{recovered: time.Now()}
+	}
+}
+
+func dialAdmittedSecureHello(entry *entryRuntime, selector *exitEndpointSelector, cfg config, selectionKey string, hello []byte) (net.Conn, *secureConn, exitEndpoint, func(), error) {
+	if entry == nil || entry.admission == nil {
+		conn, sec, endpoint, err := dialSelectedSecureHello(selector, cfg, selectionKey, hello)
+		return conn, sec, endpoint, nil, err
+	}
+	excluded := make(map[string]bool)
+	for {
+		endpoint, address, release, enabled, err := entry.admission.acquire(entry, excluded, time.Now())
+		if err != nil {
+			return nil, nil, exitEndpoint{}, nil, err
+		}
+		if !enabled {
+			if len(excluded) > 0 {
+				return nil, nil, exitEndpoint{}, nil, errNoTCPExit
+			}
+			conn, sec, endpoint, err := dialSelectedSecureHello(selector, cfg, selectionKey, hello)
+			return conn, sec, endpoint, nil, err
+		}
+		excluded[address] = true
+		dialCfg := cfg
+		dialCfg.Key = endpoint.Key
+		conn, sec, err := dialSecureTCP(endpoint.Host, endpoint.Port, dialCfg, nil, "")
+		if err == nil {
+			err = writeSecureHello(sec, hello)
+			if err == nil {
+				entry.admission.recordSetup(address, true)
+				return conn, sec, endpoint, release, nil
+			}
+			_ = conn.Close()
+		}
+		entry.admission.recordSetup(address, false)
+		release()
+	}
+}

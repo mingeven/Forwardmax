@@ -850,6 +850,9 @@ type entryServer struct {
 
 type entryRuntime struct {
 	cfg       config
+	selector  *exitEndpointSelector
+	admission *tcpExitAdmission
+	tcpExits  map[string]exitEndpoint
 	servers   []entryServer
 	sessionWG sync.WaitGroup
 	closeOnce sync.Once
@@ -861,6 +864,7 @@ func prepareEntryRuntime(cfg config) (*entryRuntime, error) {
 	runtime := &entryRuntime{cfg: cfg, servers: make([]entryServer, 0, 2)}
 	gate := newConnGate(cfg.MaxConnections, cfg.MaxIPs)
 	selector := newExitEndpointSelector(cfg.Exits, exitEndpoint{Host: cfg.ExitHost, Port: cfg.ExitPort, UDPPort: cfg.UDPExitPort, Key: cfg.Key}, cfg.ExitStrategy)
+	runtime.selector = selector
 	inLimiter := newLimiter(cfg.LimitIn)
 	outLimiter := newLimiter(cfg.LimitOut)
 	if selector.count() > 1 {
@@ -873,7 +877,7 @@ func prepareEntryRuntime(cfg config) (*entryRuntime, error) {
 		}
 		runtime.servers = append(runtime.servers, entryServer{
 			serve: func() error {
-				return acceptEntryTCP(ln, cfg, gate, selector, inLimiter, outLimiter, &runtime.sessionWG)
+				return runtime.acceptTCP(ln, gate, inLimiter, outLimiter)
 			},
 			close: ln.Close,
 		})
@@ -1054,7 +1058,8 @@ func runEntryGroup(done <-chan struct{}, cfg config) error {
 	return firstErr
 }
 
-func acceptEntryTCP(ln net.Listener, cfg config, gate *connGate, selector *exitEndpointSelector, inLimiter, outLimiter *limiter, sessionWG *sync.WaitGroup) error {
+func (runtime *entryRuntime) acceptTCP(ln net.Listener, gate *connGate, inLimiter, outLimiter *limiter) error {
+	cfg := runtime.cfg
 	for {
 		client, err := ln.Accept()
 		if err != nil {
@@ -1068,18 +1073,18 @@ func acceptEntryTCP(ln net.Listener, cfg config, gate *connGate, selector *exitE
 			_ = client.Close()
 			continue
 		}
-		sessionWG.Add(1)
+		runtime.sessionWG.Add(1)
 		go func() {
-			defer sessionWG.Done()
+			defer runtime.sessionWG.Done()
 			defer release()
-			if err := handleEntryTCP(client, cfg, selector, inLimiter, outLimiter); err != nil && !isClosedErr(err) {
+			if err := handleEntryTCP(client, cfg, runtime.selector, inLimiter, outLimiter, runtime); err != nil && !isClosedErr(err) {
 				log.Printf("entry tcp session error: %v", err)
 			}
 		}()
 	}
 }
 
-func handleEntryTCP(client net.Conn, cfg config, selector *exitEndpointSelector, inLimiter, outLimiter *limiter) error {
+func handleEntryTCP(client net.Conn, cfg config, selector *exitEndpointSelector, inLimiter, outLimiter *limiter, entry *entryRuntime) error {
 	defer client.Close()
 	var first []byte
 	proxyInfo := proxyProtocolInfoFromConn(client)
@@ -1138,7 +1143,7 @@ func handleEntryTCP(client net.Conn, cfg config, selector *exitEndpointSelector,
 		ProxyProtocolExitSend:    cfg.ProxyProtocolExitSend,
 		ProxyProtocolVersion:     normalizeProxyProtocolVersion(cfg.ProxyProtocolVersion),
 	})
-	exit, sec, endpoint, err := dialSelectedSecureHello(selector, cfg, selectionKey, hello)
+	exit, sec, endpoint, release, err := dialAdmittedSecureHello(entry, selector, cfg, selectionKey, hello)
 	if err != nil {
 		if cfg.monitor != nil {
 			cfg.monitor.failures.Add(1)
@@ -1146,6 +1151,9 @@ func handleEntryTCP(client net.Conn, cfg config, selector *exitEndpointSelector,
 		return fmt.Errorf("dial exit and hello: %w", err)
 	}
 	defer exit.Close()
+	if release != nil {
+		defer release()
+	}
 	if cfg.monitor != nil {
 		cfg.monitor.tcp.Add(1)
 		defer cfg.monitor.tcp.Add(^uint64(0))
