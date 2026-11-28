@@ -54,7 +54,7 @@ AMD64 同容器的实际 2 核、1 GiB 试验也追加了 150 轮、每轮约 2 
 
 控制网接口的收发字节统计包含 Agent 流量和同接口的协议开销。重连后按接口索引识别计数器重置。收发流量、SQLite 增长、吞吐和连接中断依据原始记录计算。控制网探测与业务传输分属两张隔离网。
 
-本地 cgroup 的 `cpu.max` 为 `400000 100000`，`memory.max` 为 `34359738368`，Docker 驱动为 `none`。本地预检退出，正式资源指标来自 GitHub runner 的实际配额。[本地预检原始记录](evidence/phase031-local.jsonl)
+本地 cgroup 的 `cpu.max` 为 `400000 100000`，`memory.max` 为 `34359738368`，Docker 驱动为 `none`。本地预检退出，正式资源指标来自 GitHub runner 的实际配额。[本地预检原始记录](https://raw.githubusercontent.com/mingeven/Forwardmax/ebcb7e7f740167f5182d4a36f74869d27767ccf8/docs/project/evidence/phase031-local.jsonl)
 
 GitHub 四节点短程验收实际读取 `cpu.max=200000 100000`，`memory.max=1073741824`，`memory.swap.max=0`。该次覆盖三类运行时、独立计量、出口故障、改路与拥塞。完整持续运行数据以正式候选工件为准。[短程原始工件](https://github.com/mingeven/Forwardmax/actions/runs/46116578090) · [正式候选](https://github.com/mingeven/Forwardmax/actions/runs/46116976495)
 

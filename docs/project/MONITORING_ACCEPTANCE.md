@@ -77,4 +77,4 @@ Release 标签、两种架构的 OCI 配置标签和完整验收记录均对应�
 
 长跑退出测试管理员会话，全程不开浏览器。以相同 24 个 socket 检查主控重启和 Agent 控制网重连期间的持续转发，并独立测量单路 7→12 Mbps。故障注入位于测试容器网络命名空间。物理数据路径故障允许影响该路径的连接，报告另记影响范围和恢复结果。
 
-合格的 Actions 运行产生 `phase031-acceptance.jsonl`。正式发布复核原始记录与镜像 ID 对应同一提交，并把记录纳入 Release 的 `SHA256SUMS`。本地预检与针对改动的回归原始记录见 [本轮本地记录](evidence/phase031-local.jsonl)。
+合格的 Actions 运行产生 `phase031-acceptance.jsonl`。正式发布复核原始记录与镜像 ID 对应同一提交，并把记录纳入 Release 的 `SHA256SUMS`。[本地预检及回归记录](https://raw.githubusercontent.com/mingeven/Forwardmax/ebcb7e7f740167f5182d4a36f74869d27767ccf8/docs/project/evidence/phase031-local.jsonl)
