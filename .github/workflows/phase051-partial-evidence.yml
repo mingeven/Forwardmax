@@ -1,0 +1,31 @@
+name: Check canceled Phase 05.1 stages
+on:
+  push:
+    branches: [diagnostics/phase051-partial]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 46271591276
+          pattern: 'phase0*'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/evidence
+      - name: Summarize partial stages without raw output
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/evidence"
+          find . -maxdepth 2 -type f -printf '%P\n'
+          if test -f phase031-acceptance/phase031-acceptance.jsonl; then
+            jq -sc 'map(.stage) | unique' phase031-acceptance/phase031-acceptance.jsonl |
+              while IFS= read -r summary; do printf '::notice title=Canceled four-node stages::%s\n' "$summary"; done
+          fi
+          if test -f phase051-guest-reboots/guest-reboots.jsonl; then
+            jq -sc 'map({stage,role})' phase051-guest-reboots/guest-reboots.jsonl |
+              while IFS= read -r summary; do printf '::notice title=Canceled guest stages::%s\n' "$summary"; done
+          fi
