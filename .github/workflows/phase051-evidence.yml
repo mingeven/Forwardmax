@@ -1,0 +1,56 @@
+name: Summarize exact Phase 05.1 evidence
+on:
+  push:
+    branches: [diagnostics/phase051-evidence]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  four-node:
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: phase031-acceptance
+          run-id: 46274299145
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/pressure
+      - name: Print verified resource and fault counters
+        run: |
+          set -euo pipefail
+          python scripts/exit-qualification-report.py "$RUNNER_TEMP/pressure/phase031-acceptance.jsonl" > "$RUNNER_TEMP/pressure/summary.json"
+          for section in image cgroup verdict netem phase05 soak-sample; do
+            summary="$(jq -ce --arg section "$section" '{sha256, section: $section, data: .[$section]}' "$RUNNER_TEMP/pressure/summary.json")"
+            printf '::notice title=Phase 05.1 evidence %s::%s\n' "$section" "${summary//%/%25}"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase051-resource-summary
+          path: ${{ runner.temp }}/pressure/summary.json
+          retention-days: 30
+  guest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: phase051-guest-reboots
+          run-id: 46274299145
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/guest
+      - name: Print boot and source evidence
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/guest"
+          for file in source-sha.txt image-id.txt guest-sha256.txt guest-reboots.jsonl; do
+            if [[ -f "$file" ]]; then
+              while IFS= read -r line; do
+                printf '::notice title=Phase 05.1 guest %s::%s\n' "$file" "${line//%/%25}"
+              done < "$file"
+            fi
+          done
