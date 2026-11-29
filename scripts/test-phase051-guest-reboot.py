@@ -79,7 +79,19 @@ def endpoint(role):
 
 def assert_runtime(role):
     names = endpoint(role)
-    assert ("/fxp-entry-group-v1-99.json.sock" if role == "entry" else "/fxp-exit-99-0-17920.json.sock") in names
+    expected = "/fxp-entry-group-v1-99.json.sock" if role == "entry" else "/fxp-exit-99-0-17920.json.sock"
+    assert expected in names, f"missing {expected}; found {names or 'no sockets'}"
+
+def wait_runtime(role):
+    try:
+        wait(lambda: assert_runtime(role), 50)
+    except RuntimeError:
+        diagnostics = remote(role, "sudo journalctl -b -u forwardx-agent --no-pager -o cat -n 16 "
+            "--grep 'local runtime restore complete|local FXP runtime restore|fxp .*listening|fxp runtime missing'", check=False)
+        record("guest-fxp-diagnostic", role=role, messages=diagnostics.splitlines())
+        for line in diagnostics.splitlines():
+            print(f"::notice title=Phase 05.1 guest {role}::{line[:360].replace('%', '%25')}", flush=True)
+        raise
 
 def reboot(role, healthy):
     before = ready(role)
@@ -93,7 +105,7 @@ def reboot(role, healthy):
     echo(healthy)
     if identity is not None:
         assert node_identity(role) == identity
-        wait(lambda: assert_runtime(role))
+        wait_runtime(role)
     record("guest-reboot", role=role, before=before, after=after, identityPreserved=identity is not None, healthyTCP=1)
 
 class Echo(socketserver.BaseRequestHandler):
@@ -195,7 +207,7 @@ with contextlib.ExitStack() as stack:
         record("guest-start", role=role, bootId=wait(lambda: ready(role), 400))
     for role in ("entry", "exit"):
         check_stage = "initial-fxp-" + role
-        wait(lambda: assert_runtime(role))
+        wait_runtime(role)
     check_stage = "initial-forwarding"
     wait(lambda: connect(20125).close())
     check_stage = "initialize-panel"
