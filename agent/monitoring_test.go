@@ -1,6 +1,16 @@
 package main
 
-import "testing"
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+)
 
 func TestMonitoringParsesLinuxCounters(t *testing.T) {
 	rows := monitoringNetworkInterfaces("junk\n eth0: 1000 40 2 3 0 0 0 0 2000 80 4 5 0 0 0 0\nbroken: 1\n")
@@ -10,5 +20,116 @@ func TestMonitoringParsesLinuxCounters(t *testing.T) {
 	tcp := monitoringHostTCP("Tcp: RtoAlgorithm CurrEstab AttemptFails RetransSegs\nTcp: 1 10 22 44\n")
 	if tcp == nil || *tcp != (monitoringTCP{Current: 10, Failed: 22, Retransmits: 44}) {
 		t.Fatalf("unexpected TCP counters: %#v", tcp)
+	}
+}
+
+func monitoringEncoderFixture() map[string]any {
+	rules := make([]monitoringRule, 60)
+	for i := range rules {
+		rules[i] = monitoringRule{ID: i + 1, RX: uint64(i) * 967653, TX: uint64(i) * 967943,
+			Source: []string{"gost-native-v1", "fxp-entry-v1", "guard-native-v1"}[i%3], Epoch: "runtime-epoch-" + strconv.Itoa(i%6)}
+		if i < 12 {
+			connected := uint64(1)
+			rtt := float64(i) / 5
+			retransmits := uint64(i)
+			rules[i].CurrentTCP = &connected
+			rules[i].TCPPeers = []string{"198.18.94.23:17920"}
+			rules[i].ClientTCP = &monitoringTCPLeg{Sockets: 1, RTTMs: &rtt, Retransmits: &retransmits}
+		}
+	}
+	return map[string]any{"process": "boot:123:4000000", "startedAt": 4000000, "tick": 800000,
+		"sampledAt": 4800000, "rules": rules, "active": true}
+}
+
+func TestMonitoringEncodingPreservesCompleteSnapshot(t *testing.T) {
+	var encoder monitoringGzipEncoder
+	fixture := monitoringEncoderFixture()
+	for i := 0; i < 2; i++ {
+		fixture["tick"] = 800000 + i
+		expected, err := json.Marshal(fixture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		packed := encoder.encode(fixture)
+		if packed == "" || len(packed) >= len(expected) {
+			t.Fatalf("encoded monitoring size=%d raw=%d", len(packed), len(expected))
+		}
+		compressed, err := base64.StdEncoding.DecodeString(packed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reader, err := gzip.NewReader(bytes.NewReader(compressed))
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain, err := io.ReadAll(reader)
+		reader.Close()
+		if err != nil || !bytes.Equal(expected, plain) {
+			t.Fatalf("sample changed after compression: %v", err)
+		}
+	}
+}
+
+func TestMonitoringEvidenceMatchesEncryptedRequestBodies(t *testing.T) {
+	monitoringWrites.Lock()
+	baseline := monitoringWrites.monitoringWriteTotals
+	monitoringWrites.Unlock()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	expected := baseline
+	for _, telemetry := range []map[string]any{{}, {"monitoringGzip": "AQIDBA=="}, {"monitoringSample": map[string]any{"rules": []int{1, 2}}}} {
+		payload := map[string]any{"mode": "presence"}
+		plainEnvelope := func() []byte {
+			env, err := encryptAt(payload, "test-token", 4800000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, err := json.Marshal(env)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return raw
+		}
+		without := len(plainEnvelope())
+		for name, value := range telemetry {
+			payload[name] = value
+		}
+		body := plainEnvelope()
+		req, err := http.NewRequest("POST", server.URL, bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := server.Client().Do(traceMonitoringWrite(req, payload, len(body)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		expected.PresenceBodyBytes += uint64(len(body))
+		expected.MonitorBodyBytes += uint64(len(body) - without)
+		expected.MonitorWrites += uint64(len(telemetry))
+	}
+	monitoringWrites.Lock()
+	defer monitoringWrites.Unlock()
+	if monitoringWrites.monitoringWriteTotals != expected {
+		t.Fatalf("actual=%+v expected=%+v", monitoringWrites.monitoringWriteTotals, expected)
+	}
+}
+
+func BenchmarkMonitoringGzipLevels(b *testing.B) {
+	fixture := monitoringEncoderFixture()
+	for _, level := range []int{gzip.BestSpeed, 3} {
+		b.Run(strconv.Itoa(level), func(b *testing.B) {
+			encoder := monitoringGzipEncoder{}
+			encoder.writer, _ = gzip.NewWriterLevel(&encoder.buffer, level)
+			b.ReportMetric(float64(len(encoder.encode(fixture))), "base64-bytes")
+			for i := 0; i < b.N; i++ {
+				encoder.encode(fixture)
+			}
+		})
 	}
 }

@@ -9,6 +9,7 @@ import { retry } from "./phase031-workload.mjs";
 const fixtureScripts = path.dirname(fileURLToPath(import.meta.url));
 export const controlSubnet = "198.18.93.";
 export const dataSubnet = "198.18.94.";
+const monitoringEvidenceFile = "/tmp/phase031-monitoring-writes.json";
 
 function run(command, args, input) {
   return new Promise((resolve, reject) => {
@@ -100,7 +101,8 @@ export async function startLab({ image, revision, evidence }) {
       const ip = dataSubnet + (21 + index);
       const role = index < 2 ? "entry" : "exit";
       const name = await runContainer(role + (index % 2 + 1), ctrl,
-        [...exitExecution, "--mount", "type=bind,src=" + fixtureScripts + ",dst=/fixture,readonly", "--entrypoint", "/bin/sh"],
+        [...exitExecution, ...(exitExecution.length ? ["-e", "FORWARDMAX_MONITORING_EVIDENCE_FILE=" + monitoringEvidenceFile] : []),
+          "--mount", "type=bind,src=" + fixtureScripts + ",dst=/fixture,readonly", "--entrypoint", "/bin/sh"],
         ["-c", "exec sleep infinity"]);
       await docker("network", "connect", "--ip", ip, networks.data, name);
       nodes.push({ name, ctrl, ip, role, label: role + (index % 2 + 1) });
@@ -167,11 +169,19 @@ export async function startLab({ image, revision, evidence }) {
       },
       async resources() {
         const control = {};
+        const monitoring = {};
         for (const node of nodes) {
           const device = await iface(node.name, node.ctrl);
           const [link] = JSON.parse(await namespace(node.name, "ip", "-s", "-j", "link", "show", device));
           assert.ok(link.stats64);
           control[node.label] = { ifindex: link.ifindex, rx: link.stats64.rx.bytes, tx: link.stats64.tx.bytes };
+          if (exitExecution.length) {
+            const totals = JSON.parse(await docker("exec", node.name, "cat", monitoringEvidenceFile));
+            assert.ok(totals.pid > 1 && totals.sampledAt >= Date.now() - 30_000, "stale Agent monitoring write totals");
+            assert.ok(totals.monitorWrites > 0 && totals.presenceBodyBytes >= totals.monitorBodyBytes && totals.monitorBodyBytes > 0,
+              "Agent must have sent real monitoring records");
+            monitoring[node.label] = totals;
+          }
         }
         const processes = {};
         for (const name of names) {
@@ -194,7 +204,7 @@ export async function startLab({ image, revision, evidence }) {
           "const fs=require('node:fs'); console.log(JSON.stringify(Object.fromEntries(['','-wal','-shm'].map(s=>[s||'db', fs.statSync('/data/forwardx.db'+s,{throwIfNoEntry:false})?.size||0]))))"));
         return { cpu: read(cgroup + "/cpu.stat"), memory: Number(read(cgroup + "/memory.current")),
           memoryEvents: read(cgroup + "/memory.events"), peakMemory: fs.existsSync(cgroup + "/memory.peak") ? Number(read(cgroup + "/memory.peak")) : null,
-          control, sqlite, processes };
+          control, sqlite, processes, ...(exitExecution.length ? { monitoring } : {}) };
       },
     };
   } catch (error) {

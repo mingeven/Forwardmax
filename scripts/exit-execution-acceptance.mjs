@@ -3,8 +3,9 @@ import net from "node:net";
 import { once } from "node:events";
 import { retry } from "./phase031-workload.mjs";
 
-export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post, snapshot, evidence }) {
+export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post, snapshot, readings, evidence }) {
   const [primary, secondary] = lab.exit;
+  const receiverIndex = 120;
   const entries = [];
   for (const node of lab.nodes) {
     const iface = await lab.iface(node.name, node.ip);
@@ -19,7 +20,7 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
       loadBalanceEnabled: true, loadBalanceStrategy: "fallback", loadBalanceExits: [{ hostId: secondary.id, connectHost: secondary.ip }] });
     const port = 20125 + index;
     const rule = await post("rules.create", { name: "TCP admission fixture " + index, hostId: entry.id, tunnelId: tunnel.id,
-      forwardType: "gost", protocol: "tcp", sourcePort: port, targetIp: primary.ip, targetPort: 31119 });
+      forwardType: "gost", protocol: "tcp", sourcePort: port, targetIp: primary.ip, targetPort: 31000 + receiverIndex });
     entries.push({ entry, tunnelId: tunnel.id, ruleId: rule.id, port });
   }
   const config = (drain = false) => ({ mode: "isolated", tunnels: entries.map(row => ({
@@ -44,7 +45,7 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
     const result = once(socket, "data", { signal: AbortSignal.timeout(5000) });
     socket.write("isolated TCP stream");
     const [reply] = await result;
-    assert.equal(reply[0], 119);
+    assert.equal(reply[0], receiverIndex);
   };
   const connect = async row => {
     const socket = net.connect({ host: row.entry.ip, port: row.port, localAddress: lab.clientAddress, family: 4 });
@@ -59,6 +60,7 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
     assert.deepEqual(result.observedExitIds.sort(), [...want].sort());
     return result.observedTCPPeers;
   }, 18, 1000);
+  let verified = false;
   try {
     const baseline = await grants();
     // The next encrypted Agent presence applies the lease on each entry socket.
@@ -72,8 +74,35 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
     await Promise.all(original.map(send));
     evidence("exit-execution-live", { entries: entries.map(({ tunnelId, ruleId }) => ({ tunnelId, ruleId })),
       baseline, drained, firstPeers, drainingPeers, uninterruptedOriginal: original.length });
+    verified = true;
   } finally {
     for (const socket of sockets) socket.destroy();
-    await post("smartBalancing.saveExitExecution", { mode: "off" });
+    sockets.clear();
+    if (!verified) await post("smartBalancing.saveExitExecution", { mode: "off" });
   }
+  const rules = entries.map(({ entry, ruleId, port }) => ({ entry, id: ruleId, sourcePort: port }));
+  return { rules, async verifyNewConnections() {
+    // The original selector prefers the primary. A draining primary plus a
+    // new successful socket at the backup detects a cleared or expired lease.
+    const before = (await readings())[0][receiverIndex];
+    try {
+      for (const entry of entries) await connect(entry);
+      // Both routes dial the same configured target. Its accepted peer address
+      // identifies the FXP exit that actually connected to it.
+      const after = (await readings())[0][receiverIndex];
+      const admitted = ip => (after.tcpAcceptedByPeer[ip] ?? 0) - (before.tcpAcceptedByPeer[ip] ?? 0);
+      const admittedOnPrimary = admitted(primary.ip);
+      const admittedOnBackup = admitted(secondary.ip);
+      assert.equal(after.tcpAccepted - before.tcpAccepted, entries.length, "all probes must reach the configured target");
+      assert.equal(admittedOnPrimary, 0, "drained primary must receive no new connections");
+      assert.equal(admittedOnBackup, entries.length, "both new streams must reach the target through the backup");
+      return { rules: rules.map(row => row.id), primaryId: primary.id, backupId: secondary.id,
+        admittedOnPrimary, admittedOnBackup };
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      sockets.clear();
+    }
+  }, async disable() {
+    await post("smartBalancing.saveExitExecution", { mode: "off" });
+  } };
 }

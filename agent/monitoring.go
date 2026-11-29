@@ -86,7 +86,7 @@ func (encoder *monitoringGzipEncoder) encode(value map[string]any) string {
 	}
 	encoder.buffer.Reset()
 	if encoder.writer == nil {
-		encoder.writer, _ = gzip.NewWriterLevel(&encoder.buffer, gzip.BestSpeed)
+		encoder.writer, _ = gzip.NewWriterLevel(&encoder.buffer, 3)
 	} else {
 		encoder.writer.Reset(&encoder.buffer)
 	}

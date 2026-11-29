@@ -27,6 +27,7 @@ let workload;
 let cookie = "";
 let shadow;
 let exitDeviceGroupId;
+let exitExecution;
 
 async function rpc(route, json, method = "GET") {
   const headers = { "content-type": "application/json" };
@@ -279,6 +280,7 @@ async function soak() {
   let agentReconnected = false;
   let burstEnded = false;
   let shadowFailureChecked = false;
+  let nextExitCheck = 0;
   let next = 0;
   while (performance.now() - started < soakSeconds * 1000) {
     const elapsed = (performance.now() - started) / 1000;
@@ -324,6 +326,12 @@ async function soak() {
       evidence("soak-sample", { elapsed, streams: workload.snapshot(), resources: await lab.resources(), exits: await readings() });
       next += 30;
     }
+    if (exitExecution && elapsed >= nextExitCheck) {
+      const original = workload.snapshot();
+      const assignment = await retry(() => exitExecution.verifyNewConnections(), 25);
+      evidence("soak-exit-execution", { elapsed, assignment, held: sameConnections(original) });
+      nextExitCheck += 60;
+    }
     await wait(1000);
   }
   assert.ok(panelRestarted && agentReconnected && burstEnded);
@@ -345,22 +353,24 @@ async function soak() {
     Number(event.createdAt) >= Math.floor(burstAt / 1000)), "healthy burst must not be classified as congestion");
   const finalResources = await lab.resources();
   assert.match(finalResources.memoryEvents, /^oom_kill 0$/m);
+  const exitAssignment = await exitExecution?.verifyNewConnections();
   await retry(async () => {
     const { rules: rows } = await snapshot();
     for (const rule of rules.slice(0, 24)) requireRule(rows.find(row => row.id === rule.id), rule);
   }, 45);
-  evidence("soak-complete", { elapsed, mbps, burst, resources: finalResources, interruptedTCP: 0 });
+  evidence("soak-complete", { elapsed, mbps, burst, resources: finalResources, exitAssignment, interruptedTCP: 0 });
 }
 
 async function soakLowLoad24Hours() {
   assert.equal(process.env.FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE, "1", "24-hour run includes the exit qualification fixture");
   for (const rule of rules.slice(0, 24)) workload.close(rule.id);
-  for (const rule of [rules[2], rules[16]]) await workload.open(rule, 1);
+  for (const rule of [rules[0], rules[2]]) await workload.open(rule, 0.25);
   await post("auth.logout", {});
   cookie = "";
   const baseline = workload.snapshot();
   const started = performance.now();
   let previous = baseline;
+  let nextExitCheck = 0;
   do {
     await wait(60_000);
     previous = sameConnections(previous);
@@ -368,9 +378,14 @@ async function soakLowLoad24Hours() {
     const resources = await lab.resources();
     assert.match(resources.memoryEvents, /^oom_kill 0$/m);
     evidence("low-load-sample", { elapsed, streams: previous, resources });
+    if (elapsed >= nextExitCheck) {
+      evidence("low-load-exit-execution", { elapsed, assignment: await exitExecution.verifyNewConnections() });
+      nextExitCheck += 60;
+    }
   } while (performance.now() - started < 86_400_000);
   evidence("low-load-complete", { elapsed: (performance.now() - started) / 1000,
-    streams: sameConnections(baseline), interruptedTCP: 0 });
+    streams: sameConnections(baseline), exitAssignment: await exitExecution.verifyNewConnections(), interruptedTCP: 0 });
+  await post("auth.login", admin);
 }
 
 async function verifyCongestion() {
@@ -545,8 +560,9 @@ try {
   if (exitDeviceGroupId) {
     stage = "exit-execution";
     const original = workload.snapshot();
-    await exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post, snapshot, evidence });
+    exitExecution = await exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post, snapshot, readings, evidence });
     sameConnections(original);
+    for (const rule of exitExecution.rules) await workload.open(rule, 1);
   }
   stage = "soak";
   await soak();
@@ -555,6 +571,7 @@ try {
     stage = "low-load-24h";
     await soakLowLoad24Hours();
   }
+  await exitExecution?.disable();
   evidence("result", { result: "passed", source: revision });
 } catch (error) {
   evidence("result", { result: "failed", check: stage, error: error.message, source: revision });

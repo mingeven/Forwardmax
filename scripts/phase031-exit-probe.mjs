@@ -6,8 +6,8 @@ import { once } from "node:events";
 
 const address = process.argv[2];
 assert.ok(net.isIPv4(address), "fixture exit must bind its own IPv4 address");
-const rows = Array.from({ length: 120 }, () => ({
-  tcpBytes: 0, tcpSent: 0, tcpAccepted: 0, udpBytes: 0, udpSent: 0, peers: [],
+const rows = Array.from({ length: 121 }, () => ({
+  tcpBytes: 0, tcpSent: 0, tcpAccepted: 0, tcpAcceptedByPeer: {}, udpBytes: 0, udpSent: 0, peers: [],
 }));
 
 function observe(row, address) {
@@ -20,6 +20,7 @@ await Promise.all(rows.flatMap((row, index) => {
   const tcp = net.createServer(socket => {
     observe(row, socket.remoteAddress);
     row.tcpAccepted++;
+    row.tcpAcceptedByPeer[socket.remoteAddress] = (row.tcpAcceptedByPeer[socket.remoteAddress] ?? 0) + 1;
     socket.on("error", () => {});
     socket.on("data", chunk => {
       row.tcpBytes += chunk.length;

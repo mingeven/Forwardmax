@@ -2790,6 +2790,9 @@ func main() {
 	go agentEventStream(cfg)
 	go agentPresenceLoop(cfg)
 	go monitoringLoop()
+	if monitoringEvidencePath != "" {
+		go publishMonitoringEvidence(monitoringEvidencePath)
+	}
 	if isolatedExitExecution {
 		go runTCPExitPolicyUpdates()
 	}
@@ -13936,6 +13939,9 @@ func postOnceWithClientToPanelURL(client *http.Client, cfg Config, panelURL stri
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+auth.proof)
+	if monitoringEvidencePath != "" && path == "/api/agent/presence" {
+		req = traceMonitoringWrite(req, payload, len(body))
+	}
 	res, err := client.Do(req)
 	if agentSuperseded.Load() {
 		if res != nil {
