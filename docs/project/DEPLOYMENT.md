@@ -245,3 +245,9 @@ forwardmax_phase04_candidate open
 关闭时在同一策略卡保存「关闭出口执行」，等待入口应用显式清除后核对新连接回到原有选路策略。测试镜像与数据的回滚使用现有备份及固定摘要流程。[专项验收](EXIT_EXECUTION_ACCEPTANCE.md)
 
 24 小时验收使用独立授权的 Linux 运行机和与源码一致的 CI 镜像，由夹具创建独立网络及资源组。主控和测试节点均由夹具临时启动，保留原始 JSONL 和校验和。现有部署继续沿用前述固定摘要、备份及关闭流程。[运行机条件、长测与校验命令](EXIT_EXECUTION_ACCEPTANCE.md#测试方法)
+
+## Phase 05 隔离容灾与回退
+
+在独立 IPv4 测试环境中同步使用已核对的主控、Agent 和 FXP 构建。主控及相关节点均需设置 `FORWARDMAX_ISOLATED_EXIT_EXECUTION=1` 与 `FORWARDMAX_ISOLATED_EXIT_RESILIENCE=1`。在隔离出口策略原配置中加入 `"resilience": {}` 使用默认探测及自治设置。整个关闭流程先在「调度策略」保存关闭，再到「故障管理」核对历史与规则，验证新连接恢复原路径。同一 FXP 进程中的既有 TCP 连接无需因策略关闭而重新连接。若需要回退镜像或 Agent 二进制，沿用本页备份及固定摘要流程，安排维护窗口处理所承载的连接。
+
+CI 使用的临时容器与数据接口由夹具单独创建。24 小时试验和发布镜像一致性仍是正式发版门槛。[容灾设置及验收边界](EXIT_RESILIENCE.md)
