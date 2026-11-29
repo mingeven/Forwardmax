@@ -116,3 +116,20 @@ Agent 以短时缓存减少重复读取规则清单，FXP 仅查询规则涉及�
 本地 60 规则合成快照测试中，gzip 第 1 级至第 3 级将压缩后 Base64 载荷从 2,024 字节降至 1,920 字节，耗时约从 53 μs 增至 67 μs。完整样本经往返比对一致，采样与告警节奏继续使用现有配置。线上通信量与 CPU 变化以隔离运行工件为准。
 
 长测资源表分别记录主控、GOST、FXP 和 Agent 进程的 CPU 与 RSS。Guard 跑在 Agent 进程中，独立 CPU 与 RSS 列标记不可用，并保留 Agent 含 Guard 的实测。要进一步归因须采样 Go 内部 CPU 与堆，且堆占用和进程 RSS 使用各自口径。[长测与限制](EXIT_EXECUTION_ACCEPTANCE.md)
+
+### 持续启用出口策略的实测
+
+实际 2 核、1 GiB、无 Swap 的四节点环境采集了 120 个资源样本，首末相隔 3,570.70 秒。cgroup 内存峰值 660.16 MiB，SQLite 主文件净增 1,257,472 字节。下表 CPU 为平均单核占比，RSS 为采样峰值。[原始工件](https://github.com/mingeven/Forwardmax/actions/runs/46223569338#artifacts) · [统计依据](https://github.com/mingeven/Forwardmax/actions/runs/46229297706)
+
+| 对象 | 平均 CPU | RSS 峰值 | 单独监控请求体 | 控制接口双向总量 |
+| --- | --- | --- | --- | --- |
+| 主控 | 2.05% | 250.80 MiB | — | — |
+| 入口 1 Agent（含 Guard） | 2.61% | 45.24 MiB | 73.31 Kbps | 213.18 Kbps |
+| 入口 2 Agent（含 Guard） | 2.50% | 43.68 MiB | 71.74 Kbps | 209.68 Kbps |
+| 出口 1 Agent | 0.04% | 23.49 MiB | 0.89 Kbps | 11.06 Kbps |
+| 出口 2 Agent | 0.04% | 24.85 MiB | 0.89 Kbps | 10.80 Kbps |
+| GOST（两个入口，各容器内 GOST 进程合计） | 1.71–1.78% | 54.26–54.44 MiB | — | — |
+| FXP（四节点，各容器内 FXP 进程合计） | 1.79–2.33% | 40.69–46.39 MiB | — | — |
+| Guard 独立计量 | 不可用 | 不可用 | — | — |
+
+本轮数据覆盖 60 分钟压力与持续启用策略。24 小时常态资源仍待验收。入口监控请求体均低于 100 Kbps，控制接口双向总量约 210–213 Kbps。[专项验收](EXIT_EXECUTION_ACCEPTANCE.md#持续启用出口策略的-60-分钟验收)

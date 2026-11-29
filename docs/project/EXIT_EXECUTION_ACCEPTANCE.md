@@ -56,4 +56,10 @@ jq -es --arg sha "$(git rev-parse HEAD)" --arg image "$(docker image inspect for
 
 原始 JSONL 在上述流水线的 `phase031-acceptance` 工件中，SHA-256 为 `96c043b7766586f03c9f4d691ce2540eb45b1d3217ac866529c1b00214433049`。第一轮运行因测试规则缺少既有隧道 API 要求的 `forwardType` 停在配置阶段，复测修正了测试夹具。[原始工件](https://github.com/mingeven/Forwardmax/actions/runs/46163562756#artifacts) · [原始数据摘录](https://github.com/mingeven/Forwardmax/actions/runs/46170253182) · [竞态回归](https://github.com/mingeven/Forwardmax/actions/runs/46166550309) · [跨库回归](https://github.com/mingeven/Forwardmax/actions/runs/46163629791)
 
-当前开发分支 `fix/exit-qualification` 继承 `5237f71`。本地执行长测命令在预检退出，环境为只读 cgroup v2、4 核、32 GiB、未限定 Swap、rootless Docker 且驱动为 `none`。24 小时试验待独立授权运行机，当前发布及 Phase 05 实际容灾开发仍待前置验收。
+## 持续启用出口策略的 60 分钟验收
+
+`fix/exit-qualification` 继承 `5237f71`。收尾复测使用提交 `761046f1c17e19b613ea9fceecf3f076b440a000`，完成原生 AMD64、ARM64 构建、Linux 兼容性矩阵和四节点验收。AMD64 镜像配置 ID 为 `sha256:7de11a8b63fb0f505cc87d7cda9cfd49629a9dbba30236911291dc1d842474e1`。读取到的实际 cgroup 值为 `cpu.max=200000 100000`、`memory.max=1073741824`、`memory.swap.max=0`。[复测 CI 和原始工件](https://github.com/mingeven/Forwardmax/actions/runs/46223569338#artifacts)
+
+原 24 路业务与两条专用 FXP 会话持续 3,600.49 秒，存量 TCP 中断数为零。常态流量在 6.99998 至 7.05233 Mbps，脚本通过既定的 12 Mbps 突增校验。出口策略持续开启，每分钟从两入口分别建立新连接，共 60 轮。每轮由最终接收端核对来源 IPv4，两条新连接均通过备用出口。两次真实拥塞预警分别在 1.278 秒和 1.541 秒出现，持续确认分别为 3.319 秒和 2.559 秒。四轮 netem 测试中误报、漏报各为零。[原始记录摘要](https://github.com/mingeven/Forwardmax/actions/runs/46229297706) · [资源采样](RESOURCE_BENCHMARK.md#持续启用出口策略的实测)
+
+工件 `phase031-acceptance` 内原始 JSONL 的 SHA-256 为 `3fd7ebf909d5638f5fff9a4b74fa9521df393620742f1e35df875915d181f247`。本地执行 24 小时命令在预检退出，环境为只读 cgroup v2、4 核、32 GiB、未限定 Swap、rootless Docker 且驱动为 `none`。24 小时试验待独立授权运行机，当前发布及 Phase 05 实际容灾开发仍待前置验收。
