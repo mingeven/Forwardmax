@@ -1,0 +1,59 @@
+name: Compare Agent CPU on the same isolated runner
+on:
+  push:
+    branches: [diagnostics/phase051-cpu]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      FORWARDMAX_PHASE031_DISPOSABLE: "1"
+      FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE: "1"
+      FORWARDMAX_PHASE05_RESILIENCE: "1"
+      FORWARDMAX_PHASE051_PROFILE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          run-id: 46247401272
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/baseline
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          run-id: 46274299145
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/candidate
+      - name: Compare two native images under the same accounted workload
+        run: |
+          set -euo pipefail
+          sudo modprobe inet_diag
+          sudo modprobe tcp_diag
+          mkdir -p "$RUNNER_TEMP/cpu-evidence"
+          lscpu > "$RUNNER_TEMP/cpu-evidence/runner-cpu.txt"
+          for variant in baseline candidate; do
+            case "$variant" in
+              baseline) source=e30d08a50be4b01601aec01768b5d978a6d5c445 ;;
+              candidate) source=6bd5f6f3a59491473770a9e27f3392f03a4717ea ;;
+            esac
+            (cd "$RUNNER_TEMP/$variant" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+            node scripts/phase051-cpu-profile.mjs forwardmax:ci "$source" "$RUNNER_TEMP/cpu-evidence/$variant.jsonl"
+          done
+          python scripts/phase051-cpu-profile-summary.py "$RUNNER_TEMP/cpu-evidence/"*.jsonl > "$RUNNER_TEMP/cpu-evidence/summary.jsonl"
+          while IFS= read -r row; do printf '::notice title=Same-runner CPU profile::%s\n' "$row"; done < "$RUNNER_TEMP/cpu-evidence/summary.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase051-same-runner-cpu
+          path: ${{ runner.temp }}/cpu-evidence/
+          if-no-files-found: ignore
+          retention-days: 30
