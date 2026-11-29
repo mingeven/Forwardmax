@@ -34,10 +34,11 @@ async function receiver(port, peers) {
 }
 
 async function startFXP(node, spec) {
-  const path = "/tmp/shared-bottleneck-" + spec.role + "-" + spec.ruleId + ".json";
+  const path = "/tmp/shared-bottleneck-" + spec.role + "-" + spec.tunnelId + ".json";
   await docker("exec", node.name, "sh", "-c", 'umask 077; printf "%s" "$2" >"$1"',
     "fxp-fixture", path, JSON.stringify(spec));
-  await docker("exec", "-d", node.name, "/app/dist/agent/forwardx-fxp-linux-amd64", "-config", path);
+  await docker("exec", "-d", node.name, "sh", "-c",
+    'exec /app/dist/agent/forwardx-fxp-linux-amd64 -config "$1" >"$1.log" 2>&1', "fxp-fixture", path);
 }
 
 async function lane(index, targetPort) {
@@ -50,6 +51,19 @@ async function lane(index, targetPort) {
   await startFXP(entry, { ...shared, role: "entry", ruleId: index + 1, listenPort: sourcePort,
     exitHost: exit.ip, exitPort, targetIp: lab.clientAddress, targetPort });
   return { id: index + 1, entry, sourcePort };
+}
+
+async function ready(row) {
+  const socket = net.connect({ host: row.entry.ip, port: row.sourcePort, localAddress: lab.clientAddress, family: 4 });
+  socket.on("error", () => {});
+  try {
+    await once(socket, "connect", { signal: AbortSignal.timeout(2000) });
+    const reply = once(socket, "data", { signal: AbortSignal.timeout(2000) });
+    socket.write("echo");
+    assert.equal((await reply)[0].toString(), "echo");
+  } finally {
+    socket.destroy();
+  }
 }
 
 async function rates(seconds) {
@@ -72,6 +86,7 @@ try {
   await receiver(port, peers);
   await receiver(port + 1, new Set());
   const lanes = await Promise.all([lane(0, port), lane(1, port), lane(2, port + 1)]);
+  await Promise.all(lanes.map(row => retry(() => ready(row), 20)));
   for (const row of lanes) await retry(() => workload.open(row, row.id === 3 ? 1 : 7), 15);
   const before = await rates(5);
   assert.ok(before[0] >= 6.3 && before[1] >= 6.3 && before[2] >= 0.8);
@@ -107,6 +122,10 @@ try {
 } catch (error) {
   evidence("shared-bottleneck-error", { error: error.message });
   console.log("::error title=Phase 05.1 shared bottleneck::" + error.message.slice(0, 700).replaceAll("%", "%25").replaceAll("\n", "%0A"));
+  for (const node of lab?.nodes ?? []) {
+    const logs = await docker("exec", node.name, "sh", "-c", "tail -n 8 /tmp/shared-bottleneck-*.log").catch(() => "");
+    evidence("shared-bottleneck-runtime", { node: node.label, logs });
+  }
   throw error;
 } finally {
   if (qdiscInstalled) await tc("qdisc", "del", "dev", device, "root").catch(() => {});
