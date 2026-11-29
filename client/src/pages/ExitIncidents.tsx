@@ -13,6 +13,8 @@ const labels: Record<string, string> = {
   "control-lease-renewed": "主控策略重新同步", "new-connection-recovered": "新连接已通过备用出口",
   "entry-control-unreachable": "入口控制链路失联", "exit-control-unreachable": "出口控制链路失联",
   "exit-runtime-unconfirmed": "出口运行时状态未确认", "no-healthy-exit": "没有可用出口",
+  "exit-runtime-reported-down": "节点报告出口运行时异常", "exit-data-unreachable": "出口数据路径不可达",
+  "exit-control-and-data-unreachable": "出口控制与数据均不可达", "shared-upstream-suspected": "疑似共享上游故障",
   "rule-runtime-unavailable": "转发规则运行异常", "business-surge": "业务流量增长",
   "severe-congestion": "严重拥塞",
 };
@@ -26,10 +28,12 @@ function RuleLinks({ ids }: { ids: number[] }) {
 
 export default function ExitIncidents() {
   const query = trpc.smartBalancing.exitIncidents.useQuery(undefined, { refetchInterval: 5000 });
+  const audit = trpc.smartBalancing.exitPolicyAudit.useQuery(undefined, { enabled: query.data?.available === true, refetchInterval: 30_000 });
   if (query.error) return <p role="alert" className="text-destructive">{query.error.message}</p>;
   if (!query.data) return <p className="text-sm text-muted-foreground">{t("加载中")}</p>;
-  if (!query.data.available || !query.data.entries.length) return <p className="text-sm text-muted-foreground">{t("隔离出口容灾已关闭")}</p>;
+  if (!query.data.available) return <p className="text-sm text-muted-foreground">{t("隔离出口容灾已关闭")}</p>;
   return <div className="space-y-4">
+    {query.data.entries.length === 0 && <p className="text-sm text-muted-foreground">{t("隔离出口容灾已关闭")}</p>}
     {query.data.incidents.length > 0 && <Card>
       <CardHeader><CardTitle className="text-base">{t("当前异常")}</CardTitle></CardHeader>
       <CardContent className="divide-y">{query.data.incidents.map(row => <div className="space-y-1 py-2 text-sm" key={`${row.tunnelId}:${row.type}:${row.hostId}:${row.ruleIds.join(",")}`}>
@@ -45,6 +49,9 @@ export default function ExitIncidents() {
       </CardTitle></CardHeader>
       <CardContent className="space-y-3 text-sm">
         <div>{t("配置规则")} <RuleLinks ids={entry.ruleIds} /></div>
+        <div>{t("实际出口")} {entry.observed.length ? entry.observed.map(rule => <div key={rule.ruleId}>
+          <RuleLinks ids={[rule.ruleId]} /> · {rule.hostIds.map(id => <Link key={id} href={`/monitoring/hosts?hostId=${id}`} className="mr-2 text-primary hover:underline">#{id}</Link>)}
+        </div>) : t("实际路径未知")}</div>
         {entry.report?.since && <p className="text-muted-foreground">{time(entry.report.since)}</p>}
         {entry.report?.endpoints.map(exit => <div key={exit.address} className="flex flex-wrap items-center gap-2 rounded-md border p-2">
           <span>{exit.address}</span><Badge variant="outline">{label(exit.state)}</Badge>
@@ -58,5 +65,9 @@ export default function ExitIncidents() {
         </div>)}</div>}
       </CardContent>
     </Card>)}
+    {!!audit.data?.length && <Card><CardHeader><CardTitle className="text-base">{t("操作审计")}</CardTitle></CardHeader>
+      <CardContent className="divide-y text-sm">{audit.data.map(row => <div key={row.id} className="py-2">
+        {new Date(row.createdAt).toLocaleString(getFormatLocale())} · {row.actorName ?? t("系统")} · {t("隧道")} #{row.tunnelId}
+      </div>)}</CardContent></Card>}
   </div>;
 }

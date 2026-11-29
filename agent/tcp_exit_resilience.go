@@ -30,7 +30,7 @@ func ownedResilientTunnels() []int {
 	paths := make(map[int]string)
 	for _, process := range fxpServers {
 		spec := process.spec
-		if spec.TransportVersion == "v1" && spec.TunnelID > 0 && isFXPEntryGroup(spec) && process.configPath == fxpConfigPath(spec) {
+		if normalizeFXPTransportVersion(spec.TransportVersion) == "v1" && spec.TunnelID > 0 && isFXPEntryGroup(spec) && process.configPath == fxpConfigPath(spec) {
 			paths[spec.TunnelID] = process.configPath + ".sock.exit-policy.json"
 		}
 	}

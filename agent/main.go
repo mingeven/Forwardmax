@@ -853,42 +853,43 @@ func (e agentHTTPStatusError) Error() string {
 }
 
 type heartbeatResp struct {
-	TrafficShutdownCheck    bool                     `json:"trafficShutdownCheck,omitempty"`
-	Actions                 []action                 `json:"actions"`
-	DesiredState            *desiredState            `json:"desiredState,omitempty"`
-	SelfTests               []selfTest               `json:"selfTests"`
-	RunningRules            []runningRule            `json:"runningRules"`
-	RuleLatencyProbes       []ruleLatencyProbe       `json:"ruleLatencyProbes"`
-	TunnelProbes            []tunnelProbe            `json:"tunnelProbes"`
-	ForwardGroupProbes      []forwardGroupProbe      `json:"forwardGroupProbes"`
-	HostProbeServices       []hostProbeServiceProbe  `json:"hostProbeServices"`
-	GuardRules              []guardRule              `json:"guardRules"`
-	DNSWatch                []dnsWatchItem           `json:"dnsWatch"`
-	LookingGlassTests       []lookingGlassTask       `json:"lookingGlassTests"`
-	Iperf3Tasks             []iperf3Task             `json:"iperf3Tasks"`
-	LinkSpeedTasks          []linkSpeedTask          `json:"linkSpeedTasks"`
-	StreamUnlockTests       []streamUnlockTask       `json:"streamUnlockTests"`
-	IPSwitchTasks           []ipSwitchTask           `json:"ipSwitchTasks"`
-	PluginTasks             []pluginAgentTask        `json:"pluginTasks"`
-	AgentUpgrade            *agentUpgrade            `json:"agentUpgrade"`
-	StateSignatures         map[string]string        `json:"stateSignatures,omitempty"`
-	RequestLocalState       bool                     `json:"requestLocalState,omitempty"`
-	PanelURL                string                   `json:"panelUrl"`
-	ForceTCPing             bool                     `json:"forceTcping"`
-	NextInterval            int                      `json:"nextInterval"`
-	CompactReports          bool                     `json:"compactReports"`
-	PanelMigration          *panelMigrationDirective `json:"panelMigration,omitempty"`
-	Presence                bool                     `json:"presence,omitempty"`
-	PresenceSupported       bool                     `json:"presenceSupported,omitempty"`
-	ReconciliationCoalesced bool                     `json:"reconciliationCoalesced,omitempty"`
-	NextPresenceInterval    int                      `json:"nextPresenceInterval,omitempty"`
-	MonitoringRequested     bool                     `json:"monitoringRequested,omitempty"`
-	MonitoringContinuous    bool                     `json:"monitoringContinuous,omitempty"`
-	MonitoringGzip          bool                     `json:"monitoringGzip,omitempty"`
-	TCPExitPolicies         *[]agentTCPExitPolicy    `json:"tcpExitPolicies,omitempty"`
-	MetricsOnly             bool                     `json:"metricsOnly,omitempty"`
-	RefreshMetrics          bool                     `json:"refreshMetrics,omitempty"`
-	TrafficReportInterval   int                      `json:"trafficReportInterval,omitempty"`
+	TrafficShutdownCheck       bool                     `json:"trafficShutdownCheck,omitempty"`
+	Actions                    []action                 `json:"actions"`
+	DesiredState               *desiredState            `json:"desiredState,omitempty"`
+	SelfTests                  []selfTest               `json:"selfTests"`
+	RunningRules               []runningRule            `json:"runningRules"`
+	RuleLatencyProbes          []ruleLatencyProbe       `json:"ruleLatencyProbes"`
+	TunnelProbes               []tunnelProbe            `json:"tunnelProbes"`
+	ForwardGroupProbes         []forwardGroupProbe      `json:"forwardGroupProbes"`
+	HostProbeServices          []hostProbeServiceProbe  `json:"hostProbeServices"`
+	GuardRules                 []guardRule              `json:"guardRules"`
+	DNSWatch                   []dnsWatchItem           `json:"dnsWatch"`
+	LookingGlassTests          []lookingGlassTask       `json:"lookingGlassTests"`
+	Iperf3Tasks                []iperf3Task             `json:"iperf3Tasks"`
+	LinkSpeedTasks             []linkSpeedTask          `json:"linkSpeedTasks"`
+	StreamUnlockTests          []streamUnlockTask       `json:"streamUnlockTests"`
+	IPSwitchTasks              []ipSwitchTask           `json:"ipSwitchTasks"`
+	PluginTasks                []pluginAgentTask        `json:"pluginTasks"`
+	AgentUpgrade               *agentUpgrade            `json:"agentUpgrade"`
+	StateSignatures            map[string]string        `json:"stateSignatures,omitempty"`
+	RequestLocalState          bool                     `json:"requestLocalState,omitempty"`
+	PanelURL                   string                   `json:"panelUrl"`
+	ForceTCPing                bool                     `json:"forceTcping"`
+	NextInterval               int                      `json:"nextInterval"`
+	CompactReports             bool                     `json:"compactReports"`
+	PanelMigration             *panelMigrationDirective `json:"panelMigration,omitempty"`
+	Presence                   bool                     `json:"presence,omitempty"`
+	PresenceSupported          bool                     `json:"presenceSupported,omitempty"`
+	ReconciliationCoalesced    bool                     `json:"reconciliationCoalesced,omitempty"`
+	NextPresenceInterval       int                      `json:"nextPresenceInterval,omitempty"`
+	MonitoringRequested        bool                     `json:"monitoringRequested,omitempty"`
+	MonitoringContinuous       bool                     `json:"monitoringContinuous,omitempty"`
+	MonitoringGzip             bool                     `json:"monitoringGzip,omitempty"`
+	TCPExitPolicies            *[]agentTCPExitPolicy    `json:"tcpExitPolicies,omitempty"`
+	verifiedExitPolicyResponse bool
+	MetricsOnly                bool `json:"metricsOnly,omitempty"`
+	RefreshMetrics             bool `json:"refreshMetrics,omitempty"`
+	TrafficReportInterval      int  `json:"trafficReportInterval,omitempty"`
 }
 
 type heartbeatResult struct {
@@ -4290,7 +4291,7 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 	monitoringRequested.Store(resp.MonitoringRequested)
 	monitoringContinuous.Store(resp.MonitoringContinuous)
 	monitoringGzipSupported.Store(resp.MonitoringGzip)
-	if isolatedExitExecution && resp.TCPExitPolicies != nil {
+	if isolatedExitExecution && resp.TCPExitPolicies != nil && (!isolatedExitResilience || resp.verifiedExitPolicyResponse) {
 		queueTCPExitPolicies(*resp.TCPExitPolicies)
 	}
 	if monitoringSent != nil {
@@ -14014,6 +14015,9 @@ func postOnceWithClientToPanelURL(client *http.Client, cfg Config, panelURL stri
 	}
 	if err := json.Unmarshal(decodedBody, out); err != nil {
 		return wrapAgentRequestAttemptError(err, auth, authResult, responseAuthenticated)
+	}
+	if response, ok := out.(*heartbeatResp); ok && path == "/api/agent/presence" {
+		response.verifiedExitPolicyResponse = decryptedResponse
 	}
 	observeAgentOwnershipResponse(decodedBody, decryptedResponse)
 	if elapsed := time.Since(startedAt); elapsed >= agentSlowRequestThreshold && shouldLogAgentReport("post-slow:"+path, agentReportLogInterval) {

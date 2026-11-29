@@ -5,6 +5,7 @@ import { adminProcedure, router } from "../_core/trpc";
 import { simulateDecisions } from "../smartBalancing/decisions";
 import { balancingStatus, readBalancingConfig, readDecisionLogs, saveBalancingConfig } from "../smartBalancing/service";
 import { exitExecutionConfig, exitExecutionStatus, exitIncidents, readExitExecutionConfig, saveExitExecutionConfig } from "../smartBalancing/exitExecution";
+import { listRecentConfigAuditEvents } from "../configAudit";
 
 export const smartBalancingRouter = router({
   config: adminProcedure.query(readBalancingConfig),
@@ -12,6 +13,8 @@ export const smartBalancingRouter = router({
   overview: adminProcedure.query(balancingStatus),
   exitExecution: adminProcedure.query(async () => ({ config: await readExitExecutionConfig(), ...exitExecutionStatus() })),
   exitIncidents: adminProcedure.query(exitIncidents),
+  exitPolicyAudit: adminProcedure.query(async () => (await listRecentConfigAuditEvents(30, "exit-resilience"))
+    .map(({ id, resourceId, hostId, actorName, createdAt }) => ({ id, tunnelId: resourceId, hostId, actorName, createdAt }))),
   saveExitExecution: adminProcedure.input(exitExecutionConfig).mutation(({ input }) => saveExitExecutionConfig(input)),
   logs: adminProcedure.query(async () => (await readDecisionLogs()).map(({ at, outcome }) => ({ at, count: outcome.length, recommended: outcome.filter(row => row.proposed !== null).length }))),
   replay: adminProcedure.input(z.object({

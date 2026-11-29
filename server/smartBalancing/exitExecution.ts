@@ -6,7 +6,7 @@ import { getHostGroupById } from "../repositories/hostGroupRepository";
 import { getLatestTunnelLatencySeries } from "../repositories/metricsRepository";
 import { getBalancingTelemetry } from "../repositories/monitoringRepository";
 import { getSetting, setSetting } from "../repositories/settingsRepository";
-import { isTunnelRuntimeHostReady } from "../tunnelRuntimeStatus";
+import { getTunnelRuntimeHostStatus, isTunnelRuntimeHostReady } from "../tunnelRuntimeStatus";
 import { seamlessBackgroundPaused } from "../seamlessMigrationState";
 import { buildCapacity, type CapacityInput } from "./decisions";
 import { remainingCapacity } from "./capacity";
@@ -61,6 +61,7 @@ let policySequence = 0;
 type Incident = { type: string; since: number; entryId: number; tunnelId: number; hostId?: number; ruleIds: number[] };
 let incidents: Incident[] = [];
 let incidentFirstSeen = new Map<string, number>();
+let observedRuleExits = new Map<number, { ruleId: number; hostIds: number[] }[]>();
 
 export function exitExecutionAvailable() { return process.env.FORWARDMAX_ISOLATED_EXIT_EXECUTION === "1"; }
 
@@ -80,7 +81,7 @@ export async function saveExitExecutionConfig(config: ExitExecutionConfig) {
   revision++;
   publishedAt = 0;
   phase = config.mode === "off" ? "off" : "waiting";
-  if (phase === "off") { published.clear(); activeTunnels.clear(); incidents = []; incidentFirstSeen.clear(); }
+  if (phase === "off") { published.clear(); activeTunnels.clear(); incidents = []; incidentFirstSeen.clear(); observedRuleExits.clear(); }
   const audited = new Map([...previous.tunnels, ...config.tunnels].map(row => [row.tunnelId, row.entryHostId]));
   if (previous.resilience || config.resilience) {
     await Promise.all([...audited].map(([id, hostId]) => recordConfigAuditEvent({ resourceType: "runtime", resourceId: id, hostId,
@@ -114,6 +115,7 @@ export async function exitIncidents() {
   return { available: true, incidents, entries: config.tunnels.map(row => ({ entryId: row.entryHostId, tunnelId: row.tunnelId,
     ruleIds: row.rules.map(rule => rule.id), report: readExitResilience(row.entryHostId, row.tunnelId, now),
     exits: published.get(row.entryHostId)?.find(entry => entry.tunnelId === row.tunnelId)?.policy.exits ?? [],
+    observed: now - publishedAt <= 15_000 ? observedRuleExits.get(row.tunnelId) ?? [] : [],
   })) };
 }
 
@@ -148,6 +150,7 @@ export async function runExitExecutionCycle() {
     const desired = new Map<number, number[]>();
     const observedIncidents: Incident[] = [];
     const incidentTimes = new Map<string, number>();
+    const observedPaths = new Map<number, { ruleId: number; hostIds: number[] }[]>();
     const leaseSequence = policySequence = Math.max(now, policySequence + 1);
     // Every configured runtime receives an equal slice, including unavailable runtimes.
     // A delayed controller or retry cannot give two entries the same shared headroom.
@@ -176,6 +179,8 @@ export async function runExitExecutionCycle() {
       if (configured.length !== endpoints.length || new Set(configured.map(endpoint => endpoint.hostId)).size !== configured.length ||
         row.members.some(member => !configured.some(endpoint => endpoint.hostId === member.hostId))) continue;
       const ruleRows = row.rules.map(rule => telemetry.rules.find(candidate => candidate.id === rule.id));
+      if (config.resilience) observedPaths.set(row.tunnelId, ruleRows.flatMap(rule => rule?.observedExitIds.length && rule.observedEntry === row.entryHostId
+        ? [{ ruleId: rule.id, hostIds: rule.observedExitIds }] : []));
       for (const rule of ruleRows) {
         if (!rule) continue;
         if (rule.isEnabled && !rule.isRunning) observe("rule-runtime-unavailable", row.entryHostId, [rule.id]);
@@ -186,6 +191,9 @@ export async function runExitExecutionCycle() {
         !["tcp", "both"].includes(rule.protocol) || rule.tunnelIds.length !== 1 || rule.tunnelIds[0] !== row.tunnelId)) continue;
       const policy: AgentPolicy["policy"] = { leaseSeconds: 25, rules: [], exits: [], upstreams: {},
         ...(config.resilience ? { resilience: { ...config.resilience, revision: leaseSequence } } : {}) };
+      const localReport = config.resilience ? readExitResilience(row.entryHostId, row.tunnelId, now) : null;
+      const unreachable = new Set(localReport?.stale ? [] : localReport?.endpoints.filter(exit => exit.state === "quarantined").map(exit => exit.address));
+      const affectedUpstreams = new Map<number, number>();
       for (const endpoint of configured) {
         const member = row.members.find(candidate => candidate.hostId === endpoint.hostId);
         const address = `${endpoint.ip}:${endpoint.port}`;
@@ -196,7 +204,13 @@ export async function runExitExecutionCycle() {
         const congested = ruleRows.some(rule => rule!.congestion && rule!.observedTCPPeers.some(peer => peer.address === address));
         const upstreams = shadow.capacity.upstreams.filter(group => group.hosts.includes(endpoint.hostId));
         if (host?.online === false) observe("exit-control-unreachable", endpoint.hostId);
-        else if (host && member?.state === "eligible" && !isTunnelRuntimeHostReady(row.tunnelId, endpoint.hostId)) observe("exit-runtime-unconfirmed", endpoint.hostId);
+        else if (host && member?.state === "eligible" && !isTunnelRuntimeHostReady(row.tunnelId, endpoint.hostId)) {
+          observe(getTunnelRuntimeHostStatus(row.tunnelId, endpoint.hostId) === false ? "exit-runtime-reported-down" : "exit-runtime-unconfirmed", endpoint.hostId);
+        }
+        if (unreachable.has(address)) {
+          observe(host?.online === false ? "exit-control-and-data-unreachable" : "exit-data-unreachable", endpoint.hostId);
+          for (const upstream of upstreams) affectedUpstreams.set(upstream.id, (affectedUpstreams.get(upstream.id) ?? 0) + 1);
+        }
         const ready = member?.state === "eligible" && group.hostIds.includes(endpoint.hostId) && isTunnelRuntimeHostReady(row.tunnelId, endpoint.hostId) &&
           assessment && assessment.reasons.length === 0 && assessment.score !== null && !path.reasons.length && !congested && upstreams.length <= 1;
         const upstream = upstreams.length === 1 ? `upstream:${upstreams[0].id}` : undefined;
@@ -205,6 +219,7 @@ export async function runExitExecutionCycle() {
           weight: ready ? Math.max(1, Math.round(member.weight * Math.min(assessment.score ?? 0, path.score ?? 0) / 100)) : 1,
           priority: member?.priority ?? 100, upstream });
       }
+      if ([...affectedUpstreams.values()].some(count => count > 1)) observe("shared-upstream-suspected");
       policy.rules = row.rules.map(rule => {
         const locked = configured.find(endpoint => endpoint.hostId === rule.lockedHostId);
         return { id: rule.id, lockExit: locked ? `${locked.ip}:${locked.port}` : undefined };
@@ -216,6 +231,7 @@ export async function runExitExecutionCycle() {
     published = prepared;
     incidents = observedIncidents;
     incidentFirstSeen = incidentTimes;
+    observedRuleExits = observedPaths;
     publishedAt = Date.now();
     phase = "ready";
   } catch {

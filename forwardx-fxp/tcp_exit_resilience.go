@@ -310,12 +310,12 @@ func (a *tcpExitAdmission) reportResilience() exitResilienceReport {
 		}
 		for _, exit := range a.exits {
 			state := "probing"
-			if exit.Limit == 0 {
+			if !a.probes[exit.Address].faultAt.IsZero() {
+				state = "quarantined"
+			} else if exit.Limit == 0 {
 				state = "withheld"
 			} else if a.probes[exit.Address].up {
 				state = "ready"
-			} else if !a.probes[exit.Address].faultAt.IsZero() {
-				state = "quarantined"
 			}
 			report.Endpoints = append(report.Endpoints, exitResilienceState{exit.Address, state, a.active[exit.Address]})
 		}

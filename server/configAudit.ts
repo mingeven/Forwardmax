@@ -144,10 +144,11 @@ export async function latestConfigRevision() {
   return Number(rows[0]?.id || 0);
 }
 
-export async function listRecentConfigAuditEvents(limit = 500) {
+export async function listRecentConfigAuditEvents(limit = 500, source?: string) {
   const db = await getDb();
   if (!db) return [];
-  return db.select().from(configAuditEvents).orderBy(desc(configAuditEvents.id)).limit(Math.min(2000, Math.max(1, limit)));
+  return db.select().from(configAuditEvents).where(source ? eq(configAuditEvents.source, source) : undefined)
+    .orderBy(desc(configAuditEvents.id)).limit(Math.min(2000, Math.max(1, limit)));
 }
 
 export async function getResourceConfigRevision(resourceType: string, resourceId: number) {
