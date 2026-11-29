@@ -75,7 +75,7 @@ export async function verifyExitInterruption({ entries, primary, secondary, orig
   }
 }
 
-export async function verifyLocalAutonomy({ lab, entries, connect, send, evidence }) {
+export async function verifyLocalAutonomy({ lab, entries, rpc, connect, send, evidence }) {
   const row = entries[0];
   let existing;
   try {
@@ -91,13 +91,26 @@ export async function verifyLocalAutonomy({ lab, entries, connect, send, evidenc
       evidence("phase05-control-autonomy", { ruleId: row.ruleId, entryId: row.entry.id,
         leaseExpiredAt: local.since, cap: 1, admitted: 1 });
     });
+    const reconnectedAt = Date.now();
     const restored = await retry(async () => {
       const report = await localReport(row);
       assert.equal(report.state, "live");
       return report;
-    }, 45);
+    }, 45).catch(async error => {
+      const [local, panel, hosts] = await Promise.allSettled([
+        localReport(row), rpc("smartBalancing.exitExecution"), rpc("monitoring.snapshot", { view: "hosts" }),
+      ]);
+      evidence("phase05-control-recovery-failed", { entryId: row.entry.id, tunnelId: row.tunnelId,
+        local: local.status === "fulfilled" ? local.value : null,
+        panel: panel.status === "fulfilled" ? { phase: panel.value.phase, at: panel.value.sampledAt,
+          granted: panel.value.entries.some(entry => entry.hostId === row.entry.id) } : null,
+        online: hosts.status === "fulfilled" ? hosts.value.hosts.find(host => host.id === row.entry.id)?.online : null });
+      throw error;
+    });
     assert.ok(restored.faults.some(event => event.type === "control-lease-renewed"));
     await send(existing);
+    evidence("phase05-control-resynchronized", { ruleId: row.ruleId, entryId: row.entry.id,
+      resynchronizedMs: Date.now() - reconnectedAt, uninterruptedTCP: 1 });
   } finally {
     existing?.destroy();
   }

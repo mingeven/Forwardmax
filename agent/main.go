@@ -3236,6 +3236,7 @@ func agentPresenceLoop(cfg Config) {
 			var retrying bool
 			delay, retrying = retries.failure(err)
 			retryGeneration = currentGeneration
+			delay = resilientPresenceRetryDelay(isolatedExitResilience, err, delay)
 			if !retrying && shouldLogAgentReport("presence-retry-paused", agentReportLogInterval) {
 				logf("presence retry burst stopped; next scheduled attempt in %s: %v", delay, err)
 			}

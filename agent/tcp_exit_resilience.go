@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -24,6 +25,24 @@ type localExitReport struct {
 
 var latestExitReports atomic.Pointer[[]localExitReport]
 var nextExitReportAt atomic.Int64
+
+// An entry can keep forwarding during a transport outage. Keep the bounded
+// presence lane available for a fresh lease once connectivity returns.
+// Control-plane HTTP responses retain normal retry and throttling behavior.
+func resilientPresenceRetryDelay(enabled bool, err error, fallback time.Duration) time.Duration {
+	if !enabled {
+		return fallback
+	}
+	var statusErr agentHTTPStatusError
+	if errors.As(err, &statusErr) {
+		return fallback
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) || errors.Is(err, context.DeadlineExceeded) {
+		return min(agentPresenceInterval, fallback)
+	}
+	return fallback
+}
 
 func ownedResilientTunnels() []int {
 	fxpMu.Lock()

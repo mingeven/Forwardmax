@@ -87,7 +87,7 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
     if (!verified) await post("smartBalancing.saveExitExecution", { mode: "off" });
   }
   if (resilience) {
-    try { await verifyLocalAutonomy({ lab, entries, connect, send, evidence }); }
+    try { await verifyLocalAutonomy({ lab, entries, rpc, connect, send, evidence }); }
     finally { for (const socket of sockets) socket.destroy(); sockets.clear(); }
   }
   const rules = entries.map(({ entry, ruleId, port }) => ({ entry, id: ruleId, sourcePort: port }));
