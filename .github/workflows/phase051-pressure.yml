@@ -52,7 +52,7 @@ jobs:
         if: failure()
         run: |
           if [[ -s "$RUNNER_TEMP/phase031-acceptance.jsonl" ]]; then
-            jq -cr 'select(.stage == "result" or (.stage | startswith("phase05")))' "$RUNNER_TEMP/phase031-acceptance.jsonl" |
+            jq -cr 'select(.stage == "result" or (.stage | startswith("phase05")) or .stage == "soak-window-complete" or .stage == "soak-final-route-check")' "$RUNNER_TEMP/phase031-acceptance.jsonl" |
               while IFS= read -r row; do printf '::notice title=Phase 05.1 checkpoint::%s\n' "${row//%/%25}"; done
           fi
       - uses: actions/upload-artifact@v4
