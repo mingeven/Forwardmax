@@ -1,0 +1,66 @@
+name: Qualify exact Phase 05.1 image with corrected four-node fixtures
+on:
+  push:
+    branches: [diagnostics/phase051-pressure]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  pressure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      CANDIDATE: 6bd5f6f3a59491473770a9e27f3392f03a4717ea
+      FORWARDMAX_PHASE031_DISPOSABLE: "1"
+      FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE: "1"
+      FORWARDMAX_PHASE05_RESILIENCE: "1"
+      FORWARDMAX_PHASE051_STABILITY: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          run-id: 46274299145
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/image
+      - name: Verify candidate image and prepare isolated netem
+        run: |
+          set -euo pipefail
+          test -z "$(git diff --name-only "$CANDIDATE"..HEAD -- agent server shared forwardx-fxp Dockerfile deploy package.json pnpm-lock.yaml)"
+          (cd "$RUNNER_TEMP/image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          if ! sudo modprobe sch_netem; then
+            sudo apt-get update --error-on=any
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe sch_netem
+          fi
+          sudo modprobe sch_prio
+          sudo modprobe cls_u32
+          sudo modprobe inet_diag
+          sudo modprobe tcp_diag
+      - name: Run four-node IPv4 acceptance with effective cgroup limits
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$(git rev-parse HEAD)" > "$RUNNER_TEMP/pressure-fixture-sha.txt"
+          node scripts/test-phase031-acceptance.mjs forwardmax:ci "$CANDIDATE" "$RUNNER_TEMP/phase031-acceptance.jsonl"
+      - name: Report precise failure and validated checkpoints
+        if: failure()
+        run: |
+          if [[ -s "$RUNNER_TEMP/phase031-acceptance.jsonl" ]]; then
+            jq -cr 'select(.stage == "result" or (.stage | startswith("phase05")))' "$RUNNER_TEMP/phase031-acceptance.jsonl" |
+              while IFS= read -r row; do printf '::notice title=Phase 05.1 checkpoint::%s\n' "${row//%/%25}"; done
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase031-acceptance
+          path: |
+            ${{ runner.temp }}/phase031-acceptance.jsonl
+            ${{ runner.temp }}/pressure-fixture-sha.txt
+          if-no-files-found: ignore
+          retention-days: 30
