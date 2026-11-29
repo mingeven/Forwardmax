@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -270,6 +271,25 @@ func TestIsolatedTCPExitBootFenceRejectsPreviousBootGrant(t *testing.T) {
 	}
 	if err := cold.replace(input, entries); err == nil {
 		t.Fatal("cached revision replay accepted")
+	}
+	legacy := input
+	legacy.Resilience = nil
+	if err := cold.replace(legacy, entries); err == nil {
+		t.Fatal("legacy policy replaced ownership without an explicit clear")
+	}
+	blockedDir := filepath.Join(dir, "restricted")
+	if err := os.Mkdir(blockedDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(blockedDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	blocked := &tcpExitAdmission{cachePath: cache, fencePath: filepath.Join(blockedDir, "marker"), bootID: "first"}
+	if err := blocked.replace(input, entries); err == nil {
+		t.Fatal("accepted grant without private durable storage")
+	}
+	if _, _, _, controlled, _, err := blocked.acquire(entry, nil, time.Now()); !controlled || !errors.Is(err, errNoTCPExit) {
+		t.Fatal("failed first grant fell through to static routing", err)
 	}
 	cache = filepath.Join(dir, "missing-at-boot.json")
 	empty := &tcpExitAdmission{cachePath: cache, fencePath: fence, bootID: "second"}

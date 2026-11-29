@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 umask 077
+stage=preflight
+trap 'printf "::error title=Phase 05.1 guest reboot::Failed in %s (line %s)\n" "$stage" "$LINENO"' ERR
 source_sha="${1:?Expected tested source revision}"
 evidence="${2:?Evidence directory}"
 [[ "$source_sha" =~ ^[a-f0-9]{40}$ ]]
@@ -28,6 +30,7 @@ truncate -s 1400M "$work/payload.ext4"
 mkfs.ext4 -q -d "$payload" "$work/payload.ext4"
 release=https://cloud-images.ubuntu.com/noble/current
 key_id=D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81
+stage=ubuntu-image-signature
 export GNUPGHOME="$work/gnupg"
 mkdir -m 0700 "$GNUPGHOME"
 curl -4fsSL --retry 3 "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x$key_id" -o "$work/vendor.asc"
@@ -41,4 +44,5 @@ gpgv --keyring "$work/vendor.gpg" "$work/SHA256SUMS.gpg" "$work/SHA256SUMS"
 printf '%s\n' "$source_sha" >"$evidence/source-sha.txt"
 docker image inspect "$image" --format '{{.Id}}' >"$evidence/image-id.txt"
 sha256sum "$work/noble-server-cloudimg-amd64.img" | awk '{print $1}' >"$evidence/guest-sha256.txt"
+stage=guest-runtime
 PHASE051_SOURCE_SHA="$source_sha" python "$script" "$work" "$work/noble-server-cloudimg-amd64.img" "$work/payload.ext4" "$evidence/guest-reboots.jsonl"

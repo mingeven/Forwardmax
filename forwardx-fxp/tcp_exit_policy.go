@@ -156,7 +156,7 @@ func (a *tcpExitAdmission) replaceAt(input tcpExitPolicyInput, entries map[int]*
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if input.Resilience == nil && a.resilience != nil {
+	if input.Resilience == nil && (a.resilience != nil || a.fenced) {
 		return errors.New("clear the resilience policy before applying a legacy policy")
 	}
 	if input.Resilience != nil {
@@ -180,6 +180,12 @@ func (a *tcpExitAdmission) replaceAt(input tcpExitPolicyInput, entries map[int]*
 	now := time.Now()
 	until := now.Add(time.Duration(input.LeaseSeconds) * time.Second)
 	if input.Resilience != nil {
+		// A first valid grant takes ownership of this runtime. If durable
+		// storage is unavailable, new sessions must wait for a successful
+		// write instead of falling through to unchecked static routing.
+		if a.fencePath != "" && a.rules == nil {
+			a.rules = make(map[int]tcpExitRule)
+		}
 		if err := a.persistBootFence(); err != nil {
 			return err
 		}

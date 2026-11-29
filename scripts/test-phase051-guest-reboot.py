@@ -32,6 +32,15 @@ def record(stage, **data):
         f.write(line + "\n")
     print(line, flush=True)
 
+check_stage = "setup"
+
+def report_failure(error_type, error, traceback):
+    record("guest-result", result="failed", check=check_stage, error=error_type.__name__)
+    print(f"::error title=Phase 05.1 guest check::{check_stage} ({error_type.__name__})", flush=True)
+    sys.__excepthook__(error_type, error, traceback)
+
+sys.excepthook = report_failure
+
 def wait(check, limit=240):
     end = time.monotonic() + limit
     last = None
@@ -179,12 +188,17 @@ with contextlib.ExitStack() as stack:
         spawn([str(fxp), "-config", str(config_path)], role, stack)
     healthy = stack.enter_context(wait(lambda: connect(20128), 20))
     for role in guests:
+        check_stage = "start-" + role
         startup(role, stack)
     for role in guests:
+        check_stage = "ready-" + role
         record("guest-start", role=role, bootId=wait(lambda: ready(role), 400))
     for role in ("entry", "exit"):
+        check_stage = "initial-fxp-" + role
         wait(lambda: assert_runtime(role))
+    check_stage = "initial-forwarding"
     wait(lambda: connect(20125).close())
+    check_stage = "initialize-panel"
     status = wait(lambda: rpc("setup.status"))
     if not status["databaseConfigured"]:
         rpc("setup.saveDatabase", {"type":"sqlite", "sqlite":{"path":"/var/lib/phase051/forwardx.db"}})
@@ -193,15 +207,20 @@ with contextlib.ExitStack() as stack:
     rpc("auth.login", admin)
     upstream = {"id":1, "name":"guest-test", "hosts":[3,4], "uploadMbps":900, "downloadMbps":900}
     rpc("smartBalancing.save", {"mode":"off", "capacity":{"upstreams":[upstream]}})
+    check_stage = "reboot-panel"
     reboot("panel", healthy)
+    check_stage = "panel-capacity-and-admin"
     assert wait(lambda: rpc("setup.status"))["hasAdmin"]
     rpc("auth.login", admin)
     assert rpc("smartBalancing.config")["capacity"]["upstreams"] == [upstream]
     record("guest-panel-state", administrator=True, capacityMatches=True)
 
+    check_stage = "activate-entry-policy"
     lease()
     wait(lambda: connect(20125).close())
+    check_stage = "reboot-entry"
     reboot("entry", healthy)
+    check_stage = "cold-entry-fence"
     assert admission_state() == "expired"
     try:
         connect(20125).close()
@@ -209,9 +228,12 @@ with contextlib.ExitStack() as stack:
         record("guest-entry-cold-fence", previousLeaseRejected=True)
     else:
         raise AssertionError("entry admitted an unmanaged new connection after reboot")
+    check_stage = "entry-new-policy"
     lease()
     wait(lambda: connect(20125).close())
+    check_stage = "reboot-exit"
     reboot("exit", healthy)
+    check_stage = "exit-reconnection"
     lease()
     wait(lambda: connect(20125).close())
     echo(healthy)
