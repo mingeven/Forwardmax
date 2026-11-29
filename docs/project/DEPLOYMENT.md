@@ -270,6 +270,8 @@ sudo bash scripts/install-forwardmax-lab.sh rollback "$FORWARDMAX_BACKUP_ID"
 
 节点依次处理。升级前保存 Agent、GOST、FXP 可执行文件、原节点配置和身份，以及持久状态目录。备份须存放在仅运维可访问的位置，并记录同一节点身份。以下升级入口只应在完成发布审核并确认主控当前提供的是已核对的工件后运行。
 
+旧版测试入口已启用容灾时，升级前先关闭出口执行并核对状态。升级后确认实际运行的 FXP 进程已使用新工件，再重新启用隔离策略并核对 `/var/lib/forwardx-agent/exit-resilience/` 中的受管标记。升级如需更换承载连接的旧运行时，先排空节点并安排维护窗口。
+
 ```bash
 sudo bash -eu -c '
   umask 077
