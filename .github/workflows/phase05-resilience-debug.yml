@@ -1,0 +1,23 @@
+name: Inspect Phase 05 isolated evidence
+on:
+  push:
+    branches: [diagnostics/phase05-resilience-debug]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  summarize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: phase031-acceptance
+          run-id: 46233710712
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/evidence
+      - name: Read precise failure position
+        run: |
+          set -euo pipefail
+          jq -rc 'select(.stage|test("^phase05|^exit-execution|^result|^netem-classification")) | if .stage=="exit-execution-live" then {stage,at,entries,uninterruptedOriginal} else . end' "$RUNNER_TEMP/evidence/phase031-acceptance.jsonl" |
+          while IFS= read -r line; do printf '::notice title=Phase 05 raw evidence::%s\n' "${line//%/%25}"; done
