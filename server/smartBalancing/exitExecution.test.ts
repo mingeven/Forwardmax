@@ -17,3 +17,10 @@ test("isolated partitions cannot assign the same shared headroom to competing en
   assert.equal(executionSlots({ ...capacity, totalLimit: null }, 25, 12, 2), 3);
   assert.equal(executionSlots({ ...capacity, load: null }, 25, 12, 2), 0);
 });
+
+test("resilience stays optional and limits local autonomy and probe timing", () => {
+  assert.equal(exitExecutionConfig.parse({}).resilience, undefined);
+  assert.equal(exitExecutionConfig.parse({ resilience: {} }).resilience?.autonomySeconds, 75);
+  assert.equal(exitExecutionConfig.safeParse({ resilience: { autonomySlots: 5 } }).success, false);
+  assert.equal(exitExecutionConfig.safeParse({ resilience: { probeIntervalMs: 500, probeTimeoutMs: 500 } }).success, false);
+});

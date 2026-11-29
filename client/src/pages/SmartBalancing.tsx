@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { t, getFormatLocale } from "@/i18n";
 import { trpc } from "@/lib/trpc";
 import { balancingConfig, smartBalancingPages, type BalancingConfig } from "@shared/smartBalancing";
+import ExitIncidents from "./ExitIncidents";
 
 const labels: Record<string, string> = {
   off: "关闭", sampling: "采集中", ready: "已更新", error: "处理失败",
@@ -216,6 +217,7 @@ export default function SmartBalancing() {
   });
   const latest = overview.data?.latest;
   const editable = page.key === "groups" || page.key === "paths" || page.key === "capacity" || page.key === "policy" ? page.key : undefined;
+  if (page.key === "incidents") return <div className="space-y-4"><h1 className="text-2xl font-semibold">{t(page.label)}</h1><ExitIncidents /></div>;
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-2xl font-semibold">{t(page.label)}</h1>

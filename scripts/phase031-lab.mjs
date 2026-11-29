@@ -94,14 +94,16 @@ export async function startLab({ image, revision, evidence }) {
     const panelAddress = controlSubnet + "10";
     const exitExecution = process.env.FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE === "1"
       ? ["-e", "FORWARDMAX_ISOLATED_EXIT_EXECUTION=1"] : [];
-    const panel = await runContainer("panel", panelAddress, ["-e", "DATABASE_TYPE=sqlite", ...exitExecution]);
+    const resilience = process.env.FORWARDMAX_PHASE05_RESILIENCE === "1" ? ["-e", "FORWARDMAX_ISOLATED_EXIT_RESILIENCE=1"] : [];
+    if (resilience.length) assert.ok(exitExecution.length, "isolated resilience requires the isolated exit fixture");
+    const panel = await runContainer("panel", panelAddress, ["-e", "DATABASE_TYPE=sqlite", ...exitExecution, ...resilience]);
     const nodes = [];
     for (let index = 0; index < 4; index++) {
       const ctrl = controlSubnet + (21 + index);
       const ip = dataSubnet + (21 + index);
       const role = index < 2 ? "entry" : "exit";
       const name = await runContainer(role + (index % 2 + 1), ctrl,
-        [...exitExecution, ...(exitExecution.length ? ["-e", "FORWARDMAX_MONITORING_EVIDENCE_FILE=" + monitoringEvidenceFile] : []),
+        [...exitExecution, ...resilience, ...(exitExecution.length ? ["-e", "FORWARDMAX_MONITORING_EVIDENCE_FILE=" + monitoringEvidenceFile] : []),
           "--mount", "type=bind,src=" + fixtureScripts + ",dst=/fixture,readonly", "--entrypoint", "/bin/sh"],
         ["-c", "exec sleep infinity"]);
       await docker("network", "connect", "--ip", ip, networks.data, name);

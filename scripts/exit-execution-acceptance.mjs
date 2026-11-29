@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import { once } from "node:events";
 import { retry } from "./phase031-workload.mjs";
+import { confirmResilienceReady, verifyExitInterruption, verifyLocalAutonomy } from "./phase05-resilience-acceptance.mjs";
 
 export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post, snapshot, readings, evidence }) {
   const [primary, secondary] = lab.exit;
+  const resilience = process.env.FORWARDMAX_PHASE05_RESILIENCE === "1";
+  const destination = resilience ? secondary : primary;
   const receiverIndex = 120;
   const entries = [];
   for (const node of lab.nodes) {
@@ -15,15 +18,16 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
     { id: 1, name: "Fixture shared upstream", hosts: [primary.id, secondary.id], uploadMbps: 900, downloadMbps: 900 },
   ] } });
   for (const [index, entry] of lab.entry.entries()) {
+    const listenPort = 17920 + index;
     const tunnel = await post("tunnels.create", { name: "TCP execution fixture " + index, mode: "forwardx", forwardxVersion: "v1",
-      entryHostId: entry.id, exitHostId: primary.id, networkType: "private", connectHost: primary.ip, listenPort: 17920 + index,
+      entryHostId: entry.id, exitHostId: primary.id, networkType: "private", connectHost: primary.ip, listenPort,
       loadBalanceEnabled: true, loadBalanceStrategy: "fallback", loadBalanceExits: [{ hostId: secondary.id, connectHost: secondary.ip }] });
     const port = 20125 + index;
     const rule = await post("rules.create", { name: "TCP admission fixture " + index, hostId: entry.id, tunnelId: tunnel.id,
-      forwardType: "gost", protocol: "tcp", sourcePort: port, targetIp: primary.ip, targetPort: 31000 + receiverIndex });
-    entries.push({ entry, tunnelId: tunnel.id, ruleId: rule.id, port });
+      forwardType: "gost", protocol: "tcp", sourcePort: port, targetIp: destination.ip, targetPort: 31000 + receiverIndex });
+    entries.push({ entry, tunnelId: tunnel.id, ruleId: rule.id, port, listenPort });
   }
-  const config = (drain = false) => ({ mode: "isolated", tunnels: entries.map(row => ({
+  const config = (drain = false) => ({ mode: "isolated", ...(resilience ? { resilience: { autonomySlots: 1 } } : {}), tunnels: entries.map(row => ({
     tunnelId: row.tunnelId, entryHostId: row.entry.id, deviceGroupId: exitDeviceGroupId, rules: [{ id: row.ruleId }],
     members: [{ hostId: primary.id, weight: 100, priority: 0, state: drain ? "drain" : "eligible" },
       { hostId: secondary.id, weight: 100, priority: 1, state: "eligible" }],
@@ -63,9 +67,11 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
   let verified = false;
   try {
     const baseline = await grants();
+    if (resilience) await confirmResilienceReady(entries);
     // The next encrypted Agent presence applies the lease on each entry socket.
     const original = await Promise.all(entries.map(connect));
     const firstPeers = await Promise.all(entries.map(row => observe(row, [primary.id])));
+    if (resilience) await verifyExitInterruption({ entries, primary, secondary, original, connect, send, evidence });
     await post("smartBalancing.saveExitExecution", config(true));
     const drained = await grants(true);
     await new Promise(resolve => setTimeout(resolve, 6000));
@@ -80,16 +86,21 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
     sockets.clear();
     if (!verified) await post("smartBalancing.saveExitExecution", { mode: "off" });
   }
+  if (resilience) {
+    try { await verifyLocalAutonomy({ lab, entries, connect, send, evidence }); }
+    finally { for (const socket of sockets) socket.destroy(); sockets.clear(); }
+  }
   const rules = entries.map(({ entry, ruleId, port }) => ({ entry, id: ruleId, sourcePort: port }));
   return { rules, async verifyNewConnections() {
     // The original selector prefers the primary. A draining primary plus a
     // new successful socket at the backup detects a cleared or expired lease.
-    const before = (await readings())[0][receiverIndex];
+    const destinationIndex = resilience ? 1 : 0;
+    const before = (await readings())[destinationIndex][receiverIndex];
     try {
       for (const entry of entries) await connect(entry);
       // Both routes dial the same configured target. Its accepted peer address
       // identifies the FXP exit that actually connected to it.
-      const after = (await readings())[0][receiverIndex];
+      const after = (await readings())[destinationIndex][receiverIndex];
       const admitted = ip => (after.tcpAcceptedByPeer[ip] ?? 0) - (before.tcpAcceptedByPeer[ip] ?? 0);
       const admittedOnPrimary = admitted(primary.ip);
       const admittedOnBackup = admitted(secondary.ip);

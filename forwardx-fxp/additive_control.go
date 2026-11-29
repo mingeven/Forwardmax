@@ -132,6 +132,9 @@ func newAdditiveFXPRuntime(done <-chan struct{}, cfg config) (*additiveFXPRuntim
 	if cfg.Role == "entry-group" {
 		if os.Getenv("FORWARDMAX_ISOLATED_EXIT_EXECUTION") == "1" {
 			runtime.admission = &tcpExitAdmission{}
+			if exitResilienceEnabled() && cfg.ControlSocket != "" {
+				runtime.admission.cachePath = cfg.ControlSocket + ".exit-policy.json"
+			}
 		}
 		for _, entry := range cfg.Entries {
 			prepared, err := prepareEntryRuntime(entry)
@@ -143,6 +146,7 @@ func newAdditiveFXPRuntime(done <-chan struct{}, cfg config) (*additiveFXPRuntim
 			}
 			runtime.runtimes = append(runtime.runtimes, prepared)
 			runtime.current[entry.RuleID] = prepared
+			runtime.attachAdmission(prepared)
 		}
 	} else {
 		runtime.cfg.udpTargetsLive = &liveUDPTargets{}
@@ -151,15 +155,19 @@ func newAdditiveFXPRuntime(done <-chan struct{}, cfg config) (*additiveFXPRuntim
 	return runtime, nil
 }
 
+func (runtime *additiveFXPRuntime) attachAdmission(entry *entryRuntime) {
+	if runtime.admission != nil && entry.admission == nil {
+		entry.admission = runtime.admission
+		entry.tcpExits = make(map[string]exitEndpoint, len(entry.selector.endpoints))
+		for _, exit := range entry.selector.endpoints {
+			entry.tcpExits[net.JoinHostPort(exit.Host, strconv.Itoa(exit.Port))] = exit
+		}
+	}
+}
+
 func (runtime *additiveFXPRuntime) start(entries []*entryRuntime) {
 	for _, entry := range entries {
-		if runtime.admission != nil {
-			entry.admission = runtime.admission
-			entry.tcpExits = make(map[string]exitEndpoint, len(entry.selector.endpoints))
-			for _, exit := range entry.selector.endpoints {
-				entry.tcpExits[net.JoinHostPort(exit.Host, strconv.Itoa(exit.Port))] = exit
-			}
-		}
+		runtime.attachAdmission(entry)
 		runtime.wg.Add(1)
 		go func(entry *entryRuntime) {
 			defer runtime.wg.Done()
@@ -227,6 +235,11 @@ func (runtime *additiveFXPRuntime) apply(next config) error {
 }
 
 func (runtime *additiveFXPRuntime) ServeHTTP(w http.ResponseWriter, request *http.Request) {
+	if request.Method == http.MethodGet && request.URL.Path == "/tcp-exit-faults" && runtime.admission != nil && exitResilienceEnabled() {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(runtime.admission.reportResilience())
+		return
+	}
 	if request.Method == http.MethodPost && request.URL.Path == "/tcp-exit-policy" && runtime.admission != nil {
 		defer request.Body.Close()
 		var input tcpExitPolicyInput
@@ -316,6 +329,12 @@ func runControlledFXP(done <-chan struct{}, cfg config) error {
 	go func() { _ = server.Serve(listener) }()
 	if cfg.Role == "exit" {
 		return runExit(done, exitConfig)
+	}
+	if runtime.admission != nil && exitResilienceEnabled() {
+		if err := runtime.admission.restoreResilience(runtime.current); err != nil {
+			log.Printf("exit policy cache not restored tunnel=%d; new TCP remains blocked: %v", cfg.TunnelID, err)
+		}
+		go runtime.admission.watchExits(done, cfg.TunnelID)
 	}
 	runtime.mu.Lock()
 	runtime.start(runtime.runtimes)

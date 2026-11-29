@@ -11,10 +11,11 @@ import (
 // The control socket supplies admission limits for new TCP sessions only.
 // A lease expiring or a node being drained never closes an admitted session.
 type tcpExitPolicyInput struct {
-	LeaseSeconds int            `json:"leaseSeconds"`
-	Rules        []tcpExitRule  `json:"rules"`
-	Exits        []tcpExitLimit `json:"exits"`
-	Upstreams    map[string]int `json:"upstreams"`
+	LeaseSeconds int                   `json:"leaseSeconds"`
+	Rules        []tcpExitRule         `json:"rules"`
+	Exits        []tcpExitLimit        `json:"exits"`
+	Upstreams    map[string]int        `json:"upstreams"`
+	Resilience   *exitResiliencePolicy `json:"resilience,omitempty"`
 }
 
 type tcpExitRule struct {
@@ -36,14 +37,22 @@ type tcpExitHealth struct {
 }
 
 type tcpExitAdmission struct {
-	mu             sync.Mutex
-	until          time.Time
-	rules          map[int]tcpExitRule
-	exits          []tcpExitLimit
-	upstream       map[string]int
-	active         map[string]int
-	activeUpstream map[string]string
-	health         map[string]tcpExitHealth
+	mu              sync.Mutex
+	until           time.Time
+	rules           map[int]tcpExitRule
+	exits           []tcpExitLimit
+	upstream        map[string]int
+	active          map[string]int
+	activeUpstream  map[string]string
+	health          map[string]tcpExitHealth
+	resilience      *exitResiliencePolicy
+	lastRevision    int64
+	probes          map[string]exitProbeState
+	probeEndpoints  map[string]exitEndpoint
+	faults          []tcpExitFault
+	autonomous      bool
+	cachePath       string
+	probeGeneration uint64
 }
 
 var errNoTCPExit = errors.New("no eligible TCP exit with available capacity")
@@ -54,11 +63,25 @@ func isolatedExitIPv4(addr netip.Addr) bool {
 }
 
 func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*entryRuntime) error {
-	if len(input.Rules) == 0 && len(input.Exits) == 0 && input.LeaseSeconds == 0 && len(input.Upstreams) == 0 {
+	return a.replaceAt(input, entries, time.Time{})
+}
+
+func (a *tcpExitAdmission) replaceAt(input tcpExitPolicyInput, entries map[int]*entryRuntime, restoredUntil time.Time) error {
+	if len(input.Rules) == 0 && len(input.Exits) == 0 && input.LeaseSeconds == 0 && len(input.Upstreams) == 0 && input.Resilience == nil {
 		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.cachePath != "" && a.rules != nil {
+			if err := a.writeResilienceCache(exitResilienceCache{Revision: a.lastRevision}); err != nil {
+				return err
+			}
+		}
 		a.rules, a.exits, a.upstream = nil, nil, nil
-		a.mu.Unlock()
+		a.resilience, a.probes, a.probeEndpoints = nil, nil, nil
+		a.autonomous = false
 		return nil
+	}
+	if input.Resilience != nil && (!exitResilienceEnabled() || !input.Resilience.valid()) {
+		return errors.New("invalid isolated TCP exit resilience policy")
 	}
 	if input.LeaseSeconds < 1 || input.LeaseSeconds > 120 || len(input.Rules) == 0 || len(input.Rules) > 512 ||
 		len(input.Exits) == 0 || len(input.Exits) > 32 || len(input.Upstreams) > 32 {
@@ -84,6 +107,7 @@ func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*en
 	}
 	rules := make(map[int]tcpExitRule, len(input.Rules))
 	configured := make(map[string]bool, len(addresses))
+	probeEndpoints := make(map[string]exitEndpoint, len(addresses))
 	for _, rule := range input.Rules {
 		entry := entries[rule.ID]
 		if entry == nil || rules[rule.ID].ID != 0 || !protocolHas(entry.cfg, "tcp") ||
@@ -98,9 +122,15 @@ func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*en
 			return errors.New("locked exit is outside the configured rule")
 		}
 		matched := false
-		for address := range entry.tcpExits {
+		for address, endpoint := range entry.tcpExits {
 			if addresses[address] {
 				configured[address], matched = true, true
+				if input.Resilience != nil {
+					if existing, ok := probeEndpoints[address]; ok && existing != endpoint {
+						return errors.New("rules disagree on the authenticated exit endpoint")
+					}
+					probeEndpoints[address] = endpoint
+				}
 			}
 		}
 		if !matched {
@@ -118,6 +148,17 @@ func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*en
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if input.Resilience == nil && a.resilience != nil {
+		return errors.New("clear the resilience policy before applying a legacy policy")
+	}
+	if input.Resilience != nil {
+		if input.Resilience.Revision < a.lastRevision || (input.Resilience.Revision == a.lastRevision && a.resilience == nil) {
+			return errors.New("stale resilience policy")
+		}
+		if input.Resilience.Revision == a.lastRevision {
+			return nil
+		}
+	}
 	if a.active == nil {
 		a.active = make(map[string]int)
 		a.activeUpstream = make(map[string]string)
@@ -129,12 +170,27 @@ func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*en
 		}
 	}
 	now := time.Now()
+	until := now.Add(time.Duration(input.LeaseSeconds) * time.Second)
+	if input.Resilience != nil {
+		if !restoredUntil.IsZero() {
+			until = restoredUntil
+		} else if a.cachePath != "" {
+			if err := a.writeResilienceCache(exitResilienceCache{Policy: &input, Revision: input.Resilience.Revision, Until: until}); err != nil {
+				return err
+			}
+		}
+		a.updateResilience(input, probeEndpoints, now)
+	}
 	for _, exit := range input.Exits {
 		for _, prior := range a.exits {
 			if exit.Address == prior.Address && prior.Limit == 0 && exit.Limit > 0 {
 				state := a.health[exit.Address]
 				state.recovered = now
 				a.health[exit.Address] = state
+				if proven := a.probes[exit.Address]; proven.up {
+					proven.recovered = now
+					a.probes[exit.Address] = proven
+				}
 			}
 		}
 	}
@@ -143,40 +199,60 @@ func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*en
 			delete(a.health, address)
 		}
 	}
-	a.until, a.rules, a.exits, a.upstream = now.Add(time.Duration(input.LeaseSeconds)*time.Second), rules, input.Exits, input.Upstreams
+	a.until, a.rules, a.exits, a.upstream = until, rules, input.Exits, input.Upstreams
 	return nil
 }
 
-func (a *tcpExitAdmission) acquire(entry *entryRuntime, excluded map[string]bool, now time.Time) (exitEndpoint, string, func(), bool, error) {
+func (a *tcpExitAdmission) acquire(entry *entryRuntime, excluded map[string]bool, now time.Time) (exitEndpoint, string, func(), bool, *exitResiliencePolicy, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	rule, enabled := a.rules[entry.cfg.RuleID]
 	if !enabled {
 		if a.rules == nil {
-			return exitEndpoint{}, "", nil, false, nil
+			return exitEndpoint{}, "", nil, false, nil, nil
 		}
-		return exitEndpoint{}, "", nil, true, errNoTCPExit
+		return exitEndpoint{}, "", nil, true, nil, errNoTCPExit
 	}
-	if !now.Before(a.until) {
-		return exitEndpoint{}, "", nil, true, errNoTCPExit
+	autonomous := !now.Before(a.until)
+	if autonomous && (a.resilience == nil || !now.Before(a.until.Add(time.Duration(a.resilience.AutonomySeconds)*time.Second))) {
+		return exitEndpoint{}, "", nil, true, nil, errNoTCPExit
+	}
+	if autonomous && !a.autonomous {
+		a.autonomous = true
+		a.exitFault(now, "control-lease-expired", "", 0, a.until)
 	}
 	var best tcpExitLimit
 	var bestScore int
 	for _, exit := range a.exits {
 		health := a.health[exit.Address]
-		if entry.tcpExits[exit.Address].Host == "" || excluded[exit.Address] || now.Before(health.retryAt) ||
+		if entry.tcpExits[exit.Address].Host == "" || excluded[exit.Address] ||
 			(rule.LockExit != "" && rule.LockExit != exit.Address) {
 			continue
 		}
 		limit := exit.Limit
-		if !health.retryAt.IsZero() {
+		if p := a.resilience; p != nil {
+			state := a.probes[exit.Address]
+			if !state.up {
+				continue
+			}
+			limit = min(limit, 1+int(now.Sub(state.recovered)/(time.Duration(p.RampSeconds)*time.Second)))
+			if autonomous {
+				limit = min(limit, p.AutonomySlots)
+			}
+		} else if now.Before(health.retryAt) {
+			continue
+		} else if !health.retryAt.IsZero() {
 			limit = min(limit, 1)
 		} else if !health.recovered.IsZero() {
 			limit = min(limit, 1+int(now.Sub(health.recovered)/(5*time.Second)))
 		}
 		remaining := limit - a.active[exit.Address]
 		if exit.Upstream != "" {
-			remaining = min(remaining, a.upstream[exit.Upstream]-a.active["upstream:"+exit.Upstream])
+			shared := a.upstream[exit.Upstream]
+			if autonomous {
+				shared = min(shared, a.resilience.AutonomySlots)
+			}
+			remaining = min(remaining, shared-a.active["upstream:"+exit.Upstream])
 		}
 		score := remaining * exit.Weight
 		if score > 0 && (best.Address == "" || exit.Priority < best.Priority || (exit.Priority == best.Priority && score > bestScore)) {
@@ -184,7 +260,10 @@ func (a *tcpExitAdmission) acquire(entry *entryRuntime, excluded map[string]bool
 		}
 	}
 	if best.Address == "" {
-		return exitEndpoint{}, "", nil, true, errNoTCPExit
+		if a.resilience != nil && len(excluded) > 0 {
+			a.exitFault(now, "no-healthy-exit", "", entry.cfg.RuleID, time.Time{})
+		}
+		return exitEndpoint{}, "", nil, true, nil, errNoTCPExit
 	}
 	upstream := ""
 	if best.Upstream != "" {
@@ -203,7 +282,7 @@ func (a *tcpExitAdmission) acquire(entry *entryRuntime, excluded map[string]bool
 		if upstream != "" {
 			a.release(upstream)
 		}
-	}, true, nil
+	}, true, a.resilience, nil
 }
 
 func (a *tcpExitAdmission) release(key string) {
@@ -231,7 +310,7 @@ func dialAdmittedSecureHello(entry *entryRuntime, selector *exitEndpointSelector
 	}
 	excluded := make(map[string]bool)
 	for {
-		endpoint, address, release, enabled, err := entry.admission.acquire(entry, excluded, time.Now())
+		endpoint, address, release, enabled, resilience, err := entry.admission.acquire(entry, excluded, time.Now())
 		if err != nil {
 			return nil, nil, exitEndpoint{}, nil, err
 		}
@@ -243,6 +322,14 @@ func dialAdmittedSecureHello(entry *entryRuntime, selector *exitEndpointSelector
 			return conn, sec, endpoint, nil, err
 		}
 		excluded[address] = true
+		if resilience != nil {
+			conn, sec, err := entry.admission.setupResilientExit(cfg, endpoint, address, resilience, hello, len(excluded) > 1)
+			if err == nil {
+				return conn, sec, endpoint, release, nil
+			}
+			release()
+			continue
+		}
 		dialCfg := cfg
 		dialCfg.Key = endpoint.Key
 		conn, sec, err := dialSecureTCP(endpoint.Host, endpoint.Port, dialCfg, nil, "")

@@ -2796,6 +2796,9 @@ func main() {
 	if isolatedExitExecution {
 		go runTCPExitPolicyUpdates()
 	}
+	if isolatedExitResilience {
+		go runTCPExitResilienceReports()
+	}
 	go agentMetricsScheduler(cfg)
 	go agentDNSWatchScheduler()
 	go func() {
@@ -4231,6 +4234,9 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 	}
 	if isolatedExitExecution {
 		payload["exitExecution"] = true
+	}
+	if isolatedExitResilience {
+		addExitResilienceToPresence(payload, time.Now())
 	}
 	if presenceNetworkMetricsRequested.Load() {
 		payload["networkSample"] = map[string]any{

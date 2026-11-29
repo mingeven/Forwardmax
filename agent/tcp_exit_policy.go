@@ -91,5 +91,14 @@ func runTCPExitPolicyUpdates() {
 				delete(last, id)
 			}
 		}
+		// An adopted FXP process can retain a policy across an Agent restart.
+		// An explicit authenticated empty snapshot must clear that ownership too.
+		if isolatedExitResilience && len(update.policies) == 0 {
+			for _, id := range ownedResilientTunnels() {
+				if _, pending := last[id]; !pending {
+					apply(id, []byte("{}"))
+				}
+			}
+		}
 	}
 }

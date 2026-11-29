@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { docker } from "./phase031-lab.mjs";
+import { retry } from "./phase031-workload.mjs";
+
+const controlReader = `
+const http = require("node:http");
+const request = http.get({socketPath:process.argv[1],path:"/tcp-exit-faults"}, response => {
+  if (response.statusCode !== 200) process.exitCode = 1;
+  response.pipe(process.stdout);
+});
+request.setTimeout(1500, () => request.destroy());
+`;
+const signalFixture = `
+const fs = require("node:fs");
+const [path, signal] = process.argv.slice(1);
+if (!/^\\/run\\/forwardx-agent\\/fxp-exit-[0-9]+-0-[0-9]+\\.json$/.test(path) || !["SIGSTOP","SIGCONT"].includes(signal)) process.exit(2);
+const matches = [];
+for (const pid of fs.readdirSync("/proc").filter(entry => /^[0-9]+$/.test(entry))) {
+  try {
+    const args = fs.readFileSync("/proc/"+pid+"/cmdline","utf8").split("\\0");
+    if (args[0].includes("/forwardx-fxp") && args[1] === "-config" && args[2] === path) matches.push(Number(pid));
+  } catch {}
+}
+if (matches.length !== 1 || matches[0] <= 1) process.exit(3);
+process.kill(matches[0], signal);
+`;
+
+const localReport = async row => JSON.parse(await docker("exec", row.entry.name, "node", "-e", controlReader,
+  "/run/forwardx-agent/fxp-entry-group-v1-" + row.tunnelId + ".json.sock"));
+
+export async function confirmResilienceReady(entries) {
+  await retry(async () => {
+    for (const row of entries) {
+      const report = await localReport(row);
+      assert.equal(report.state, "live");
+      assert.ok(report.endpoints.filter(exit => exit.state === "ready").length >= 2);
+    }
+  }, 40);
+}
+
+export async function verifyExitInterruption({ entries, primary, secondary, original, connect, send, evidence }) {
+  const row = entries[0];
+  const path = "/run/forwardx-agent/fxp-exit-" + row.tunnelId + "-0-" + row.listenPort + ".json";
+  const signal = mode => docker("exec", primary.name, "node", "-e", signalFixture, path, mode);
+  const lookup = (report, node) => report.endpoints.find(exit => exit.address.startsWith(node.ip + ":"));
+  await signal("SIGSTOP");
+  const injected = Date.now();
+  let backup;
+  try {
+    const failed = await retry(async () => {
+      const report = await localReport(row);
+      assert.equal(lookup(report, primary)?.state, "quarantined");
+      assert.equal(lookup(report, secondary)?.state, "ready");
+      return report.faults.findLast(fault => fault.type === "exit-unreachable" && fault.address.startsWith(primary.ip + ":"));
+    }, 20);
+    assert.ok(failed);
+    backup = await connect(row);
+    await send(original[1]);
+    evidence("phase05-runtime-fault", { ruleId: row.ruleId, entryId: row.entry.id, exitId: primary.id,
+      detectedMs: failed.at - injected, recoveryMs: Date.now() - injected, healthyOriginalTCP: 1 });
+  } finally {
+    await signal("SIGCONT");
+  }
+  try {
+    const recovered = await retry(async () => {
+      const report = await localReport(row);
+      assert.equal(lookup(report, primary)?.state, "ready");
+      return report.faults.findLast(fault => fault.type === "exit-recovered" && fault.since);
+    }, 30);
+    assert.ok(recovered);
+    await send(backup);
+    evidence("phase05-runtime-recovered", { ruleId: row.ruleId, exitId: primary.id, at: recovered.at, since: recovered.since });
+  } finally {
+    backup?.destroy();
+  }
+}
+
+export async function verifyLocalAutonomy({ lab, entries, connect, send, evidence }) {
+  const row = entries[0];
+  let existing;
+  try {
+    await lab.reconnect(row.entry, async () => {
+      const local = await retry(async () => {
+        const report = await localReport(row);
+        assert.equal(report.state, "autonomous");
+        return report;
+      }, 45);
+      existing = await connect(row);
+      await assert.rejects(connect(row), "second new connection must exceed the autonomous slot");
+      await send(existing);
+      evidence("phase05-control-autonomy", { ruleId: row.ruleId, entryId: row.entry.id,
+        leaseExpiredAt: local.since, cap: 1, admitted: 1 });
+    });
+    const restored = await retry(async () => {
+      const report = await localReport(row);
+      assert.equal(report.state, "live");
+      return report;
+    }, 45);
+    assert.ok(restored.faults.some(event => event.type === "control-lease-renewed"));
+    await send(existing);
+  } finally {
+    existing?.destroy();
+  }
+}

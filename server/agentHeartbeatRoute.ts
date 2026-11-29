@@ -46,7 +46,7 @@ import { updateAgentToolInventory } from "./agentToolInventory";
 import { updateAgentHostCompatibility } from "./agentHostCompatibility";
 import { recordAgentConnectionStats } from "./agentConnectionStats";
 import { getAgentHostFromRequest, getAgentPresenceHostFromRequest, getResolvedAgentToken } from "./agentAuth";
-import { agentExitPolicies } from "./smartBalancing/exitExecution";
+import { agentExitPolicies, recordAgentExitResilience } from "./smartBalancing/exitExecution";
 import { decodeMonitoringPayload } from "./monitoringEncoding";
 import { normalizeAgentText, normalizeNetworkInterface } from "./agentInputValidation";
 import { pruneMapEntries, setBoundedMapValue } from "./boundedCache";
@@ -1465,7 +1465,10 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
     const sample = decodeMonitoringPayload(req.body);
     if (sample) monitoringLive.record(Number(host.id), sample);
     const presence = buildPresenceAgentHeartbeatResponse({ panelMigration, metricsWatching: isHostMetricsWatching(host.id) });
-    const tcpExitPolicies = req.body?.exitExecution === true ? agentExitPolicies(Number(host.id)) : undefined;
+    if (req.body?.exitResilienceCapability === true && req.body?.exitResilienceReports) {
+      recordAgentExitResilience(Number(host.id), req.body.exitResilienceReports);
+    }
+    const tcpExitPolicies = req.body?.exitExecution === true ? agentExitPolicies(Number(host.id), req.body?.exitResilienceCapability === true) : undefined;
     res.json({
       ...presence, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
       nextPresenceInterval: monitoringLive.active(Number(host.id)) ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,

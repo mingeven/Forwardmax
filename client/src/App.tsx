@@ -152,6 +152,7 @@ function Router() {
       <Route path="/smart-balancing/capacity">{() => <AdminRoute component={SmartBalancingPage} />}</Route>
       <Route path="/smart-balancing/policy">{() => <AdminRoute component={SmartBalancingPage} />}</Route>
       <Route path="/smart-balancing/logs">{() => <AdminRoute component={SmartBalancingPage} />}</Route>
+      <Route path="/smart-balancing/incidents">{() => <AdminRoute component={SmartBalancingPage} />}</Route>
       <Route path="/operations">{() => <AdminRoute component={OperationsPage} />}</Route>
       <Route path="/custom-pages/:pageId">
         {(params) => <CustomSidebarPage pageId={params.pageId} />}

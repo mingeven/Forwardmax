@@ -99,4 +99,5 @@ export const smartBalancingPages = [
   { key: "capacity", label: "容量管理" },
   { key: "policy", label: "调度策略" },
   { key: "logs", label: "决策日志" },
+  { key: "incidents", label: "故障管理" },
 ] as const;

@@ -33,6 +33,7 @@ import (
 
 type helloFrame struct {
 	Network                  string `json:"network"`
+	RequireExitReady         bool   `json:"requireExitReady,omitempty"`
 	TargetIP                 string `json:"targetIp"`
 	TargetPort               int    `json:"targetPort"`
 	TunnelID                 int    `json:"tunnelId"`
@@ -1961,6 +1962,17 @@ func handleExitBusiness(sec *secureConn, cfg config, startupComplete func()) err
 	if startupComplete != nil {
 		startupComplete()
 	}
+	if hello.Network == exitProbeNetwork || hello.RequireExitReady {
+		if !exitResilienceEnabled() || (cfg.TransportVersion != "" && cfg.TransportVersion != "v1") || hello.TunnelID != cfg.TunnelID {
+			return errors.New("isolated exit resilience unavailable")
+		}
+		if hello.Network == exitProbeNetwork {
+			return writeSecureHello(sec, []byte(exitProbeNetwork))
+		}
+		if !validResilientTarget(hello) {
+			return errors.New("resilient TCP requires an isolated IPv4 target")
+		}
+	}
 	if hello.TargetIP == "" {
 		hello.TargetIP = cfg.TargetIP
 	}
@@ -1982,11 +1994,23 @@ func handleExitBusiness(sec *secureConn, cfg config, startupComplete func()) err
 }
 
 func handleExitTCP(sec *secureConn, hello helloFrame) error {
-	target, err := dialTCP(hello.TargetIP, hello.TargetPort, 10*time.Second)
+	timeout := 10 * time.Second
+	if hello.RequireExitReady {
+		timeout = 2 * time.Second
+	}
+	target, err := dialTCP(hello.TargetIP, hello.TargetPort, timeout)
 	if err != nil {
+		if hello.RequireExitReady {
+			return writeSecureHello(sec, []byte(exitTargetFailed))
+		}
 		return fmt.Errorf("dial target: %w", err)
 	}
 	defer target.Close()
+	if hello.RequireExitReady {
+		if err := writeSecureHello(sec, []byte(exitReady)); err != nil {
+			return err
+		}
+	}
 	if hello.ProxyProtocolExitSend && hello.ProxySourceIP != "" && hello.ProxySourcePort > 0 {
 		fxpVerbosef(
 			"exit proxy protocol send tunnel=%d rule=%d source=%s:%d dest=%s:%d target=%s:%d",
