@@ -1,0 +1,64 @@
+name: Audit exact Phase 05.1 test artifacts
+on:
+  push:
+    branches: [diagnostics/phase051-artifacts]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  inspect:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    env:
+      ARCH: ${{ matrix.arch }}
+      SOURCE: 7c86ba013c54c57de72546bae41fb590231148df
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-${{ matrix.arch }}
+          run-id: 46272575463
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/image
+      - name: Verify test image checksum and source
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/image"
+          sha256sum --check "$ARCH.sha256"
+          docker load --input "$ARCH.tar"
+          docker image inspect forwardmax:ci |
+            jq -e --arg source "$SOURCE" --arg arch "$ARCH" '.[0] |
+              select(.Os == "linux" and .Architecture == $arch and .Config.Labels["org.opencontainers.image.revision"] == $source) |
+              {source: $source, platform: (.Os + "/" + .Architecture), imageId: .Id}' > identity.json
+      - name: Generate an SPDX inventory from the audited archive
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610
+        with:
+          image: forwardmax:ci
+          format: spdx-json
+          output-file: ${{ runner.temp }}/image/forwardmax-${{ matrix.arch }}.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Record archive and SBOM digests
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/image"
+          jq -e '(.spdxVersion | startswith("SPDX-")) and (.packages | length) > 0' "forwardmax-$ARCH.spdx.json"
+          archive=$(cut -d ' ' -f 1 "$ARCH.sha256")
+          sbom=$(sha256sum "forwardmax-$ARCH.spdx.json" | cut -d ' ' -f 1)
+          summary=$(jq -ce --arg archive "$archive" --arg sbom "$sbom" '. + {archiveSha256:$archive, sbomSha256:$sbom}' identity.json)
+          printf '::notice title=Phase 05.1 artifact %s::%s\n' "$ARCH" "$summary"
+          printf '%s\n' "$summary" > "verified-$ARCH.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase051-artifact-audit-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/image/forwardmax-${{ matrix.arch }}.spdx.json
+            ${{ runner.temp }}/image/verified-${{ matrix.arch }}.json
+          retention-days: 30
