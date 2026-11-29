@@ -37,6 +37,23 @@ FORWARDMAX_PHASE031_DISPOSABLE=1 node scripts/test-phase051-shared-bottleneck.mj
   "$FORWARDMAX_TESTED_IMAGE" "$FORWARDMAX_TESTED_COMMIT" "$FORWARDMAX_EVIDENCE_JSONL"
 ```
 
+## 最终四节点复测
+
+同一 AMD64 镜像通过完整复测。作业校验原生归档 SHA-256 和 OCI 源码标签，另核对修正后的验收夹具与镜像之间的运行时代码差异为空。本轮保留了收尾新连接探测原有时限，分别写出压力窗口和收尾选路的结果。原始 `phase031-acceptance.jsonl` 的 SHA-256 为 `acbf09825f216062a5260d0c9e7f6e30fd37a332bb0ebae44aee6a44d4c56096`。[完整复测和原始记录](https://github.com/mingeven/Forwardmax/actions/runs/46282626835#artifacts) · [计数、镜像及 cgroup 核算](https://github.com/mingeven/Forwardmax/actions/runs/46289247565)
+
+| 项目 | 实测结果 |
+| --- | --- |
+| 资源隔离 | cgroup v2 CPU 2 核，内存 1,073,741,824 字节，Swap 上限 0 |
+| 稳定性 | 两入口、两出口、120 条已配置规则，24 路业务加 2 路专项，持续 3,600.94 秒。26 条压力窗口内的存量 TCP 中断为零。60 次定时备用出口探测均首次成功，收尾探测通过。 |
+| 吞吐与突增 | 24 路平均吞吐 7.000–7.053 Mbps，突增实测 11.997 Mbps。主控无登录会话期间仍记录突增。 |
+| 单出口故障 | 1,986 ms 摘除，2,543 ms 收到备用路径首个响应，独立健康 TCP 保持。 |
+| 组合故障 | 活跃旧连接占用自治配额时拒绝超配，释放后接纳一个备用连接。反复故障进入隔离。两个出口同时不可用时拒绝新连接。 |
+| 控制恢复与共享容量 | 控制网恢复后 727 ms 同步。实测约 169.36 Mbps 流量下，将共享配置收紧至 1 Mbps 时两入口的新连接配额均归零，健康 TCP 持续运行。 |
+| 拥塞及计量 | 两次真实拥塞快速预警分别为 1,286 ms、1,561 ms，持续确认分别为 2,311 ms、2,330 ms。两次正常流量扰动未被判为拥塞。 |
+| Agent 资源 | 两入口在长压测中平均使用单核 5.08% 和 4.87%，仍高于 3% 设计目标。两台的 RSS 峰值均低于 50 MiB，监控请求体均低于 100 Kbps。 |
+
+控制网独立失联、业务网异常、主控重启和 Agent 控制链路重连均覆盖在四节点作业内。整机重启使用独立 Ubuntu 虚拟机，长压测使用隔离容器，以各自原始记录作为证据。[详细资源报告](RESOURCE_BENCHMARK.md#最终-60-分钟资源复测)
+
 ## 构建与工件核对
 
 运行时提交 `6bd5f6f3a59491473770a9e27f3392f03a4717ea` 的 AMD64 和 ARM64 原生归档分别重新校验 SHA-256、Linux 架构及 OCI 源码标签。工件审计为两张实际加载的测试镜像分别生成 SPDX 清单。以下镜像 ID 取自本地镜像配置，正式发布仍需在镜像仓库核对清单摘要。[原生构建](https://github.com/mingeven/Forwardmax/actions/runs/46274299145#artifacts) · [工件审计及 SPDX](https://github.com/mingeven/Forwardmax/actions/runs/46274863539#artifacts)
@@ -48,7 +65,9 @@ FORWARDMAX_PHASE031_DISPOSABLE=1 node scripts/test-phase051-shared-bottleneck.mj
 
 ## 24 小时发版门槛
 
-独立授权 Linux 测试机须对 Docker cgroup v2、IPv4 网络命名空间和 netem 有实际控制权限。导入已核对归档及 SHA-256 的原生镜像，并使用与 OCI 源码标签一致的检出提交。以下独立 systemd 作业先完成四节点回归，再连续执行 24 小时低负载。容灾开关在两段试验中保持启用，断开 SSH 后作业继续运行。原始 JSONL 使用指定绝对路径，标准输出由 journal 保存。
+验收处于阻塞状态。当前缺少可连续运行 24 小时且具备独立 cgroup 和网络隔离权限的授权 Linux 测试机。正式发布保持冻结。
+
+独立授权 Linux 测试机须对 Docker cgroup v2、IPv4 网络命名空间和 netem 有实际控制权限。导入已核对归档及 SHA-256 的原生镜像，`FORWARDMAX_TESTED_COMMIT` 填镜像 OCI 源码标签中的完整提交。运行脚本使用本分支 `a7f7820` 或包含该提交的验收夹具版本，核对运行时代码与镜像提交一致。以下独立 systemd 作业先完成四节点回归，再连续执行 24 小时低负载。容灾开关在两段试验中保持启用，断开 SSH 后作业继续运行。原始 JSONL 使用指定绝对路径，标准输出由 journal 保存。
 
 ```bash
 sudo systemd-run --unit=forwardmax-phase051-qualification --working-directory="$PWD" \
@@ -62,7 +81,8 @@ sudo journalctl -fu forwardmax-phase051-qualification.service
 
 ## 发布准备清单
 
-- [ ] 核对本轮 AMD64、ARM64 原生构建、Linux 兼容性、隔离组合故障、资源统计及整机重启工件。
+- [x] 核对本轮 AMD64、ARM64 原生构建、Linux 兼容性、隔离组合故障、60 分钟压测、资源统计及整机重启工件。
+- [ ] 复核目标硬件上入口 Agent 的单核 3% 资源预算。两轮长压测记录超目标，同机短窗记录低于目标。
 - [ ] 在独立授权测试机以拟发布构建连续完成 24 小时低负载，保留 JSONL、容量、告警和校验记录。持续启用容灾时仍需实际 2 核、1 GiB、无 Swap。
 - [ ] 核对源码提交、镜像摘要、双架构校验和及 SBOM，核对人工批准范围与维护窗口。在发布检查中保留生产自动调度默认关闭。
 - [ ] 按固定摘要完成主控备份、节点分批升级和回滚演练。核对管理员、节点身份、规则、容量策略以及出口组加入和撤销。
