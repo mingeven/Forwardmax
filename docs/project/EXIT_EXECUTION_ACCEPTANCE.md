@@ -13,14 +13,19 @@
 
 本地运行 FXP 实网回环和 Agent 测试、类型检查、SQLite 安装/注册回归、监控编码边界及规则监控回归。GitHub Actions 对 AMD64 和 ARM64 原生构建并在独立 Ubuntu AMD64 runner 上继续两入口、两出口和有效 2 核、1 GiB、无 Swap 验收。原有 120 条规则先完成 Phase 03.1 双协议独立计量和 netem 回归。另建两条专用 TCP 规则用于出口执行和排空验证，保留原来的 24 条 TCP 长连接。
 
-24 小时试验需可连续使用约 26 小时的独立 Linux 运行环境。下面命令先完成完整压力回归，再使用两条约 1 Mbps 的 TCP 连接保存 24 小时资源样本。准备已完成原生构建且 OCI revision 与检出一致的 AMD64 镜像 `forwardmax:ci`。运行机需提供 cgroup v2、rootful Docker 和 netem。GitHub 托管单个作业上限为 6 小时，完整长时试验需要独立的授权运行机。[GitHub Actions 作业限制](https://docs.github.com/en/actions/reference/limits#existing-system-limits)
+24 小时试验需可连续使用至少 27 小时的独立 Linux AMD64 运行机。运行机需提供 systemd、可写 cgroup v2、rootful Docker、`sudo -n`、`ip`、`tc`、`nsenter` 及 netem 所需内核模块。测试负载发生器位于资源组之外，主控及四个节点同属实际 2 核、1 GiB、无 Swap 的资源组。GitHub 托管单个作业上限为 6 小时。[GitHub Actions 作业限制](https://docs.github.com/en/actions/reference/limits#existing-system-limits)
+
+从 `fix/exit-qualification` 选择通过原生构建的完整提交，下载该次工作流的 `tested-image-amd64` 工件，将归档与校验文件放在同一目录。进入对应提交的检出目录，校验工件后加载镜像。现有脚本会核对镜像的 OCI revision、镜像架构、有效限额、各容器的 cgroup 归属和网络地址族。[收尾验证流水线](https://github.com/mingeven/Forwardmax/actions/runs/46223047918)
 
 ```bash
+# 在下载工件目录校验及导入镜像，再回到对应 SHA 的源码目录执行测试。
+(cd /path/to/tested-image-amd64 && sha256sum -c amd64.sha256 && docker load -i amd64.tar)
 FORWARDMAX_PHASE031_DISPOSABLE=1 FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE=1 FORWARDMAX_EXIT_LOWLOAD_24H=1 \
-  node scripts/test-phase031-acceptance.mjs forwardmax:ci "$(git rev-parse HEAD)" /tmp/forwardmax-exit-24h.jsonl
+  node scripts/test-phase031-acceptance.mjs forwardmax:ci "$(git rev-parse HEAD)" "$PWD/forwardmax-exit-24h.jsonl"
+sha256sum forwardmax-exit-24h.jsonl
 ```
 
-短程和 60 分钟记录不能替代 24 小时原始证据。完整发布条件还包括源码、镜像和校验清单的一致性。[资源目标](RESOURCE_BENCHMARK.md#出口专项资源目标) · [部署](DEPLOYMENT.md#出口执行隔离测试)
+收尾夹具在原 24 路压力流之外维持两条专用 FXP TCP 流，主出口保持排空。每分钟让两入口新建连接，由最终收包端的 TCP 来源 IPv4 核对实际出口。低负载阶段继续维持两条专用 FXP 流，并用 GOST 和 Guard 各跑一条低负载连接。记录 `soak-exit-execution`、`low-load-exit-execution`、`low-load-complete` 和最终 `result`。保留原始 JSONL、SHA-256、双架构工件与源提交。资源组限额、拥塞快速预警 ≤3 秒以及 86,400 秒低负载原始证据均是发布门槛。[资源目标](RESOURCE_BENCHMARK.md#出口专项资源目标) · [部署](DEPLOYMENT.md#出口执行隔离测试)
 
 ## 已核对的隔离结果
 
@@ -37,4 +42,4 @@ FORWARDMAX_PHASE031_DISPOSABLE=1 FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE=1 FORWARDM
 
 原始 JSONL 在上述流水线的 `phase031-acceptance` 工件中，SHA-256 为 `96c043b7766586f03c9f4d691ce2540eb45b1d3217ac866529c1b00214433049`。第一轮运行因测试规则缺少既有隧道 API 要求的 `forwardType` 停在配置阶段，复测修正了测试夹具。[原始工件](https://github.com/mingeven/Forwardmax/actions/runs/46163562756#artifacts) · [原始数据摘录](https://github.com/mingeven/Forwardmax/actions/runs/46170253182) · [竞态回归](https://github.com/mingeven/Forwardmax/actions/runs/46166550309) · [跨库回归](https://github.com/mingeven/Forwardmax/actions/runs/46163629791)
 
-24 小时低负载验收待执行。云工作区的 cgroup 挂载只读，当前配额为 4 核及 32 GiB，Docker cgroup 驱动为 `none`。托管 CI 的单作业运行限额无法覆盖这一项。当前专项保留开发分支测试工件，候选发布继续等待独立运行机的记录。
+当前开发分支 `fix/exit-qualification` 继承 `5237f71`。本地执行长测命令在预检退出，环境为只读 cgroup v2、4 核、32 GiB、未限定 Swap、rootless Docker 且驱动为 `none`。24 小时试验待独立授权运行机，当前发布及 Phase 05 实际容灾开发仍待前置验收。
