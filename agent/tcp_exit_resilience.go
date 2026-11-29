@@ -8,7 +8,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
+	"strconv"
 	"sync/atomic"
 	"time"
 )
@@ -44,23 +46,35 @@ func resilientPresenceRetryDelay(enabled bool, err error, fallback time.Duration
 	return fallback
 }
 
-func ownedResilientTunnels() []int {
+type resilientTunnelSocket struct {
+	id   int
+	path string
+}
+
+func exitFenceDirectory() string { return filepath.Join(persistentRuntimeDir, "exit-resilience") }
+
+func ownedResilientTunnels() []resilientTunnelSocket {
 	fxpMu.Lock()
-	paths := make(map[int]string)
+	var paths []resilientTunnelSocket
 	for _, process := range fxpServers {
 		spec := process.spec
 		if normalizeFXPTransportVersion(spec.TransportVersion) == "v1" && spec.TunnelID > 0 && isFXPEntryGroup(spec) && process.configPath == fxpConfigPath(spec) {
-			paths[spec.TunnelID] = process.configPath + ".sock.exit-policy.json"
+			paths = append(paths, resilientTunnelSocket{spec.TunnelID, process.configPath + ".sock"})
 		}
 	}
 	fxpMu.Unlock()
-	var owned []int
-	for id, path := range paths {
-		if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Mode().Perm() == 0600 {
-			owned = append(owned, id)
+	owned := paths[:0]
+	for _, socket := range paths {
+		fence := filepath.Join(exitFenceDirectory(), "tunnel-"+strconv.Itoa(socket.id)+".managed")
+		// Include unreadable ownership so an authenticated clear can repair it.
+		_, err := os.Lstat(fence)
+		if !errors.Is(err, os.ErrNotExist) {
+			owned = append(owned, socket)
+		} else if info, err := os.Lstat(socket.path + ".exit-policy.json"); err == nil && info.Mode().IsRegular() && info.Mode().Perm() == 0600 {
+			owned = append(owned, socket)
 		}
 	}
-	sort.Ints(owned)
+	sort.Slice(owned, func(i, j int) bool { return owned[i].id < owned[j].id })
 	return owned
 }
 
@@ -69,11 +83,8 @@ func runTCPExitResilienceReports() {
 		tunnels := ownedResilientTunnels()
 		reports := make([]localExitReport, 0, min(8, len(tunnels)))
 		for _, tunnel := range tunnels[:min(8, len(tunnels))] {
-			path := localTCPExitSocket(tunnel)
-			if path != "" {
-				if report := readLocalExitReport(tunnel, path); report != nil {
-					reports = append(reports, *report)
-				}
+			if report := readLocalExitReport(tunnel.id, tunnel.path); report != nil {
+				reports = append(reports, *report)
 			}
 		}
 		latestExitReports.Store(&reports)

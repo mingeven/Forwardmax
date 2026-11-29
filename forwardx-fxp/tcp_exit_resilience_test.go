@@ -241,3 +241,50 @@ func TestIsolatedTCPExitResilienceUsesAuthenticatedPaths(t *testing.T) {
 		t.Fatalf("all exits unavailable must fail closed: %v", err)
 	}
 }
+
+func TestIsolatedTCPExitBootFenceRejectsPreviousBootGrant(t *testing.T) {
+	t.Setenv("FORWARDMAX_ISOLATED_EXIT_RESILIENCE", "1")
+	const address = "127.0.0.1:19123"
+	entry := &entryRuntime{cfg: config{RuleID: 2, Protocol: "tcp", TargetIP: "127.0.0.1"},
+		tcpExits: map[string]exitEndpoint{address: {Host: "127.0.0.1", Port: 19123, Key: "fixture"}}}
+	entries := map[int]*entryRuntime{2: entry}
+	input := tcpExitPolicyInput{LeaseSeconds: 25, Rules: []tcpExitRule{{ID: 2}},
+		Exits: []tcpExitLimit{{Address: address, Limit: 3, Weight: 1}}, Resilience: testResiliencePolicy(10)}
+	dir := t.TempDir()
+	cache, fence := filepath.Join(dir, "lease.json"), filepath.Join(dir, "owned", "tunnel-1.managed")
+	first := &tcpExitAdmission{cachePath: cache, fencePath: fence, bootID: "first"}
+	if err := first.replace(input, entries); err != nil {
+		t.Fatal(err)
+	}
+	sameBoot := &tcpExitAdmission{cachePath: cache, fencePath: fence, bootID: "first"}
+	if err := sameBoot.restoreResilience(entries); err != nil || sameBoot.resilience == nil {
+		t.Fatal("same-boot restore failed", err)
+	}
+
+	cold := &tcpExitAdmission{cachePath: cache, fencePath: fence, bootID: "second"}
+	if err := cold.restoreResilience(entries); err != nil || cold.resilience != nil {
+		t.Fatal("previous boot grant restored", err)
+	}
+	if _, _, _, controlled, _, err := cold.acquire(entry, nil, time.Now()); !controlled || !errors.Is(err, errNoTCPExit) {
+		t.Fatal("boot fence allowed static fallback", err)
+	}
+	if err := cold.replace(input, entries); err == nil {
+		t.Fatal("cached revision replay accepted")
+	}
+	cache = filepath.Join(dir, "missing-at-boot.json")
+	empty := &tcpExitAdmission{cachePath: cache, fencePath: fence, bootID: "second"}
+	if err := empty.restoreResilience(entries); err != nil || empty.reportResilience().State != "expired" {
+		t.Fatal("missing /run cache opened managed route", err)
+	}
+	input.Resilience = testResiliencePolicy(11)
+	if err := empty.replace(input, entries); err != nil {
+		t.Fatal(err)
+	}
+	if err := empty.replace(tcpExitPolicyInput{}, entries); err != nil {
+		t.Fatal(err)
+	}
+	afterClear := &tcpExitAdmission{cachePath: cache, fencePath: fence, bootID: "third"}
+	if err := afterClear.restoreResilience(entries); err != nil || afterClear.rules != nil {
+		t.Fatal("explicit disable did not clear durable fence", err)
+	}
+}

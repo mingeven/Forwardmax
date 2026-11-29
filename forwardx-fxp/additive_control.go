@@ -134,6 +134,7 @@ func newAdditiveFXPRuntime(done <-chan struct{}, cfg config) (*additiveFXPRuntim
 			runtime.admission = &tcpExitAdmission{}
 			if exitResilienceEnabled() && cfg.ControlSocket != "" {
 				runtime.admission.cachePath = cfg.ControlSocket + ".exit-policy.json"
+				runtime.admission.configureBootFence(cfg.TunnelID)
 			}
 		}
 		for _, entry := range cfg.Entries {
@@ -325,16 +326,16 @@ func runControlledFXP(done <-chan struct{}, cfg config) error {
 	}
 	server := &http.Server{Handler: runtime, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 5 * time.Second}
 	exitConfig := runtime.cfg
-	defer server.Close()
-	go func() { _ = server.Serve(listener) }()
-	if cfg.Role == "exit" {
-		return runExit(done, exitConfig)
-	}
 	if runtime.admission != nil && exitResilienceEnabled() {
 		if err := runtime.admission.restoreResilience(runtime.current); err != nil {
 			log.Printf("exit policy cache not restored tunnel=%d; new TCP remains blocked: %v", cfg.TunnelID, err)
 		}
 		go runtime.admission.watchExits(done, cfg.TunnelID)
+	}
+	defer server.Close()
+	go func() { _ = server.Serve(listener) }()
+	if cfg.Role == "exit" {
+		return runExit(done, exitConfig)
 	}
 	runtime.mu.Lock()
 	runtime.start(runtime.runtimes)

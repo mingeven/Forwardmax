@@ -52,6 +52,9 @@ type tcpExitAdmission struct {
 	faults          []tcpExitFault
 	autonomous      bool
 	cachePath       string
+	fencePath       string
+	bootID          string
+	fenced          bool
 	probeGeneration uint64
 }
 
@@ -72,6 +75,11 @@ func (a *tcpExitAdmission) replaceAt(input tcpExitPolicyInput, entries map[int]*
 		defer a.mu.Unlock()
 		if a.cachePath != "" && a.rules != nil {
 			if err := a.writeResilienceCache(exitResilienceCache{Revision: a.lastRevision}); err != nil {
+				return err
+			}
+		}
+		if a.fenced {
+			if err := a.clearBootFence(); err != nil {
 				return err
 			}
 		}
@@ -172,10 +180,13 @@ func (a *tcpExitAdmission) replaceAt(input tcpExitPolicyInput, entries map[int]*
 	now := time.Now()
 	until := now.Add(time.Duration(input.LeaseSeconds) * time.Second)
 	if input.Resilience != nil {
+		if err := a.persistBootFence(); err != nil {
+			return err
+		}
 		if !restoredUntil.IsZero() {
 			until = restoredUntil
 		} else if a.cachePath != "" {
-			if err := a.writeResilienceCache(exitResilienceCache{Policy: &input, Revision: input.Resilience.Revision, Until: until}); err != nil {
+			if err := a.writeResilienceCache(exitResilienceCache{Policy: &input, Revision: input.Resilience.Revision, Until: until, BootID: a.bootID}); err != nil {
 				return err
 			}
 		}

@@ -300,6 +300,9 @@ func (a *tcpExitAdmission) reportResilience() exitResilienceReport {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	report := exitResilienceReport{State: "off", Faults: append([]tcpExitFault{}, a.faults...), Endpoints: []exitResilienceState{}}
+	if a.resilience == nil && a.rules != nil {
+		report.State = "expired"
+	}
 	if a.resilience != nil {
 		now := time.Now()
 		report.State = "live"

@@ -100,10 +100,6 @@ func (encoder *monitoringGzipEncoder) encode(value map[string]any) string {
 }
 
 func monitoringHasActivity(previous, current []monitoringRule) bool {
-	byID := make(map[int]monitoringRule, len(previous))
-	for _, row := range previous {
-		byID[row.ID] = row
-	}
 	for _, row := range current {
 		if row.CurrentTCP != nil && *row.CurrentTCP > 0 {
 			return true
@@ -111,6 +107,12 @@ func monitoringHasActivity(previous, current []monitoringRule) bool {
 		if row.UDPAssociations != nil && *row.UDPAssociations > 0 {
 			return true
 		}
+	}
+	byID := make(map[int]monitoringRule, len(previous))
+	for _, row := range previous {
+		byID[row.ID] = row
+	}
+	for _, row := range current {
 		if prior, ok := byID[row.ID]; ok && row.Source == prior.Source && row.Epoch == prior.Epoch &&
 			(row.RX > prior.RX || row.TX > prior.TX) {
 			return true

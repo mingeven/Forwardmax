@@ -10427,6 +10427,9 @@ func startFXPProcessLockedWithPersistence(cfg Config, spec fxpSpec, actionMessag
 		return false
 	}
 	cmd := exec.Command(runtimePath, "-config", configPath)
+	if isolatedExitResilience && isFXPEntryGroup(originalSpec) && normalizeFXPTransportVersion(originalSpec.TransportVersion) == "v1" {
+		cmd.Env = append(cmd.Environ(), "FORWARDMAX_EXIT_FENCE_DIRECTORY="+exitFenceDirectory())
+	}
 	cmd.Stdout = fxpLogWriter{message: actionMessage, spec: originalSpec}
 	cmd.Stderr = fxpLogWriter{message: actionMessage, spec: originalSpec}
 	if err := cmd.Start(); err != nil {

@@ -10,6 +10,7 @@ on:
       - "feature/exit-smart-balancing"
       - "fix/exit-qualification"
       - "feature/phase-05-resilience"
+      - "fix/phase-05-1-stability"
       - "release/autonomy-*"
       - "release/phase-03-1-*"
       - "release/phase-04-*"
@@ -209,14 +210,14 @@ jobs:
           upload-artifact: false
 
       - name: Save the tested image
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         working-directory: ${{ runner.temp }}
         run: |
           docker save --output "$ARCH.tar" forwardmax:ci
           sha256sum "$ARCH.tar" > "$ARCH.sha256"
 
       - uses: actions/upload-artifact@v4
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         with:
           name: tested-image-${{ matrix.arch }}
           path: |
@@ -227,11 +228,11 @@ jobs:
           retention-days: ${{ github.ref_name == 'fix/exit-qualification' && '7' || '2' }}
 
   compatibility:
-    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'feature/exit-smart-balancing' || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience'))) && github.repository == 'mingeven/Forwardmax'
+    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'feature/exit-smart-balancing' || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability'))) && github.repository == 'mingeven/Forwardmax'
     uses: ./.github/workflows/linux-compatibility.yml
 
   phase031:
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'feature/exit-smart-balancing' || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience') && github.repository == 'mingeven/Forwardmax'
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'feature/exit-smart-balancing' || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability') && github.repository == 'mingeven/Forwardmax'
     needs: container
     runs-on: ubuntu-24.04
     timeout-minutes: 100
@@ -259,7 +260,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p 'require(process.env.GITHUB_WORKSPACE + "/package.json").version')"
-          [[ "$GITHUB_REF_NAME" == "release/phase-03-1-$version" || "$GITHUB_REF_NAME" == "release/phase-04-$version" || "$GITHUB_REF_NAME" == "feature/exit-smart-balancing" || "$GITHUB_REF_NAME" == "fix/exit-qualification" || "$GITHUB_REF_NAME" == "feature/phase-05-resilience" ]]
+          [[ "$GITHUB_REF_NAME" == "release/phase-03-1-$version" || "$GITHUB_REF_NAME" == "release/phase-04-$version" || "$GITHUB_REF_NAME" == "feature/exit-smart-balancing" || "$GITHUB_REF_NAME" == "fix/exit-qualification" || "$GITHUB_REF_NAME" == "feature/phase-05-resilience" || "$GITHUB_REF_NAME" == "fix/phase-05-1-stability" ]]
           sha256sum -c amd64.sha256
           docker load --input amd64.tar
           if ! sudo modprobe sch_netem; then
@@ -279,7 +280,7 @@ jobs:
           node scripts/check-versions.mjs
           node --import tsx --test client/src/i18n/language.test.ts shared/githubAccelerator.test.ts shared/sidebarMenu.test.ts \
             server/smartBalancing/*.test.ts server/managementPermissions.test.ts server/monitoringLive.test.ts
-          if [[ "$GITHUB_REF_NAME" == feature/exit-smart-balancing || "$GITHUB_REF_NAME" == fix/exit-qualification || "$GITHUB_REF_NAME" == feature/phase-05-resilience ]]; then
+          if [[ "$GITHUB_REF_NAME" == feature/exit-smart-balancing || "$GITHUB_REF_NAME" == fix/exit-qualification || "$GITHUB_REF_NAME" == feature/phase-05-resilience || "$GITHUB_REF_NAME" == fix/phase-05-1-stability ]]; then
             node --import tsx --test server/agentDiscovery.test.ts server/agentDiscoveryScript.test.ts server/monitoringEncoding.test.ts
             (cd forwardx-fxp && go test -run '^TestIsolatedTCPExit' -count=1 -v .)
           fi
@@ -288,14 +289,15 @@ jobs:
           export FORWARDX_TEST_GOST_BINARY="$RUNNER_TEMP/forwardx-runtime-linux-amd64"
           docker cp "$fixture:/app/dist/agent/forwardx-runtime-linux-amd64" "$FORWARDX_TEST_GOST_BINARY"
           cd agent
-          go test -json -run 'Test(ResilientPresenceShortensOnlyTransportCooldown|GuardMonitoring|MonitoringTCPReadsAnEstablishedIPv4Listener|MonitoringEncodingPreservesCompleteSnapshot|MonitoringEvidenceMatchesEncryptedRequestBodies|PresenceCarriesRequestedNetworkSamplesWhileFullHeartbeatIsBlocked|PresenceFailurePathRetainsFastTimeoutAndBoundedRetries|PresenceSchedulingSpreadsLoadWithoutExtendingTheDeadline|GostRealRuntimeAddAndPortConflictPreserveEstablishedConnections)' . | tee "$RUNNER_TEMP/phase031-agent-tests.jsonl"
+          go test -json -run 'Test(ResilientPresenceShortensOnlyTransportCooldown|ResilientPresenceDuplicatePolicyIsPerProcess|GuardMonitoring|MonitoringTCPReadsAnEstablishedIPv4Listener|MonitoringEncodingPreservesCompleteSnapshot|MonitoringEvidenceMatchesEncryptedRequestBodies|PresenceCarriesRequestedNetworkSamplesWhileFullHeartbeatIsBlocked|PresenceFailurePathRetainsFastTimeoutAndBoundedRetries|PresenceSchedulingSpreadsLoadWithoutExtendingTheDeadline|GostRealRuntimeAddAndPortConflictPreserveEstablishedConnections)' . | tee "$RUNNER_TEMP/phase031-agent-tests.jsonl"
           jq -es 'all(.[]; .Action != "skip")' "$RUNNER_TEMP/phase031-agent-tests.jsonl"
       - name: Run four-node IPv4 acceptance with effective cgroup limits
         env:
           FORWARDMAX_PHASE031_DISPOSABLE: "1"
           FORWARDMAX_PHASE04_SHADOW: ${{ startsWith(github.ref, 'refs/heads/release/phase-04-') && '1' || '0' }}
-          FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE: ${{ (github.ref_name == 'feature/exit-smart-balancing' || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience') && '1' || '0' }}
-          FORWARDMAX_PHASE05_RESILIENCE: ${{ github.ref_name == 'feature/phase-05-resilience' && '1' || '0' }}
+          FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE: ${{ (github.ref_name == 'feature/exit-smart-balancing' || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability') && '1' || '0' }}
+          FORWARDMAX_PHASE05_RESILIENCE: ${{ (github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability') && '1' || '0' }}
+          FORWARDMAX_PHASE051_STABILITY: ${{ github.ref_name == 'fix/phase-05-1-stability' && '1' || '0' }}
         run: node scripts/test-phase031-acceptance.mjs forwardmax:ci "$GITHUB_SHA" "$RUNNER_TEMP/phase031-acceptance.jsonl"
       - name: Report the failed acceptance check
         if: failure()
@@ -321,7 +323,7 @@ jobs:
     if: >-
       always() && needs.container.result == 'success' && needs.compatibility.result == 'success' &&
       github.repository == 'mingeven/Forwardmax' &&
-      ((github.event_name == 'workflow_dispatch' && inputs.publish && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience') ||
+      ((github.event_name == 'workflow_dispatch' && inputs.publish && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability') ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))

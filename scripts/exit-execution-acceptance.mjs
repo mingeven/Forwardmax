@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import { once } from "node:events";
 import { retry } from "./phase031-workload.mjs";
-import { confirmResilienceReady, verifyExitInterruption, verifyLocalAutonomy } from "./phase05-resilience-acceptance.mjs";
+import { confirmResilienceReady, verifyCombinedExitFaults, verifyExitInterruption, verifyLocalAutonomy } from "./phase05-resilience-acceptance.mjs";
 
 export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post, snapshot, readings, evidence }) {
   const [primary, secondary] = lab.exit;
   const resilience = process.env.FORWARDMAX_PHASE05_RESILIENCE === "1";
+  const stability = process.env.FORWARDMAX_PHASE051_STABILITY === "1";
   const destination = resilience ? secondary : primary;
   const receiverIndex = 120;
   const entries = [];
@@ -14,9 +15,10 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
     const iface = await lab.iface(node.name, node.ip);
     await post("monitoring.capacity", { hostId: node.id, config: { ratedIn: 1000, ratedOut: 1000, interface: iface, roles: [node.role] } });
   }
-  await post("smartBalancing.save", { mode: "off", capacity: { upstreams: [
-    { id: 1, name: "Fixture shared upstream", hosts: [primary.id, secondary.id], uploadMbps: 900, downloadMbps: 900 },
+  const setUpstreamCapacity = mbps => post("smartBalancing.save", { mode: "off", capacity: { upstreams: [
+    { id: 1, name: "Fixture shared upstream", hosts: [primary.id, secondary.id], uploadMbps: mbps, downloadMbps: mbps },
   ] } });
+  await setUpstreamCapacity(900);
   for (const [index, entry] of lab.entry.entries()) {
     const listenPort = 17920 + index;
     const tunnel = await post("tunnels.create", { name: "TCP execution fixture " + index, mode: "forwardx", forwardxVersion: "v1",
@@ -27,7 +29,8 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
       forwardType: "gost", protocol: "tcp", sourcePort: port, targetIp: destination.ip, targetPort: 31000 + receiverIndex });
     entries.push({ entry, tunnelId: tunnel.id, ruleId: rule.id, port, listenPort });
   }
-  const config = (drain = false) => ({ mode: "isolated", ...(resilience ? { resilience: { autonomySlots: 1 } } : {}), tunnels: entries.map(row => ({
+  const config = (drain = false) => ({ mode: "isolated", ...(resilience ? { resilience: { autonomySlots: 1,
+    ...(stability ? { flapCount: 2, flapHoldSeconds: 12 } : {}) } } : {}), tunnels: entries.map(row => ({
     tunnelId: row.tunnelId, entryHostId: row.entry.id, deviceGroupId: exitDeviceGroupId, rules: [{ id: row.ruleId }],
     members: [{ hostId: primary.id, weight: 100, priority: 0, state: drain ? "drain" : "eligible" },
       { hostId: secondary.id, weight: 100, priority: 1, state: "eligible" }],
@@ -72,6 +75,25 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
     const original = await Promise.all(entries.map(connect));
     const firstPeers = await Promise.all(entries.map(row => observe(row, [primary.id])));
     if (resilience) await verifyExitInterruption({ entries, primary, secondary, original, connect, send, evidence });
+    if (stability) {
+      await verifyCombinedExitFaults({ lab, entries, primary, secondary, original, connect, send, evidence });
+      const { hosts } = await rpc("monitoring.snapshot", { view: "hosts" });
+      const offered = hosts.filter(host => [primary.id, secondary.id].includes(host.id)).reduce((sum, host) => sum + (host.rx ?? 0), 0);
+      assert.ok(offered > 1, "shared capacity exercise requires actual offered traffic");
+      await setUpstreamCapacity(1);
+      try {
+        await retry(async () => {
+          const status = await rpc("smartBalancing.exitExecution");
+          assert.equal(status.entries.length, 2);
+          assert.ok(status.entries.every(entry => entry.policies[0].policy.upstreams["upstream:1"] === 0));
+        }, 25);
+        await new Promise(resolve => setTimeout(resolve, 6000));
+        for (const row of entries) await assert.rejects(connect(row));
+        await send(original[1]);
+        evidence("phase051-shared-capacity", { offeredMbps: offered, ceilingMbps: 1, partitionSlots: [0, 0], healthyTCP: 1 });
+      } finally { await setUpstreamCapacity(900); }
+      await grants();
+    }
     await post("smartBalancing.saveExitExecution", config(true));
     const drained = await grants(true);
     await new Promise(resolve => setTimeout(resolve, 6000));

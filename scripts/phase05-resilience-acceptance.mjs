@@ -28,6 +28,13 @@ process.kill(matches[0], signal);
 const localReport = async row => JSON.parse(await docker("exec", row.entry.name, "node", "-e", controlReader,
   "/run/forwardx-agent/fxp-entry-group-v1-" + row.tunnelId + ".json.sock"));
 
+const endpointFor = (report, node) => report.endpoints.find(exit => exit.address.startsWith(node.ip + ":"));
+
+function signalExit(row, node, port, mode) {
+  const path = "/run/forwardx-agent/fxp-exit-" + row.tunnelId + "-0-" + port + ".json";
+  return docker("exec", node.name, "node", "-e", signalFixture, path, mode);
+}
+
 export async function confirmResilienceReady(entries) {
   await retry(async () => {
     for (const row of entries) {
@@ -40,17 +47,15 @@ export async function confirmResilienceReady(entries) {
 
 export async function verifyExitInterruption({ entries, primary, secondary, original, connect, send, evidence }) {
   const row = entries[0];
-  const path = "/run/forwardx-agent/fxp-exit-" + row.tunnelId + "-0-" + row.listenPort + ".json";
-  const signal = mode => docker("exec", primary.name, "node", "-e", signalFixture, path, mode);
-  const lookup = (report, node) => report.endpoints.find(exit => exit.address.startsWith(node.ip + ":"));
+  const signal = mode => signalExit(row, primary, row.listenPort, mode);
   await signal("SIGSTOP");
   const injected = Date.now();
   let backup;
   try {
     const failed = await retry(async () => {
       const report = await localReport(row);
-      assert.equal(lookup(report, primary)?.state, "quarantined");
-      assert.equal(lookup(report, secondary)?.state, "ready");
+      assert.equal(endpointFor(report, primary)?.state, "quarantined");
+      assert.equal(endpointFor(report, secondary)?.state, "ready");
       return report.faults.findLast(fault => fault.type === "exit-unreachable" && fault.address.startsWith(primary.ip + ":"));
     }, 20);
     assert.ok(failed);
@@ -64,7 +69,7 @@ export async function verifyExitInterruption({ entries, primary, secondary, orig
   try {
     const recovered = await retry(async () => {
       const report = await localReport(row);
-      assert.equal(lookup(report, primary)?.state, "ready");
+      assert.equal(endpointFor(report, primary)?.state, "ready");
       return report.faults.findLast(fault => fault.type === "exit-recovered" && fault.since);
     }, 30);
     assert.ok(recovered);
@@ -73,6 +78,58 @@ export async function verifyExitInterruption({ entries, primary, secondary, orig
   } finally {
     backup?.destroy();
   }
+}
+
+export async function verifyCombinedExitFaults({ lab, entries, primary, secondary, original, connect, send, evidence }) {
+  const row = entries[0];
+  const secondaryPort = Number(endpointFor(await localReport(row), secondary)?.address.split(":")[1]);
+  assert.ok(Number.isInteger(secondaryPort) && secondaryPort > 0);
+  const primarySignal = mode => signalExit(row, primary, row.listenPort, mode);
+  const secondarySignal = mode => signalExit(row, secondary, secondaryPort, mode);
+  let backup;
+  await primarySignal("SIGSTOP");
+  try {
+    await lab.reconnect(row.entry, async () => {
+      const local = await retry(async () => {
+        const report = await localReport(row);
+        assert.equal(report.state, "autonomous");
+        assert.equal(endpointFor(report, primary)?.state, "quarantined");
+        return report;
+      }, 45);
+      backup = await connect(row);
+      await assert.rejects(connect(row));
+      await send(original[1]);
+      evidence("phase051-exit-and-control-outage", { entryId: row.entry.id, backupExitId: secondary.id,
+        keptHealthyTCP: 1, autonomyAdmitted: 1, overQuotaRejected: true,
+        flappingObserved: local.faults.some(event => event.type === "exit-flapping") });
+      assert.ok(local.faults.some(event => event.type === "exit-flapping"), "repeated failure must extend quarantine");
+    });
+    await retry(async () => assert.equal((await localReport(row)).state, "live"), 45);
+    await send(backup);
+  } finally {
+    backup?.destroy();
+    await primarySignal("SIGCONT");
+  }
+  await confirmResilienceReady(entries);
+
+  await primarySignal("SIGSTOP");
+  try {
+    await secondarySignal("SIGSTOP");
+    try {
+      await retry(async () => {
+        const report = await localReport(row);
+        for (const exit of [primary, secondary]) assert.equal(endpointFor(report, exit)?.state, "quarantined");
+      }, 25);
+      await assert.rejects(connect(row), "a failed pair must reject a new connection");
+      await send(original[1]);
+      evidence("phase051-all-exits-unavailable", { entryId: row.entry.id, failedExitIds: [primary.id, secondary.id],
+        healthyTCP: 1, newConnectionRejected: true });
+    } finally { await secondarySignal("SIGCONT"); }
+  } finally { await primarySignal("SIGCONT"); }
+  await confirmResilienceReady(entries);
+  const recovered = await connect(row);
+  recovered.destroy();
+  await send(original[1]);
 }
 
 export async function verifyLocalAutonomy({ lab, entries, rpc, connect, send, evidence }) {

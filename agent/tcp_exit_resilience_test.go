@@ -32,3 +32,16 @@ func TestResilientPresenceShortensOnlyTransportCooldown(t *testing.T) {
 		})
 	}
 }
+
+// Acknowledged duplicates cannot refresh an FXP lease. A replacement process
+// still receives the exact snapshot previously accepted by another process.
+func TestResilientPresenceDuplicatePolicyIsPerProcess(t *testing.T) {
+	runtime := &fxpProcess{configPath: "initial"}
+	policy := []byte(`{"resilience":{"revision":1}}`)
+	snapshot := appliedExitUpdate{process: runtime, policy: policy}
+	if !snapshot.matches(runtime, append([]byte(nil), policy...)) ||
+		snapshot.matches(&fxpProcess{configPath: runtime.configPath}, policy) ||
+		snapshot.matches(runtime, []byte(`{"resilience":{"revision":2}}`)) {
+		t.Fatal("incorrect duplicate detection for a lease or process change")
+	}
+}
