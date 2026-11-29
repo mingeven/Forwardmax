@@ -90,7 +90,9 @@ func (a *tcpExitAdmission) applyProbe(address string, state exitProbeState, ok b
 		if !state.up && state.samples >= p.RecoverySamples && !now.Before(state.holdUntil) {
 			state.up = true
 			state.recovered = now
-			a.exitFault(now, "exit-recovered", address, 0, state.faultAt)
+			if !state.faultAt.IsZero() {
+				a.exitFault(now, "exit-recovered", address, 0, state.faultAt)
+			}
 			state.faultAt = time.Time{}
 		}
 	} else {

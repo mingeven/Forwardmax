@@ -144,7 +144,7 @@ export async function latestConfigRevision() {
   return Number(rows[0]?.id || 0);
 }
 
-export async function listRecentConfigAuditEvents(limit = 500, source?: string) {
+export async function listRecentConfigAuditEvents(limit = 500, source?: string): Promise<(typeof configAuditEvents.$inferSelect)[]> {
   const db = await getDb();
   if (!db) return [];
   return db.select().from(configAuditEvents).where(source ? eq(configAuditEvents.source, source) : undefined)
