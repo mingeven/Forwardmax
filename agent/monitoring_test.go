@@ -133,3 +133,13 @@ func BenchmarkMonitoringGzipLevels(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkMonitoringActivityWithLiveRules(b *testing.B) {
+	rules := monitoringEncoderFixture()["rules"].([]monitoringRule)
+	b.ReportAllocs()
+	for i := 0; i < b.N; i++ {
+		if !monitoringHasActivity(rules, rules) {
+			b.Fatal("fixture lost its established sessions")
+		}
+	}
+}

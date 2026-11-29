@@ -68,7 +68,10 @@ func (previous appliedExitUpdate) matches(process *fxpProcess, policy json.RawMe
 
 func runTCPExitPolicyUpdates() {
 	last := make(map[int]appliedExitUpdate)
-	cleared := make(map[int]*fxpProcess)
+	var cleared map[int]*fxpProcess
+	if isolatedExitResilience {
+		cleared = make(map[int]*fxpProcess)
+	}
 	var nextOwnershipScan time.Time
 	apply := func(id int, process *fxpProcess, data []byte) bool {
 		if process == nil {
@@ -111,7 +114,9 @@ func runTCPExitPolicyUpdates() {
 			}
 			process := localTCPExitRuntime(id)
 			if apply(id, process, []byte("{}")) {
-				cleared[id] = process
+				if cleared != nil {
+					cleared[id] = process
+				}
 				delete(last, id)
 			} else if time.Since(previous.at) > 2*time.Minute {
 				delete(last, id)
