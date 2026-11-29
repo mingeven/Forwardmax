@@ -21,7 +21,9 @@ for phase, done in [('soak-sample','soak-complete'),('low-load-sample','low-load
     out['checkpoints'] = {'terminalRecorded': bool(completion), 'lastRecordedStage': rows[-2]['stage'],
         'lastSampleSeconds': samples[-1]['elapsed'], 'lastSampleAt': samples[-1]['at'],
         'lastSampleStreams': len(samples[-1]['streams']),
-        'lastSampleTCPInterruptions': sum(stream['interrupted'] for stream in samples[-1]['streams'])}
+        'lastSampleTCPInterruptions': sum(stream['interrupted'] for stream in samples[-1]['streams']),
+        'windowCompleted': stages.get('soak-window-complete'),
+        'finalRouteCheck': stages.get('soak-final-route-check')}
     selected = phase.replace('-sample','-exit-execution')
     assignments = [r['assignment'] for r in stages.get(selected, [])]
     assert all(a['admittedOnBackup'] == 2 and a['admittedOnPrimary'] == 0 for a in assignments)
@@ -82,6 +84,8 @@ for phase, done in [('soak-sample','soak-complete'),('low-load-sample','low-load
             suffix = container.rsplit('-',1)[-1]
             stats['processes'][suffix + '/' + role] = {'cpuAveragePercentOfOneCore':100*cpu/seconds if seconds else None,
                 'peakRSSMiB':max(rss), 'p95RSSMiB':rss[math.ceil(len(rss)*0.95)-1]}
+    if any('attempts' in sample for sample in stages.get(selected, [])):
+        stats['periodicChecksRequiringRetry'] = sum(p.get('attempts', 1) > 1 for p in stages[selected])
     stats['guardScope'] = 'in-process, included in Agent'
     out[phase] = stats
 print(json.dumps(out, ensure_ascii=False, indent=2))

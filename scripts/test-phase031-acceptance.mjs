@@ -331,9 +331,13 @@ async function soak() {
     }
     if (exitExecution && elapsed >= nextExitCheck) {
       const original = workload.snapshot();
-      const assignment = await retry(() => exitExecution.verifyNewConnections(), 25);
+      let attempts = 0;
+      const assignment = await retry(() => {
+        attempts++;
+        return exitExecution.verifyNewConnections();
+      }, 25);
       const held = await retry(() => sameConnections(original), 5, 100);
-      evidence("soak-exit-execution", { elapsed, assignment, held });
+      evidence("soak-exit-execution", { elapsed, attempts, assignment, held });
       nextExitCheck += 60;
     }
     await wait(1000);
@@ -348,6 +352,7 @@ async function soak() {
   });
   assert.ok(mbps.every(value => value >= 6.3 && value <= 7.7), "original streams must sustain approximately 7 Mbps");
   assert.ok(elapsed >= soakSeconds);
+  evidence("soak-window-complete", { elapsed, mbps, uninterruptedTCP: before.length });
   await post("auth.login", admin);
   const events = await eventRows();
   const burst = events.find(event => event.ruleId === sentinel.id && event.type === "bandwidth_burst" &&
@@ -357,6 +362,7 @@ async function soak() {
     Number(event.createdAt) >= Math.floor(burstAt / 1000)), "healthy burst must not be classified as congestion");
   const finalResources = await lab.resources();
   assert.match(finalResources.memoryEvents, /^oom_kill 0$/m);
+  evidence("soak-final-route-check", { elapsed, exits: exitExecution?.rules.length ?? 0 });
   const exitAssignment = await exitExecution?.verifyNewConnections();
   await retry(async () => {
     const { rules: rows } = await snapshot();
