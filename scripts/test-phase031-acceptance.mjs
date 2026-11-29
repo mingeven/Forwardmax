@@ -96,7 +96,10 @@ async function prepare() {
     evidence("scoped-exit-enrollment", { groupId: exitDeviceGroupId, hosts: group.hostIds });
   }
   for (const node of lab.nodes) {
-    await post("hosts.update", { id: node.id, entryIp: node.ip, tunnelEntryIp: node.ip });
+    // The fixture receiver uses 30999 and 31000–31120 outside the panel's
+    // inventory. Give the real allocator a disjoint pool for exit listeners.
+    const portRange = node.role === "exit" ? { portRangeStart: 17_800, portRangeEnd: 17_999 } : {};
+    await post("hosts.update", { id: node.id, entryIp: node.ip, tunnelEntryIp: node.ip, ...portRange });
   }
   const tunnels = new Map();
   for (const entry of lab.entry) {

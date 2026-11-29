@@ -29,9 +29,9 @@ UNIT
     # Reachability is intentionally absent so boot exercises local restoration.
     printf '{"panelUrl":"http://127.0.0.1:1","token":"phase051-disposable-node"}\n' >/etc/forwardx-agent/config.json
     if [[ "$1" == entry ]]; then
-      printf '%s\n' '{"version":1,"spec":{"role":"entry-group","transportVersion":"v1","tunnelId":99,"entries":[{"role":"entry","transportVersion":"v1","tunnelId":99,"ruleId":41,"protocol":"tcp","listenHost":"0.0.0.0","listenPort":20125,"exitHost":"10.0.2.2","exitPort":17920,"targetIp":"10.0.2.2","targetPort":31129,"key":"phase051-guest-offline"}]}}' >/var/lib/forwardx-agent/fxp/fxp-group-v1-99.json
+      printf '%s\n' '{"version":1,"spec":{"role":"entry-group","transportVersion":"v1","tunnelId":99,"entries":[{"role":"entry","transportVersion":"v1","tunnelId":99,"ruleId":41,"protocol":"tcp","listenPort":20125,"exitHost":"10.0.2.2","exitPort":17920,"targetIp":"10.0.2.2","targetPort":31129,"key":"phase051-guest-offline"}]}}' >/var/lib/forwardx-agent/fxp/fxp-group-v1-99.json
     else
-      printf '%s\n' '{"version":1,"spec":{"role":"exit","transportVersion":"v1","tunnelId":99,"ruleId":0,"protocol":"tcp","listenHost":"0.0.0.0","listenPort":17920,"key":"phase051-guest-offline"}}' >/var/lib/forwardx-agent/fxp/fxp-v1-exit-99-0-17920.json
+      printf '%s\n' '{"version":1,"spec":{"role":"exit","transportVersion":"v1","tunnelId":99,"ruleId":0,"protocol":"tcp","listenPort":17920,"key":"phase051-guest-offline"}}' >/var/lib/forwardx-agent/fxp/fxp-v1-exit-99-0-17920.json
     fi
     cat >/etc/systemd/system/forwardx-agent.service <<'UNIT'
 [Unit]
