@@ -93,7 +93,7 @@ try {
   assert.deepEqual([...peers].sort(), lab.exit.map(row => row.ip).sort());
 
   const addresses = JSON.parse((await run("ip", ["-4", "-j", "addr", "show", "type", "bridge"])).stdout);
-  device = addresses.find(row => row.addr_info.some(address => address.local === lab.clientAddress))?.ifname;
+  device = addresses.find(row => row.addr_info?.some(address => address.local === lab.clientAddress))?.ifname;
   assert.match(device, /^br-[a-f0-9]{12}$/);
   await tc("qdisc", "add", "dev", device, "root", "handle", "10:", "prio", "bands", "3",
     "priomap", ...Array(16).fill("0"));
