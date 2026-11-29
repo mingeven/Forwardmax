@@ -62,4 +62,4 @@ jq -es --arg sha "$(git rev-parse HEAD)" --arg image "$(docker image inspect for
 
 原 24 路业务与两条专用 FXP 会话持续 3,600.49 秒，存量 TCP 中断数为零。常态流量在 6.99998 至 7.05233 Mbps，脚本通过既定的 12 Mbps 突增校验。出口策略持续开启，每分钟从两入口分别建立新连接，共 60 轮。每轮由最终接收端核对来源 IPv4，两条新连接均通过备用出口。两次真实拥塞预警分别在 1.278 秒和 1.541 秒出现，持续确认分别为 3.319 秒和 2.559 秒。四轮 netem 测试中误报、漏报各为零。[原始记录摘要](https://github.com/mingeven/Forwardmax/actions/runs/46229297706) · [资源采样](RESOURCE_BENCHMARK.md#持续启用出口策略的实测)
 
-工件 `phase031-acceptance` 内原始 JSONL 的 SHA-256 为 `3fd7ebf909d5638f5fff9a4b74fa9521df393620742f1e35df875915d181f247`。本地执行 24 小时命令在预检退出，环境为只读 cgroup v2、4 核、32 GiB、未限定 Swap、rootless Docker 且驱动为 `none`。24 小时试验待独立授权运行机，当前发布及 Phase 05 实际容灾开发仍待前置验收。
+工件 `phase031-acceptance` 内原始 JSONL 的 SHA-256 为 `3fd7ebf909d5638f5fff9a4b74fa9521df393620742f1e35df875915d181f247`。本地执行 24 小时命令在预检退出，环境为只读 cgroup v2、4 核、32 GiB、未限定 Swap、rootless Docker 且驱动为 `none`。24 小时试验待独立授权运行机，正式发布仍待此项验收。Phase 05 开发和隔离验证独立进行。
