@@ -1,0 +1,22 @@
+name: Phase 05 resilience race regression
+on:
+  push:
+    branches: [diagnostics/phase05-resilience-race]
+permissions:
+  contents: read
+jobs:
+  race:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a9b4b17ee84f53d515d43a9ea3f96187dfa7239
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.13"
+          cache-dependency-path: forwardx-fxp/go.sum
+      - name: Race-check real IPv4 sockets and the stored admission ledger
+        working-directory: forwardx-fxp
+        run: go test -race -count=3 -timeout 3m -run '^TestIsolatedTCPExitResilience' -v .
