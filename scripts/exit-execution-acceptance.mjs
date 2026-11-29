@@ -119,7 +119,13 @@ export async function exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post,
     const destinationIndex = resilience ? 1 : 0;
     const before = (await readings())[destinationIndex][receiverIndex];
     try {
-      for (const entry of entries) await connect(entry);
+      for (const entry of entries) {
+        try {
+          await connect(entry);
+        } catch (error) {
+          throw new Error(`new exit connection failed for entry ${entry.entry.id} rule ${entry.ruleId}: ${error.message}`, { cause: error });
+        }
+      }
       // Both routes dial the same configured target. Its accepted peer address
       // identifies the FXP exit that actually connected to it.
       const after = (await readings())[destinationIndex][receiverIndex];
