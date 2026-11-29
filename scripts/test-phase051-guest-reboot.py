@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Boot real Ubuntu guests with the already-tested Forwardmax build."""
+import contextlib
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import socketserver
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+work, base, assets, evidence = map(Path, sys.argv[1:])
+work, base, assets, evidence = (p.resolve() for p in (work, base, assets, evidence))
+key = work / "ssh"
+host_key = work / "host"
+for path in (key, host_key):
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(path)], check=True)
+hosts = work / "known_hosts"
+guests = {"panel": (20251, 13000, 3000), "entry": (20252, 20125, 20125), "exit": (20253, 17920, 17920)}
+with hosts.open("w") as lines:
+    for port, _, _ in guests.values():
+        public = host_key.with_suffix(".pub").read_text().split()
+        lines.write(f"[127.0.0.1]:{port} {public[0]} {public[1]}\n")
+
+def record(stage, **data):
+    line = json.dumps({"stage": stage, **data}, ensure_ascii=False)
+    with evidence.open("a") as f:
+        f.write(line + "\n")
+    print(line, flush=True)
+
+def wait(check, limit=240):
+    end = time.monotonic() + limit
+    last = None
+    while time.monotonic() < end:
+        try:
+            return check()
+        except (AssertionError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            last = error
+            time.sleep(1)
+    raise RuntimeError(f"guest condition timed out: {last}") from last
+
+def remote(role, command, *, stdin=None, check=True):
+    port = guests[role][0]
+    return subprocess.run(["ssh", "-4", "-n" if stdin is None else "-T", "-i", str(key),
+        "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3",
+        "-o", f"UserKnownHostsFile={hosts}", "-o", "StrictHostKeyChecking=yes",
+        "-p", str(port), "ubuntu@127.0.0.1", command],
+        input=stdin, text=True, capture_output=True, timeout=8, check=check).stdout.strip()
+
+def boot_id(role):
+    value = remote(role, "cat /proc/sys/kernel/random/boot_id")
+    assert len(value) == 36
+    return value
+
+def ready(role):
+    unit = "phase051-panel.service" if role == "panel" else "forwardx-agent.service"
+    state = remote(role, f"test -f /var/lib/phase051-ready && systemctl is-enabled {unit} && systemctl is-active {unit}")
+    assert state.splitlines() == ["enabled", "active"]
+    return boot_id(role)
+
+def node_identity(role):
+    return remote(role, "sudo sha256sum /etc/forwardx-agent/installation.json").split()[0]
+
+def endpoint(role):
+    return remote(role, "sudo find /run/forwardx-agent -name '*.sock' -print")
+
+def assert_runtime(role):
+    names = endpoint(role)
+    assert ("/fxp-entry-group-v1-99.json.sock" if role == "entry" else "/fxp-exit-99-0-17920.json.sock") in names
+
+def reboot(role, healthy):
+    before = ready(role)
+    identity = None if role == "panel" else node_identity(role)
+    remote(role, "sudo systemctl reboot", check=False)
+    def changed():
+        after = ready(role)
+        assert before != after
+        return after
+    after = wait(changed)
+    echo(healthy)
+    if identity is not None:
+        assert node_identity(role) == identity
+        wait(lambda: assert_runtime(role))
+    record("guest-reboot", role=role, before=before, after=after, identityPreserved=identity is not None, healthyTCP=1)
+
+class Echo(socketserver.BaseRequestHandler):
+    def handle(self):
+        while chunk := self.request.recv(4096):
+            self.request.sendall(chunk)
+
+def echo(sock):
+    sock.sendall(b"phase051")
+    assert sock.recv(8, socket.MSG_WAITALL) == b"phase051"
+
+def connect(port):
+    sock = socket.create_connection(("127.0.0.1", port), timeout=4)
+    try:
+        echo(sock)
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+cookie = ""
+def rpc(route, body=None):
+    global cookie
+    req = urllib.request.Request("http://127.0.0.1:13000/api/trpc/" + route,
+        None if body is None else json.dumps({"json": body}).encode(),
+        {"content-type": "application/json", "cookie": cookie})
+    with urllib.request.urlopen(req, timeout=5) as reply:
+        if reply.headers.get("set-cookie"):
+            cookie = reply.headers["set-cookie"].split(";")[0]
+        return json.load(reply)["result"]["data"]["json"]
+
+def lease():
+    policy = {"leaseSeconds": 120, "rules": [{"id": 41}], "upstreams": {"lab": 3},
+        "exits": [{"address": "10.0.2.2:17920", "limit": 3, "weight": 100, "upstream": "lab"}],
+        "resilience": {"revision": int(time.time()*1000), "probeIntervalMs": 750, "probeTimeoutMs": 500,
+            "recoverySamples": 2, "cooldownSeconds": 1, "rampSeconds": 1, "flapCount": 2,
+            "flapWindowSeconds": 20, "flapHoldSeconds": 10, "autonomySeconds": 0, "autonomySlots": 1}}
+    remote("entry", "sudo curl -fsS --unix-socket /run/forwardx-agent/fxp-entry-group-v1-99.json.sock "
+        "-H 'Content-Type: application/json' --data-binary @- http://unit/tcp-exit-policy", stdin=json.dumps(policy))
+
+def admission_state():
+    return json.loads(remote("entry", "sudo curl -fsS --unix-socket /run/forwardx-agent/fxp-entry-group-v1-99.json.sock "
+        "http://unit/tcp-exit-faults"))["state"]
+
+def spawn(args, name, stack):
+    log = stack.enter_context((work / (name + ".log")).open("wb"))
+    proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT)
+    def stop():
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+    stack.callback(stop)
+
+def startup(role, stack):
+    port, forwarded, destination = guests[role]
+    disk = work / (role + ".img")
+    seed = work / (role + ".iso")
+    cfg = work / (role + "-cloud.yaml")
+    cfg.write_text("#cloud-config\n" + json.dumps({"hostname": "phase051-" + role,
+        "ssh_authorized_keys": [key.with_suffix(".pub").read_text().strip()],
+        "ssh_keys": {"ed25519_private": host_key.read_text(), "ed25519_public": host_key.with_suffix(".pub").read_text()},
+        "runcmd": [["mkdir", "-p", "/mnt/phase051"], ["mount", "-o", "ro", "/dev/vdb", "/mnt/phase051"],
+            ["bash", "/mnt/phase051/bootstrap.sh", role]]}))
+    subprocess.run(["cloud-localds", str(seed), str(cfg)], check=True)
+    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", str(base), str(disk)], check=True)
+    if role == "panel":
+        subprocess.run(["qemu-img", "resize", "-q", str(disk), "5G"], check=True)
+    spawn(["qemu-system-x86_64", "-accel", "kvm" if os.access("/dev/kvm", os.R_OK | os.W_OK) else "tcg",
+        "-m", "1536" if role == "panel" else "768", "-smp", "2", "-display", "none", "-monitor", "none", "-serial", "stdio",
+        "-drive", f"file={disk},if=virtio,format=qcow2",
+        "-drive", f"file={assets},if=virtio,format=raw,readonly=on", "-cdrom", str(seed),
+        "-nic", f"user,model=virtio-net-pci,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:22,hostfwd=tcp:127.0.0.1:{forwarded}-:{destination}"],
+        role + "-serial", stack)
+
+with contextlib.ExitStack() as stack:
+    sink = stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 31129), Echo))
+    sink.daemon_threads = True
+    threading.Thread(target=sink.serve_forever, daemon=True).start()
+    stack.callback(sink.shutdown)
+    fxp = work / "forwardx-fxp"
+    for role, config in {
+        "healthy-exit": {"role":"exit","tunnelId":98,"key":"healthy-fixture","protocol":"tcp","listenHost":"127.0.0.1","listenPort":17728},
+        "healthy-entry": {"role":"entry","tunnelId":98,"ruleId":40,"key":"healthy-fixture","protocol":"tcp","listenHost":"127.0.0.1","listenPort":20128,
+            "exitHost":"127.0.0.1","exitPort":17728,"targetIp":"127.0.0.1","targetPort":31129},
+    }.items():
+        config_path = work / (role + ".json")
+        config_path.write_text(json.dumps(config))
+        spawn([str(fxp), "-config", str(config_path)], role, stack)
+    healthy = stack.enter_context(wait(lambda: connect(20128), 20))
+    for role in guests:
+        startup(role, stack)
+    for role in guests:
+        record("guest-start", role=role, bootId=wait(lambda: ready(role), 400))
+    for role in ("entry", "exit"):
+        wait(lambda: assert_runtime(role))
+    wait(lambda: connect(20125).close())
+    status = wait(lambda: rpc("setup.status"))
+    if not status["databaseConfigured"]:
+        rpc("setup.saveDatabase", {"type":"sqlite", "sqlite":{"path":"/var/lib/phase051/forwardx.db"}})
+    admin = {"username":"phase051@example.test","password":secrets.token_hex(22)}
+    rpc("setup.createAdmin", {"email": admin["username"], "password": admin["password"], "name": "Phase 05.1"})
+    rpc("auth.login", admin)
+    upstream = {"id":1, "name":"guest-test", "hosts":[3,4], "uploadMbps":900, "downloadMbps":900}
+    rpc("smartBalancing.save", {"mode":"off", "capacity":{"upstreams":[upstream]}})
+    reboot("panel", healthy)
+    assert wait(lambda: rpc("setup.status"))["hasAdmin"]
+    rpc("auth.login", admin)
+    assert rpc("smartBalancing.config")["capacity"]["upstreams"] == [upstream]
+    record("guest-panel-state", administrator=True, capacityMatches=True)
+
+    lease()
+    wait(lambda: connect(20125).close())
+    reboot("entry", healthy)
+    assert admission_state() == "expired"
+    try:
+        connect(20125).close()
+    except (OSError, AssertionError):
+        record("guest-entry-cold-fence", previousLeaseRejected=True)
+    else:
+        raise AssertionError("entry admitted an unmanaged new connection after reboot")
+    lease()
+    wait(lambda: connect(20125).close())
+    reboot("exit", healthy)
+    lease()
+    wait(lambda: connect(20125).close())
+    echo(healthy)
+    record("guest-result", result="passed", source=os.environ["PHASE051_SOURCE_SHA"])

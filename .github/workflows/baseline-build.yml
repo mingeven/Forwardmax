@@ -319,6 +319,36 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  phase051-guest:
+    if: github.event_name == 'push' && github.ref_name == 'fix/phase-05-1-stability' && github.repository == 'mingeven/Forwardmax'
+    needs: container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          path: ${{ runner.temp }}/guest-image
+      - name: Verify image and prepare disposable Ubuntu guests
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/guest-image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          sudo apt-get update --error-on=any
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils genisoimage
+          if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+      - name: Reboot panel, entry and exit guests independently
+        run: bash scripts/test-phase051-guest-reboot.sh "$GITHUB_SHA" "$RUNNER_TEMP/phase051-guest-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase051-guest-reboots
+          path: ${{ runner.temp }}/phase051-guest-evidence/
+          if-no-files-found: ignore
+          retention-days: 30
+
   publish:
     if: >-
       always() && needs.container.result == 'success' && needs.compatibility.result == 'success' &&
