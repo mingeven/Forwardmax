@@ -1,4 +1,4 @@
-name: Check canceled Phase 05.1 stages
+name: Report failed Phase 05.1 stages
 on:
   push:
     branches: [diagnostics/phase051-partial]
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          run-id: 46271591276
+          run-id: 46272575463
           pattern: 'phase0*'
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/evidence
@@ -22,10 +22,10 @@ jobs:
           cd "$RUNNER_TEMP/evidence"
           find . -maxdepth 2 -type f -printf '%P\n'
           if test -f phase031-acceptance/phase031-acceptance.jsonl; then
-            jq -sc 'map(.stage) | unique' phase031-acceptance/phase031-acceptance.jsonl |
-              while IFS= read -r summary; do printf '::notice title=Canceled four-node stages::%s\n' "$summary"; done
+            jq -sc 'map(select(.stage == "result" or (.stage | startswith("phase05")) or .stage == "netem-classification"))' phase031-acceptance/phase031-acceptance.jsonl |
+              while IFS= read -r summary; do printf '::notice title=Failed four-node stages::%s\n' "$summary"; done
           fi
           if test -f phase051-guest-reboots/guest-reboots.jsonl; then
             jq -sc 'map({stage,role})' phase051-guest-reboots/guest-reboots.jsonl |
-              while IFS= read -r summary; do printf '::notice title=Canceled guest stages::%s\n' "$summary"; done
+              while IFS= read -r summary; do printf '::notice title=Failed guest stages::%s\n' "$summary"; done
           fi
