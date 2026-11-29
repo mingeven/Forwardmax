@@ -1,0 +1,47 @@
+name: Recheck Phase 05.1 system reboots with exact CI image
+on:
+  push:
+    branches: [diagnostics/phase051-guest]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  reboot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CANDIDATE: 7c86ba013c54c57de72546bae41fb590231148df
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          run-id: 46272575463
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/guest-image
+      - name: Verify image and prepare disposable Ubuntu guests
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/guest-image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          sudo apt-get update --error-on=any
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils genisoimage
+          if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+      - name: Qualify the checked source with updated test fixtures
+        run: |
+          set -euo pipefail
+          test -z "$(git diff --name-only "$CANDIDATE"..HEAD -- agent server shared forwardx-fxp Dockerfile)"
+          git worktree add --detach "$RUNNER_TEMP/candidate" "$CANDIDATE"
+          for script in phase051-guest-bootstrap.sh test-phase051-guest-reboot.sh test-phase051-guest-reboot.py; do
+            install -m 0755 "scripts/$script" "$RUNNER_TEMP/candidate/scripts/$script"
+          done
+          cd "$RUNNER_TEMP/candidate"
+          bash scripts/test-phase051-guest-reboot.sh "$CANDIDATE" "$RUNNER_TEMP/phase051-guest-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase051-guest-reboots
+          path: ${{ runner.temp }}/phase051-guest-evidence/
+          if-no-files-found: ignore
+          retention-days: 30
