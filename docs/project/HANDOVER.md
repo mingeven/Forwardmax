@@ -36,4 +36,6 @@ Phase 04 测试候选 v2.3.315 对应源码 `8a585b0`，开发分支为 `feature
 
 当前专项分支为 `feature/exit-smart-balancing`。入口保持固定接入。FXP v1 隔离新连接分配、出口组注册、排空、规则计量及 60 分钟长跑已完成。24 小时低负载、监控通信独立计量与发布待验收。现有候选版本用于回退。[出口验收](EXIT_EXECUTION_ACCEPTANCE.md) · [专项资源](RESOURCE_BENCHMARK.md#出口专项资源目标)
 
-`fix/exit-qualification` 完成策略持续启用的 60 分钟四节点复测、监控请求体单独计量和双架构检查。24 小时低负载仍需独立授权运行机。Release 和 Phase 05 实际执行继续等待该门槛。[收尾验收](EXIT_EXECUTION_ACCEPTANCE.md#持续启用出口策略的-60-分钟验收) · [运行机条件和命令](EXIT_EXECUTION_ACCEPTANCE.md#测试方法)
+`fix/exit-qualification` 完成策略持续启用的 60 分钟四节点复测、监控请求体单独计量和双架构检查。24 小时低负载仍需独立授权运行机。正式 Release 继续等待该门槛。[收尾验收](EXIT_EXECUTION_ACCEPTANCE.md#持续启用出口策略的-60-分钟验收) · [运行机条件和命令](EXIT_EXECUTION_ACCEPTANCE.md#测试方法)
+
+`feature/phase-05-resilience` 从 `fix/exit-qualification` 的 `a181b8f` 建立。Phase 05 隔离开发和 CI 回归已独立启动。已验收的出口及监控基线冻结，24 小时低负载继续作为正式发布门槛。[Phase 05 出口容灾](EXIT_RESILIENCE.md)
