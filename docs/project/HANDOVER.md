@@ -41,3 +41,5 @@ Phase 04 测试候选 v2.3.315 对应源码 `8a585b0`，开发分支为 `feature
 `feature/phase-05-resilience` 从 `fix/exit-qualification` 的 `a181b8f` 建立。Phase 05 隔离开发和 CI 回归已独立启动。已验收的出口及监控基线冻结，24 小时低负载继续作为正式发布门槛。[Phase 05 出口容灾](EXIT_RESILIENCE.md)
 
 Phase 05 四节点复测在实际 2 核、1 GiB、无 Swap 下通过。控制网接回后 695 ms 重新同步租约，存量连接持续收发。主动容灾的 60 分钟压力记录已归档，生产仍默认关闭，24 小时低负载依旧是发布门槛。[四节点复测](EXIT_RESILIENCE.md#四节点复测通过)
+
+`fix/phase-05-1-stability` 继承 `5f7f5f9`，用于减少 Agent 重复工作、验证真正的内核重启和组合故障。24 小时验收和发布冻结状态记录在清单中。[Phase 05.1 验收](PHASE_05_1_STABILITY.md)

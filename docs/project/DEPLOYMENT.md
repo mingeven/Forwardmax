@@ -251,3 +251,38 @@ forwardmax_phase04_candidate open
 在独立 IPv4 测试环境中同步使用已核对的主控、Agent 和 FXP 构建。主控及相关节点均需设置 `FORWARDMAX_ISOLATED_EXIT_EXECUTION=1` 与 `FORWARDMAX_ISOLATED_EXIT_RESILIENCE=1`。在隔离出口策略原配置中加入 `"resilience": {}` 使用默认探测及自治设置。整个关闭流程先在「调度策略」保存关闭，再到「故障管理」核对历史与规则，验证新连接恢复原路径。同一 FXP 进程中的既有 TCP 连接无需因策略关闭而重新连接。若需要回退镜像或 Agent 二进制，沿用本页备份及固定摘要流程，安排维护窗口处理所承载的连接。
 
 CI 使用的临时容器与数据接口由夹具单独创建。24 小时试验和发布镜像一致性仍是正式发版门槛。[容灾设置及验收边界](EXIT_RESILIENCE.md)
+
+## Phase 05.1 发布前的备份与回退
+
+未开启环境开关时，面板与 Agent 默认保留静态转发。隔离执行只覆盖 FXP v1 前向直连、IPv4 和 TCP 新连接。GOST、Guard、UDP、已有 TCP 连接和依赖外部代理的链路沿用现有规则。本构建的两个隔离开关仅供经授权的测试使用，生产启用前另行确认目标归属、受管网段、拓扑白名单和容量隔离。
+
+在已批准的环境中，统一出口组仍从「智能调度 → 入口出口组管理」生成项目已有的 HTTPS 安装命令。同组新节点使用相同的登记命令，安装器生成独立身份并加入选定组。通过节点组核对新身份、转发引擎和容量探测后才把节点设为候选。组登记结束即可关闭或轮换组口令。既有节点升级使用自己的原始配置和身份。
+
+紧急停止自动分配使用策略页的「关闭出口执行」，通过管理员授权通道应用到入口。随后核对已清除状态及新连接的原有静态选路。静态目标也有故障时，将受控出口设为排空并核对零新连接配额。控制网断开会保留有界自治，租约和自治窗口均到期后拒绝受管新连接。具备节点本地权限的维护人员可通过受限 Unix socket 清除指定隔离隧道的策略，清除会恢复原有静态行为，因此须先确认该静态路径适用。
+
+在已核对提交的源码目录使用现有主控入口，参数必须取自人工批准的发布清单。升级脚本执行一致性备份并记录其编号。
+
+```bash
+sudo bash scripts/install-forwardmax-lab.sh backup
+sudo bash scripts/upgrade-forwardmax-vps.sh "$FORWARDMAX_REVIEWED_DIGEST" "$FORWARDMAX_REVIEWED_COMMIT"
+sudo bash scripts/install-forwardmax-lab.sh rollback "$FORWARDMAX_BACKUP_ID"
+```
+
+节点依次处理。升级前保存 Agent、GOST、FXP 可执行文件、原节点配置和身份，以及持久状态目录。备份须存放在仅运维可访问的位置，并记录同一节点身份。以下升级入口只应在完成发布审核并确认主控当前提供的是已核对的工件后运行。
+
+```bash
+sudo bash -eu -c '
+  umask 077
+  backup=$(mktemp -d /var/backups/forwardmax-node.XXXXXX)
+  for name in forwardx-agent forwardx-runtime forwardx-fxp; do
+    cp -aL "/usr/local/bin/$name" "$backup/$name"
+  done
+  tar -C / -czf "$backup/local-state.tar.gz" etc/forwardx-agent var/lib/forwardx-agent
+  (cd "$backup" && sha256sum forwardx-agent forwardx-runtime forwardx-fxp local-state.tar.gz > SHA256SUMS)
+  printf "Saved %s\n" "$backup"
+'
+sudo fwxm agent upgrade
+sudo systemctl is-active forwardx-agent.service
+```
+
+节点二进制回滚沿用本页 systemd 回滚命令，并首先验证备份 SHA-256。向缺少启动受管检查的旧二进制回滚前，先清除隔离容灾策略并核对路径，或者保持旧二进制停用且保留受管限制。仅在同一节点的恢复窗口确认需要时恢复身份与持久状态，禁止跨节点复制。受影响 TCP 会话需重新连接。健康检查覆盖主控、Agent 在线状态、实际 IPv4 TCP 与 UDP 探测、容量及转发监控。[发布准备清单](PHASE_05_1_STABILITY.md#发布准备清单)
