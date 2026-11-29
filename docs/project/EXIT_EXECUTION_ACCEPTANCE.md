@@ -27,6 +27,20 @@ sha256sum forwardmax-exit-24h.jsonl
 
 收尾夹具在原 24 路压力流之外维持两条专用 FXP TCP 流，主出口保持排空。每分钟让两入口新建连接，由最终收包端的 TCP 来源 IPv4 核对实际出口。低负载阶段继续维持两条专用 FXP 流，并用 GOST 和 Guard 各跑一条低负载连接。记录 `soak-exit-execution`、`low-load-exit-execution`、`low-load-complete` 和最终 `result`。保留原始 JSONL、SHA-256、双架构工件与源提交。资源组限额、拥塞快速预警 ≤3 秒以及 86,400 秒低负载原始证据均是发布门槛。[资源目标](RESOURCE_BENCHMARK.md#出口专项资源目标) · [部署](DEPLOYMENT.md#出口执行隔离测试)
 
+用以下命令核对原始记录的必要条件。运行机上的 `forwardmax:ci` 须仍指向已校验的 AMD64 工件。
+
+```bash
+jq -es --arg sha "$(git rev-parse HEAD)" --arg image "$(docker image inspect forwardmax:ci --format '{{.Id}}')" '
+  any(.[]; .stage == "image" and .source == $sha and .imageId == $image)
+  and any(.[]; .stage == "cgroup" and .quota / .period == 2 and .memory == 1073741824 and .swapMax == 0)
+  and any(.[]; .stage == "netem-classification" and .truePositive == 2 and .trueNegative == 2
+    and .falsePositive == 0 and .falseNegative == 0 and all(.trials[] | select(.expected); .warningMs != null and .warningMs <= 3000))
+  and any(.[]; .stage == "soak-complete" and .elapsed >= 3600 and .interruptedTCP == 0 and .exitAssignment.admittedOnBackup == 2)
+  and any(.[]; .stage == "low-load-complete" and .elapsed >= 86400 and .interruptedTCP == 0 and .exitAssignment.admittedOnBackup == 2)
+  and ([.[] | select(.stage == "result") | [.result, .source]] == [["passed", $sha]])
+' forwardmax-exit-24h.jsonl
+```
+
 ## 已核对的隔离结果
 
 原生 AMD64、ARM64 构建与兼容检查已通过。四节点运行使用源码 `c530871ba6ff096c4f80a8c1e46f185c3aa87246` 的 AMD64 镜像，镜像配置 ID 为 `sha256:6771965b0731b0707b5232e7826c41f72795e68167d8866c74fcc26238a4aec4`。cgroup 验证 CPU `200000 100000`、内存 `1073741824` 字节、Swap `0`。[双架构与四节点 CI](https://github.com/mingeven/Forwardmax/actions/runs/46163562756)

@@ -329,7 +329,8 @@ async function soak() {
     if (exitExecution && elapsed >= nextExitCheck) {
       const original = workload.snapshot();
       const assignment = await retry(() => exitExecution.verifyNewConnections(), 25);
-      evidence("soak-exit-execution", { elapsed, assignment, held: sameConnections(original) });
+      const held = await retry(() => sameConnections(original), 5, 100);
+      evidence("soak-exit-execution", { elapsed, assignment, held });
       nextExitCheck += 60;
     }
     await wait(1000);
