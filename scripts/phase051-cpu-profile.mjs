@@ -560,6 +560,7 @@ async function profileAgentCPU() {
       workloads: workload.snapshot(), resources: await lab.resources() });
   }
   sameConnections(beginning);
+  await post("auth.login", admin);
   await exitExecution.disable();
   evidence("profile-only", { source: revision, elapsed: (performance.now() - begun) / 1000,
     connections: beginning.length });
