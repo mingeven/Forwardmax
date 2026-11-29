@@ -50,6 +50,14 @@ jobs:
           done
           python scripts/phase051-cpu-profile-summary.py "$RUNNER_TEMP/cpu-evidence/"*.jsonl > "$RUNNER_TEMP/cpu-evidence/summary.jsonl"
           while IFS= read -r row; do printf '::notice title=Same-runner CPU profile::%s\n' "$row"; done < "$RUNNER_TEMP/cpu-evidence/summary.jsonl"
+      - name: Report exact comparison checkpoint on failure
+        if: failure()
+        run: |
+          for path in "$RUNNER_TEMP/cpu-evidence/"*.jsonl; do
+            if [[ -f "$path" ]]; then
+              jq -cr 'select(.stage=="result")' "$path" | while IFS= read -r row; do printf '::error::%s\n' "$row"; done
+            fi
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

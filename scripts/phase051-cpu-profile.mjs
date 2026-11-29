@@ -544,7 +544,9 @@ async function verifyChange() {
 }
 
 async function profileAgentCPU() {
-  for (const rule of rules.slice(0, 24)) await workload.open(rule, 7);
+  await verifyAccounting();
+  for (const rule of rules) workload.close(rule.id);
+  for (const rule of rules.slice(0, 24)) await retry(() => workload.open(rule, 7), 40);
   exitExecution = await exerciseExitExecution({ lab, exitDeviceGroupId, rpc, post, snapshot, readings, evidence });
   for (const rule of exitExecution.rules) await workload.open(rule, 1);
   await post("auth.logout", {});
