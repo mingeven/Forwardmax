@@ -1,0 +1,48 @@
+name: Validate a shared physical Phase 05.1 IPv4 bottleneck
+on:
+  push:
+    branches: [diagnostics/phase051-shared]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  shared:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      FORWARDMAX_PHASE031_DISPOSABLE: "1"
+      CANDIDATE: 6bd5f6f3a59491473770a9e27f3392f03a4717ea
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          run-id: 46274299145
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/image
+      - name: Verify native archive and prepare isolated netem
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          if ! sudo modprobe sch_netem; then
+            sudo apt-get update --error-on=any
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe sch_netem
+          fi
+          sudo modprobe sch_prio
+          sudo modprobe cls_u32
+      - name: Measure two real exit routes through one queue
+        run: |
+          set -euo pipefail
+          node scripts/test-phase051-shared-bottleneck.mjs forwardmax:ci "$CANDIDATE" "$RUNNER_TEMP/phase051-shared.jsonl"
+          row="$(jq -ce 'select(.stage =="shared-physical-bottleneck")' "$RUNNER_TEMP/phase051-shared.jsonl")"
+          printf '::notice title=Phase 05.1 shared bottleneck::%s\n' "$row"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase051-shared-bottleneck
+          path: ${{ runner.temp }}/phase051-shared.jsonl
+          if-no-files-found: ignore
+          retention-days: 30
