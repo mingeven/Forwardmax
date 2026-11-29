@@ -94,13 +94,19 @@ export async function verifyCombinedExitFaults({ lab, entries, primary, secondar
         const report = await localReport(row);
         assert.equal(report.state, "autonomous");
         assert.equal(endpointFor(report, primary)?.state, "quarantined");
+        assert.equal(endpointFor(report, primary)?.active, 1);
         return report;
       }, 45);
+      // A stalled existing socket still owns the single autonomous shared slot.
+      // Simulate only its client's disconnect before requesting a replacement.
+      await assert.rejects(connect(row), "the still-accounted connection must prevent over-allocation");
+      original[0].resetAndDestroy();
+      await retry(async () => assert.equal(endpointFor(await localReport(row), primary)?.active, 0), 40);
       backup = await connect(row);
       await assert.rejects(connect(row));
       await send(original[1]);
       evidence("phase051-exit-and-control-outage", { entryId: row.entry.id, backupExitId: secondary.id,
-        keptHealthyTCP: 1, autonomyAdmitted: 1, overQuotaRejected: true,
+        keptHealthyTCP: 1, autonomyAdmitted: 1, occupiedSlotRejected: true, overQuotaRejected: true,
         flappingObserved: local.faults.some(event => event.type === "exit-flapping") });
       assert.ok(local.faults.some(event => event.type === "exit-flapping"), "repeated failure must extend quarantine");
     });
@@ -127,8 +133,7 @@ export async function verifyCombinedExitFaults({ lab, entries, primary, secondar
     } finally { await secondarySignal("SIGCONT"); }
   } finally { await primarySignal("SIGCONT"); }
   await confirmResilienceReady(entries);
-  const recovered = await connect(row);
-  recovered.destroy();
+  original[0] = await connect(row);
   await send(original[1]);
 }
 
