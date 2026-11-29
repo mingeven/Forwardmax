@@ -133,3 +133,18 @@ Agent 以短时缓存减少重复读取规则清单，FXP 仅查询规则涉及�
 | Guard 独立计量 | 不可用 | 不可用 | — | — |
 
 本轮数据覆盖 60 分钟压力与持续启用策略。24 小时常态资源仍待验收。入口监控请求体均低于 100 Kbps，控制接口双向总量约 210–213 Kbps。[专项验收](EXIT_EXECUTION_ACCEPTANCE.md#持续启用出口策略的-60-分钟验收)
+
+## Phase 05 隔离容灾压力
+
+四节点启用容灾策略，实际限额为 2 核、1 GiB、无 Swap。120 个资源样本覆盖 3,570.57 秒，cgroup 内存峰值为 651.57 MiB，SQLite 主文件净增 1,302,528 字节。主控平均 CPU 占单核 2.25%，RSS 峰值 262.22 MiB。[CI 与原始工件](https://github.com/mingeven/Forwardmax/actions/runs/46247401272#artifacts) · [采样摘要](https://github.com/mingeven/Forwardmax/actions/runs/46253616599)
+
+| 范围 | 平均 CPU，占单核 | RSS 峰值 | 监控请求体 | 控制接口双向总量 |
+| --- | --- | --- | --- | --- |
+| 入口 1 Agent（含 Guard） | 3.27% | 42.30 MiB | 73.46 Kbps | 236.33 Kbps |
+| 入口 2 Agent（含 Guard） | 3.18% | 44.34 MiB | 72.45 Kbps | 233.18 Kbps |
+| 出口 1 Agent | 0.048% | 23.33 MiB | 0.89 Kbps | 10.74 Kbps |
+| 出口 2 Agent | 0.048% | 23.30 MiB | 0.89 Kbps | 10.48 Kbps |
+| 各入口 GOST 进程合计 | 2.15–2.33% | 53.62–54.93 MiB | — | — |
+| 各容器 FXP 进程合计 | 2.34–3.13% | 41.86–47.26 MiB | — | — |
+
+入口监控请求体均低于 100 Kbps，两台入口 Agent 的压力期平均 CPU 均超过单核 3% 初始目标。监控请求体口径与控制接口总量分列，Guard 的资源继续计入 Agent。常态资源和泄漏判断保留至 24 小时验收。 [Phase 05 复测](EXIT_RESILIENCE.md#四节点复测通过)

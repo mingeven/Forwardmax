@@ -39,3 +39,5 @@ Phase 04 测试候选 v2.3.315 对应源码 `8a585b0`，开发分支为 `feature
 `fix/exit-qualification` 完成策略持续启用的 60 分钟四节点复测、监控请求体单独计量和双架构检查。24 小时低负载仍需独立授权运行机。正式 Release 继续等待该门槛。[收尾验收](EXIT_EXECUTION_ACCEPTANCE.md#持续启用出口策略的-60-分钟验收) · [运行机条件和命令](EXIT_EXECUTION_ACCEPTANCE.md#测试方法)
 
 `feature/phase-05-resilience` 从 `fix/exit-qualification` 的 `a181b8f` 建立。Phase 05 隔离开发和 CI 回归已独立启动。已验收的出口及监控基线冻结，24 小时低负载继续作为正式发布门槛。[Phase 05 出口容灾](EXIT_RESILIENCE.md)
+
+Phase 05 四节点复测在实际 2 核、1 GiB、无 Swap 下通过。控制网接回后 695 ms 重新同步租约，存量连接持续收发。主动容灾的 60 分钟压力记录已归档，生产仍默认关闭，24 小时低负载依旧是发布门槛。[四节点复测](EXIT_RESILIENCE.md#四节点复测通过)

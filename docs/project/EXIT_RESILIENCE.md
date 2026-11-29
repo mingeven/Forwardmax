@@ -37,3 +37,17 @@
 ### 首轮隔离证据
 
 四节点首轮测得出口检测 923 ms，备用出口新连接成功 1,328 ms，未受影响的原有 TCP 持续收发。入口失联后自治成功接入一条新连接，并拒绝第二条新连接。首轮重新连接后未在检查期限内取得新租约，作业在进入 60 分钟压力阶段前失败。复测调整了隔离模式的传输错误退避，并记录控制重连时间与失败上下文。[首轮原始证据](https://github.com/mingeven/Forwardmax/actions/runs/46234981781) · [复测](https://github.com/mingeven/Forwardmax/actions/runs/46247401272)
+
+### 四节点复测通过
+
+复测源码为 `e30d08a50be4b01601aec01768b5d978a6d5c445`。原生 AMD64、ARM64 构建及 Linux 兼容矩阵通过。隔离 AMD64 镜像配置 ID 为 `sha256:05a7a4001a42d1406ecab9d7abba7aacb2192e7e0671c4ff8f15871996b5e66a`。五个容器的 cgroup 归属均经核对，实际资源为 `cpu.max=200000 100000`、`memory.max=1073741824`、`memory.swap.max=0`。[CI 与原始工件](https://github.com/mingeven/Forwardmax/actions/runs/46247401272#artifacts)
+
+| 场景 | 实测结果 |
+| --- | --- |
+| 指定 FXP 出口进程暂停 | 在 2.470 秒发现不可达并摘除，3.065 秒接通备用出口的新连接。另一入口的健康原连接持续收发。 |
+| 出口恢复 | 从记录异常到重新达到冷却及连续探测标准历时 5.999 秒。备用出口已有连接持续收发。 |
+| 入口控制网断开并恢复 | 到期后的本地自治接入并保留一条会话，拒绝第二条新连接。控制网接回后，695 ms 取得新租约并核实自治期间建立的 TCP 持续收发。 |
+| 容灾策略持续开启的压力 | 120 条规则回归，24 路约 7 Mbps 业务和两条专用 FXP 长连同时跑 3,600.59 秒，零中断。60 轮双入口探测均通过，单路突增实测 12.0004 Mbps。 |
+| 带宽突增和真实拥塞 | 两次拥塞预警为 1.540 秒和 1.556 秒，均符合 3 秒门槛。四轮 netem 误报、漏报均为零。 |
+
+`phase031-acceptance.jsonl` 的 SHA-256 为 `575542bad7eb0a9ed759d54d7acc0ba5d9cfeae671ecd17dbf43923778c9d909`。真实回环的全部出口不可用、目标失败隔离及本地状态测试亦通过三次 Go 竞态检测。整机重启、复杂多节点故障组合和独立运行机的 24 小时验收仍待执行。发版继续等待 24 小时原始记录。[原始证据摘要](https://github.com/mingeven/Forwardmax/actions/runs/46253616599) · [竞态回归](https://github.com/mingeven/Forwardmax/actions/runs/46233900783) · [资源实测](RESOURCE_BENCHMARK.md#phase-05-隔离容灾压力)
