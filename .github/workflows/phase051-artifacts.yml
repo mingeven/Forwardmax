@@ -19,12 +19,12 @@ jobs:
     timeout-minutes: 12
     env:
       ARCH: ${{ matrix.arch }}
-      SOURCE: 7c86ba013c54c57de72546bae41fb590231148df
+      SOURCE: 6bd5f6f3a59491473770a9e27f3392f03a4717ea
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: tested-image-${{ matrix.arch }}
-          run-id: 46272575463
+          run-id: 46274299145
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/image
       - name: Verify test image checksum and source
