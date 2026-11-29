@@ -1,0 +1,29 @@
+name: Summarize qualification evidence
+on:
+  push:
+    branches: [diagnostics/exit-qualification-report]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  summarize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: phase031-acceptance
+          run-id: 46223569338
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/evidence
+      - name: Summarize exact sample and process counters
+        run: |
+          set -euo pipefail
+          python scripts/exit-qualification-report.py "$RUNNER_TEMP/evidence/phase031-acceptance.jsonl" > "$RUNNER_TEMP/summary.json"
+          for section in image cgroup verdict netem soak-sample; do
+            summary="$(jq -ce --arg section "$section" '{sha256, section: $section, data: .[$section]}' "$RUNNER_TEMP/summary.json")"
+            printf '::notice title=Exit qualification %s::%s\n' "$section" "${summary//%/%25}"
+          done
