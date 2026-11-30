@@ -1,0 +1,26 @@
+name: Inspect Phase 06 browser smoke diagnostic
+on:
+  push:
+    branches: [diagnostics/phase06-browser]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Read scoped failure details
+        run: |
+          gh run view 46347531735 --job 141614998562 --log-failed > "$RUNNER_TEMP/panel-smoke.log"
+          python - "$RUNNER_TEMP/panel-smoke.log" <<'PY'
+          import re, sys
+          for line in open(sys.argv[1]):
+              if "qualification-agent.json" in line or "Bearer" in line or "token" in line.lower():
+                  continue
+              if re.search(r"AssertionError|Error:|actual:|expected:|Browser fixture route passed|\.mjs:\d+|failed", line):
+                  print("::notice title=Phase 06 smoke detail::" + line.split("\t")[-1].strip()[:400].replace("%", "%25"))
+          PY
