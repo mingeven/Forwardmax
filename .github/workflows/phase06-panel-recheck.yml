@@ -19,7 +19,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: tested-image-amd64
-          run-id: 46347531735
+          run-id: 46349066237
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/image
       - name: Verify archive and audit existing panel routes

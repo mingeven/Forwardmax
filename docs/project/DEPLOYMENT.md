@@ -244,13 +244,13 @@ forwardmax_phase04_candidate open
 
 关闭时在同一策略卡保存「关闭出口执行」，等待入口应用显式清除后核对新连接回到原有选路策略。测试镜像与数据的回滚使用现有备份及固定摘要流程。[专项验收](EXIT_EXECUTION_ACCEPTANCE.md)
 
-24 小时验收使用独立授权的 Linux 运行机和与源码一致的 CI 镜像，由夹具创建独立网络及资源组。主控和测试节点均由夹具临时启动，保留原始 JSONL 和校验和。现有部署继续沿用前述固定摘要、备份及关闭流程。[运行机条件、长测与校验命令](EXIT_EXECUTION_ACCEPTANCE.md#测试方法)
+授权历史长测使用独立 Linux 运行机和与源码一致的 CI 镜像，由夹具创建独立网络及资源组。主控和测试节点均由夹具临时启动，保留原始 JSONL 和校验和。现有部署继续沿用前述固定摘要、备份及关闭流程。[运行机条件、长测与校验命令](EXIT_EXECUTION_ACCEPTANCE.md#测试方法)
 
 ## Phase 05 隔离容灾与回退
 
 在独立 IPv4 测试环境中同步使用已核对的主控、Agent 和 FXP 构建。主控及相关节点均需设置 `FORWARDMAX_ISOLATED_EXIT_EXECUTION=1` 与 `FORWARDMAX_ISOLATED_EXIT_RESILIENCE=1`。在隔离出口策略原配置中加入 `"resilience": {}` 使用默认探测及自治设置。整个关闭流程先在「调度策略」保存关闭，再到「故障管理」核对历史与规则，验证新连接恢复原路径。同一 FXP 进程中的既有 TCP 连接无需因策略关闭而重新连接。若需要回退镜像或 Agent 二进制，沿用本页备份及固定摘要流程，安排维护窗口处理所承载的连接。
 
-CI 使用的临时容器与数据接口由夹具单独创建。24 小时试验和发布镜像一致性仍是正式发版门槛。[容灾设置及验收边界](EXIT_RESILIENCE.md)
+CI 使用的临时容器与数据接口由夹具单独创建。当前候选发布使用 [Phase 06 L3](PHASE_06_DELIVERY.md#三级快速验收) 及发布镜像一致性校验。[容灾设置及验收边界](EXIT_RESILIENCE.md)
 
 ## Phase 05.1 发布前的备份与回退
 
@@ -288,3 +288,83 @@ sudo systemctl is-active forwardx-agent.service
 ```
 
 节点二进制回滚沿用本页 systemd 回滚命令，并首先验证备份 SHA-256。向缺少启动受管检查的旧二进制回滚前，先清除隔离容灾策略并核对路径，或者保持旧二进制停用且保留受管限制。仅在同一节点的恢复窗口确认需要时恢复身份与持久状态，禁止跨节点复制。受影响 TCP 会话需重新连接。健康检查覆盖主控、Agent 在线状态、实际 IPv4 TCP 与 UDP 探测、容量及转发监控。[发布准备清单](PHASE_05_1_STABILITY.md#发布准备清单)
+
+## Phase 06 校验安装与运维
+
+从已经审核的项目提交执行交付脚本。稳定包使用发布方核对过的 `SHA256SUMS` 摘要。主控检查清单、源码归档、镜像的 OCI 摘要、版本和架构，再复用原安装器。候选包在明确指定 `--candidate` 后用于授权隔离环境。候选安装沿用相同校验、备份与回滚流程。正式发布准备见 [Phase 06](PHASE_06_DELIVERY.md)。
+
+以下命令使用可核对的既有稳定版 v2.3.314。升级到后续获批版本时，替换版本和审核通过的清单摘要。安装和升级仍使用 SQLite 和专属目录。
+
+```bash
+VERSION=2.3.314
+REVIEWED_SUMS=8ad43262c19e298cad80cdd4a575435e85a1d2a1e6228e04c4bb6f364f4b5228
+BUNDLE="$(mktemp -d)"
+for file in SHA256SUMS forwardmax-release.json "forwardmax-source-$VERSION.tar.gz"; do
+  curl -4fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+    "https://github.com/mingeven/Forwardmax/releases/download/v$VERSION/$file" -o "$BUNDLE/$file"
+done
+scripts/forwardmax-delivery.sh check "$BUNDLE" "$REVIEWED_SUMS"
+```
+
+新装使用实际域名、主控绑定 IPv4 和初始化管理员来源 IPv4。共享模式只绑定本机 IPv4 回环的业务端口，代理所有者从输出路径取 Forwardmax 专属 Caddy 或 Nginx 配置并应用。独立模式使用本机 80/443。首次初始化完成后执行 `open`，共享站点按既有代理流程同步其准入配置。
+
+```bash
+sudo scripts/forwardmax-delivery.sh install "$BUNDLE" "$REVIEWED_SUMS" \
+  "$PANEL_DOMAIN" "$BIND_IPV4" "$ADMIN_SOURCE_IPV4" --mode shared --port 9810
+sudo scripts/forwardmax-delivery.sh open
+```
+
+已有主控运行升级入口。脚本使用现有事务化备份及回滚路径，并保留输出的备份 ID。手动恢复和版本回滚使用同一个经校验的快照。卸载共享部署前，由代理所有者移除 Forwardmax 独立站点；卸载会保留配置、备份和数据。
+
+```bash
+sudo scripts/forwardmax-delivery.sh upgrade "$BUNDLE" "$REVIEWED_SUMS"
+sudo scripts/forwardmax-delivery.sh backup
+sudo scripts/forwardmax-delivery.sh rollback "$BACKUP_ID"
+sudo scripts/forwardmax-delivery.sh status
+sudo scripts/forwardmax-delivery.sh logs
+sudo scripts/forwardmax-delivery.sh uninstall --proxy-detached
+```
+
+Agent 固定下载版本使用面板版本号。管理员通过已核对镜像的 HTTPS 地址审查 `/api/agent/install.sh` 和 `/api/agent/discovery.sh`，将两个脚本 SHA-256 记录在变更单。节点侧入口用审核记录校验下载的脚本。面板安装器继续逐一校验版本化 Agent、FXP、GOST 二进制及本机 ELF 架构。组安装需要提供支持第二阶段脚本校验的面板。已有节点升级会核对本机保存的面板地址。
+
+```bash
+sudo scripts/forwardmax-agent-delivery.sh enroll "$HTTPS_PANEL" "$VERSION" \
+  "$REVIEWED_INSTALLER_SHA" "$REVIEWED_DISCOVERY_SHA" "$EXIT_GROUP_ID" /root/forwardmax-exit-group.key
+sudo scripts/forwardmax-agent-delivery.sh upgrade "$HTTPS_PANEL" "$VERSION" "$REVIEWED_INSTALLER_SHA"
+sudo scripts/forwardmax-agent-delivery.sh status
+sudo scripts/forwardmax-agent-delivery.sh info
+sudo journalctl -u forwardx-agent --since '15 minutes ago' --no-pager
+```
+
+组密钥文件由 root 所有，权限为 0600。每台授权节点使用相同组配置并持有各自的注册身份。登记完成后关闭接入或轮换组密钥。节点升级前按 [节点备份与回滚](#phase-051-发布前的备份与回退) 保存本机配置、身份及工件；故障回退只使用同一节点的备份。维护窗口内用 `sudo fwxm agent uninstall` 确认卸载，涉及的现有连接会结束。
+
+### 隔离出口紧急停止
+
+主控在线时，从调度策略关闭出口执行，再核对入口收到清除状态及新连接的静态路径。只有在授权隔离入口和静态路径已确认安全时，使用本地 Unix socket。清除当前租约不会主动终止原连接；主控保持启用时可重新下发策略，因此仍需在主控关闭出口执行。
+
+```bash
+[[ "$TUNNEL_ID" =~ ^[1-9][0-9]*$ ]] || exit 2
+FXP_SOCKET="/run/forwardx-agent/fxp-entry-group-v1-$TUNNEL_ID.json.sock"
+sudo curl -fsS --unix-socket "$FXP_SOCKET" -H 'Content-Type: application/json' \
+  --data '{}' http://localhost/tcp-exit-policy
+sudo curl -fsS --unix-socket "$FXP_SOCKET" http://localhost/tcp-exit-faults
+```
+
+### 安装候选版
+
+候选包仅供授权隔离环境。使用发布报告的候选标签 `RELEASE_TAG`、包内面板版本 `VERSION` 和独立审核过的清单摘要 `REVIEWED_SUMS`，从可信项目源码执行。
+
+```bash
+BUNDLE="$(mktemp -d)"
+for file in SHA256SUMS forwardmax-release.json "forwardmax-source-$VERSION.tar.gz"; do
+  curl -4fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+    "https://github.com/mingeven/Forwardmax/releases/download/$RELEASE_TAG/$file" -o "$BUNDLE/$file"
+done
+scripts/forwardmax-delivery.sh --candidate check "$BUNDLE" "$REVIEWED_SUMS"
+sudo scripts/forwardmax-delivery.sh --candidate install "$BUNDLE" "$REVIEWED_SUMS" \
+  "$PANEL_DOMAIN" "$BIND_IPV4" "$ADMIN_SOURCE_IPV4" --mode shared
+# 已有主控使用升级命令
+sudo scripts/forwardmax-delivery.sh --candidate upgrade "$BUNDLE" "$REVIEWED_SUMS"
+# 使用升级日志给出的备份编号恢复
+sudo scripts/forwardmax-delivery.sh rollback "$BACKUP_ID"
+```

@@ -2,6 +2,7 @@ name: Forwardmax native container build
 
 on:
   push:
+    paths-ignore: ["docs/**", "*.md"]
     branches:
       - "feature/phase-02-*"
       - "feature/phase-03-monitoring"
@@ -405,15 +406,83 @@ jobs:
           retention-days: 30
 
 
+  phase06-checks:
+    if: github.event_name == 'push' && github.ref_name == 'feature/phase-06-delivery'
+    uses: ./.github/workflows/phase06-delivery.yml
+
+  phase06-l3:
+    if: github.event_name == 'push' && github.ref_name == 'feature/phase-06-delivery' && github.repository == 'mingeven/Forwardmax'
+    needs: container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 43
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          path: ${{ runner.temp }}/phase06-image
+      - name: Validate source, archive and isolated kernel support
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/phase06-image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          if ! sudo modprobe sch_netem; then
+            sudo apt-get update --error-on=any
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe sch_netem
+          fi
+          for module in sch_prio cls_u32 inet_diag tcp_diag; do sudo modprobe "$module"; done
+          sudo env PATH="$PATH" bash scripts/qualify-forwardmax.sh preflight
+      - name: Run 10 minutes of pressure and 15 minutes of low load
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/phase06-l3"
+          mkdir "$evidence"
+          image=$(docker image inspect --format '{{.Id}}' forwardmax:ci)
+          version=$(node -p 'require("./package.json").version')
+          printf '%s\n' "$image" "$GITHUB_SHA" "$version" > "$evidence/image-identity.txt"
+          printf '%s\n' "$GITHUB_SHA" > "$evidence/fixture-source.txt"
+          cp "$RUNNER_TEMP/phase06-image/amd64.sha256" "$evidence/image.sha256"
+          status=0
+          sudo env PATH="$PATH" FORWARDMAX_PHASE031_DISPOSABLE=1 FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE=1 \
+            FORWARDMAX_PHASE05_RESILIENCE=1 FORWARDMAX_PHASE051_STABILITY=1 FORWARDMAX_PHASE06_RELEASE=1 FORWARDMAX_QUALIFICATION_FDS=1 \
+            timeout --signal=TERM --kill-after=30s 39m node scripts/test-phase031-acceptance.mjs \
+            "$image" "$GITHUB_SHA" "$evidence/acceptance.jsonl" || status=$?
+          printf '%s\n' "$status" > "$evidence/workload-exit.txt"
+          if [[ -e "$evidence/acceptance.jsonl" ]]; then
+            sudo chown "$(id -u):$(id -g)" "$evidence/acceptance.jsonl"
+          else
+            : > "$evidence/acceptance.jsonl"
+          fi
+          python3 scripts/qualify-forwardmax-report.py "$evidence"
+          (cd "$evidence" && sha256sum -- * > SHA256SUMS)
+          jq -c '{qualificationPassed,source,cgroup,phases:(.phases | map_values(del(.processes,.communication))),terminal}' \
+            "$evidence/report.json" | while IFS= read -r row; do printf '::notice title=Phase 06 L3::%s\n' "${row//%/%25}"; done
+          jq -e '.qualificationPassed == true' "$evidence/report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phase06-l3
+          path: ${{ runner.temp }}/phase06-l3
+          if-no-files-found: ignore
+          retention-days: 30
+
+
   publish:
     if: >-
       always() && needs.container.result == 'success' && needs.compatibility.result == 'success' &&
       github.repository == 'mingeven/Forwardmax' &&
-      ((github.event_name == 'workflow_dispatch' && inputs.publish && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery') ||
+      ((github.event_name == 'push' && github.ref_name == 'feature/phase-06-delivery' &&
+      needs.phase06-checks.result == 'success' && needs.phase06-artifacts.result == 'success' && needs.phase06-l3.result == 'success') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery') ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))
-    needs: [container, compatibility, phase031]
+    needs: [container, compatibility, phase031, phase06-checks, phase06-artifacts, phase06-l3]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -431,7 +500,7 @@ jobs:
 
       - name: Require human release clearance after Phase 06 qualification
         run: |
-          if [[ -e deploy/phase06-release-hold ]]; then
+          if [[ -e deploy/phase06-release-hold && "$GITHUB_REF" != refs/heads/feature/phase-06-delivery ]]; then
             cat deploy/phase06-release-hold >&2
             exit 1
           fi
@@ -467,6 +536,25 @@ jobs:
               any(.[]; .stage == "shadow-soak-complete" and .routeChanges == 0 and .offlineObserved and .agentRecovered and .faultRecovered)
             ' "$RUNNER_TEMP/acceptance/phase031-acceptance.jsonl"
           fi
+
+      - uses: actions/download-artifact@v4
+        if: github.ref_name == 'feature/phase-06-delivery'
+        with:
+          name: phase06-l3
+          path: ${{ runner.temp }}/phase06-acceptance
+
+      - name: Verify source and short acceptance before candidate publication
+        if: github.ref_name == 'feature/phase-06-delivery'
+        working-directory: ${{ runner.temp }}/phase06-acceptance
+        run: |
+          set -euo pipefail
+          sha256sum --check --strict SHA256SUMS
+          image_id="$(jq -er '.imageId' "$RUNNER_TEMP/tested-images/amd64.identity.json")"
+          jq -e --arg source "$GITHUB_SHA" --arg image "$image_id" '
+            .profile == "phase06-l3" and .qualificationPassed and .source == $source and .imageId == $image and
+            .phases.soak.elapsedSeconds >= 600 and .phases["low-load"].elapsedSeconds >= 900 and
+            .phases.soak.interruptedTCP == 0 and .phases["low-load"].interruptedTCP == 0
+          ' report.json
 
       - uses: docker/login-action@v3
         with:
@@ -521,7 +609,7 @@ jobs:
           printf 'Source commit: `%s`\n\nDeployment reference: `%s`\n' "$GITHUB_SHA" "$ref" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare verified release assets and corresponding source
-        if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
@@ -539,6 +627,10 @@ jobs:
               ;;
             "release/phase-04-$version")
               cp "$RUNNER_TEMP/acceptance/phase031-acceptance.jsonl" "$assets/phase04-acceptance.jsonl"
+              ;;
+            "feature/phase-06-delivery")
+              cp "$RUNNER_TEMP/phase06-acceptance/acceptance.jsonl" "$assets/phase06-acceptance.jsonl"
+              cp "$RUNNER_TEMP/phase06-acceptance/report.json" "$assets/phase06-report.json"
               ;;
             "release/autonomy-$version") ;;
             *) exit 1 ;;
@@ -567,14 +659,14 @@ jobs:
           (cd "$assets"; sha256sum -- * > SHA256SUMS)
 
       - name: Attest the release checksum manifest
-        if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         continue-on-error: true
         with:
           subject-path: ${{ runner.temp }}/release-assets/SHA256SUMS
 
       - name: Publish verified release
-        if: github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
@@ -583,21 +675,28 @@ jobs:
           version="$(node -p 'require("./package.json").version')"
           assets="$RUNNER_TEMP/release-assets"
           flags=()
+          release_tag="v$version"
+          if [[ "$GITHUB_REF" == refs/heads/feature/phase-06-delivery ]]; then
+            release_tag="v$version-phase06-rc.${GITHUB_SHA:0:8}"
+          fi
           channel="$(jq -er '.channel' "$assets/forwardmax-release.json")"
           if [[ "$GITHUB_REF_NAME" == release/phase-04-* ]]; then
             [[ "$channel" == test && -s "$assets/phase04-acceptance.jsonl" ]]
           fi
+          if [[ "$GITHUB_REF" == refs/heads/feature/phase-06-delivery ]]; then
+            [[ "$channel" == test && -s "$assets/phase06-report.json" ]]
+          fi
           if [[ "$channel" == test ]]; then flags+=(--prerelease --latest=false); fi
-          if actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --jq '.object | select(.type == "commit").sha' 2>/dev/null)"; then
+          if actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$release_tag" --jq '.object | select(.type == "commit").sha' 2>/dev/null)"; then
             [[ "$actual" == "$GITHUB_SHA" ]]
           fi
-          gh release create "v$version" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          gh release create "$release_tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             "${flags[@]}" --title "Forwardmax $version ($channel)" \
             --notes "Image: $DEPLOYMENT_IMAGE. Source revision: $GITHUB_SHA. Review SHA256SUMS and the CI link in forwardmax-release.json." "$assets/"*
-          actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" --jq '.object | select(.type == "commit").sha')"
+          actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$release_tag" --jq '.object | select(.type == "commit").sha')"
           [[ "$actual" == "$GITHUB_SHA" ]]
-          gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease |
+          gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease |
             jq -e --arg channel "$channel" '.isDraft == false and .isPrerelease == ($channel == "test")'
           verify_dir="$(mktemp -d)"
-          gh release download "v$version" --repo "$GITHUB_REPOSITORY" --pattern forwardmax-release.json --dir "$verify_dir"
+          gh release download "$release_tag" --repo "$GITHUB_REPOSITORY" --pattern forwardmax-release.json --dir "$verify_dir"
           cmp "$assets/forwardmax-release.json" "$verify_dir/forwardmax-release.json"

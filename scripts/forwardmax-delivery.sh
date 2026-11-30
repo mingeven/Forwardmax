@@ -5,6 +5,8 @@ umask 077
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 installer="$here/install-forwardmax-lab.sh"
+channel=stable
+if [[ "${1:-}" == --candidate ]]; then channel=test; shift; fi
 case "${1:-}" in
   install|upgrade|check)
     (( $# >= 3 )) || fail 'Usage: forwardmax-delivery.sh {check|install|upgrade} BUNDLE_DIR REVIEWED_SHA256SUMS [install options]'
@@ -34,7 +36,8 @@ case "${1:-}" in
     }
     verify_asset forwardmax-release.json
     manifest="$work/forwardmax-release.json"
-    [[ $(jq -er '.channel' "$manifest") == stable ]] || fail 'This entry point requires a reviewed stable release.'
+    [[ $(jq -er '.channel' "$manifest") == "$channel" ]] ||
+      fail 'Release channel mismatch. Use --candidate explicitly for a reviewed candidate in an isolated environment.'
     version=$(jq -er '.panel_version' "$manifest")
     revision=$(jq -er '.source_sha' "$manifest")
     image=$(jq -er '.image' "$manifest")
@@ -78,7 +81,7 @@ case "${1:-}" in
     exec bash "$installer" "$@"
     ;;
   *)
-    printf '%s\n' 'Usage: forwardmax-delivery.sh {check|install|upgrade} BUNDLE_DIR REVIEWED_SHA256SUMS [DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 [--mode MODE] [--port PORT]]' \
+    printf '%s\n' 'Usage: forwardmax-delivery.sh [--candidate] {check|install|upgrade} BUNDLE_DIR REVIEWED_SHA256SUMS [DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 [--mode MODE] [--port PORT]]' \
       '       forwardmax-delivery.sh {preflight|status|logs|open|backup|rollback|uninstall} [installer arguments]' >&2
     exit 2
     ;;

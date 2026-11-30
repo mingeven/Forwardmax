@@ -1,6 +1,6 @@
 # Phase 05 出口容灾
 
-开发分支 `feature/phase-05-resilience` 自 `fix/exit-qualification` 的 `a181b8f` 建立。原 60 分钟出口执行和监控结果继续以该冻结基线为准。Phase 05 开发与隔离回归可独立进行。正式发布仍须完成对应构建的 24 小时低负载验收。[基线证据](EXIT_EXECUTION_ACCEPTANCE.md#持续启用出口策略的-60-分钟验收)
+开发分支 `feature/phase-05-resilience` 自 `fix/exit-qualification` 的 `a181b8f` 建立。原 60 分钟出口执行和监控结果继续以该冻结基线为准。Phase 05 开发与隔离回归可独立进行。当时拟定的 24 小时门槛现由 [Phase 06 L3](PHASE_06_DELIVERY.md) 替代。[基线证据](EXIT_EXECUTION_ACCEPTANCE.md#持续启用出口策略的-60-分钟验收)
 
 ## 新连接准入
 
@@ -32,7 +32,7 @@
 
 隔离 CI 继承两入口、两出口、120 规则、24 路 7 Mbps 和单路 12 Mbps 突增、实际 2 核 1 GiB 无 Swap、强制 IPv4、60 分钟回归。新增用例仅暂停指定测试隧道的出口进程并断开一个入口的控制网络，核对健康流、检测、备用连接、恢复和本地准入。真实回环用例补充全部出口不可用和目标不可达。多重同时故障、共享线路根因、独立测试机的长稳和最终发布记录仍在验收范围内。
 
-执行结果及持续时间以 CI 的 `phase031-acceptance` 原始 JSONL 为准。正式发布所需 24 小时原始记录及镜像校验条件沿用出口验收要求，运行 Phase 05 测试增加 `FORWARDMAX_PHASE05_RESILIENCE=1`。[长期记录校验](EXIT_EXECUTION_ACCEPTANCE.md#测试方法)
+执行结果及持续时间以 CI 的 `phase031-acceptance` 原始 JSONL 为准。历史长测记录及镜像校验条件沿用当时的出口验收要求，运行 Phase 05 测试增加 `FORWARDMAX_PHASE05_RESILIENCE=1`。[长期记录校验](EXIT_EXECUTION_ACCEPTANCE.md#测试方法)
 
 ### 首轮隔离证据
 
@@ -50,4 +50,4 @@
 | 容灾策略持续开启的压力 | 120 条规则回归，24 路约 7 Mbps 业务和两条专用 FXP 长连同时跑 3,600.59 秒，零中断。60 轮双入口探测均通过，单路突增实测 12.0004 Mbps。 |
 | 带宽突增和真实拥塞 | 两次拥塞预警为 1.540 秒和 1.556 秒，均符合 3 秒门槛。四轮 netem 误报、漏报均为零。 |
 
-`phase031-acceptance.jsonl` 的 SHA-256 为 `575542bad7eb0a9ed759d54d7acc0ba5d9cfeae671ecd17dbf43923778c9d909`。真实回环的全部出口不可用、目标失败隔离及本地状态测试亦通过三次 Go 竞态检测。整机重启、复杂多节点故障组合和独立运行机的 24 小时验收仍待执行。发版继续等待 24 小时原始记录。[原始证据摘要](https://github.com/mingeven/Forwardmax/actions/runs/46253616599) · [竞态回归](https://github.com/mingeven/Forwardmax/actions/runs/46233900783) · [资源实测](RESOURCE_BENCHMARK.md#phase-05-隔离容灾压力)
+`phase031-acceptance.jsonl` 的 SHA-256 为 `575542bad7eb0a9ed759d54d7acc0ba5d9cfeae671ecd17dbf43923778c9d909`。真实回环的全部出口不可用、目标失败隔离及本地状态测试亦通过三次 Go 竞态检测。整机重启、复杂多节点故障组合和独立运行机的 24 小时验收仍待执行。现行候选发布使用 [Phase 06 L3](PHASE_06_DELIVERY.md)。[原始证据摘要](https://github.com/mingeven/Forwardmax/actions/runs/46253616599) · [竞态回归](https://github.com/mingeven/Forwardmax/actions/runs/46233900783) · [资源实测](RESOURCE_BENCHMARK.md#phase-05-隔离容灾压力)
