@@ -198,8 +198,14 @@ export async function startLab({ image, revision, evidence }) {
             const stat = await root("cat", "/proc/" + processID + "/stat").catch(() => "");
             const fields = stat ? stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/) : [];
             const cpuSeconds = (Number(fields[11]) + Number(fields[12])) / clockTicks;
+            let openFDs = null;
+            if (process.env.FORWARDMAX_QUALIFICATION_FDS === "1") {
+              try { openFDs = fs.readdirSync("/proc/" + processID + "/fd").length; }
+              catch { /* Process may have exited between the two reads. */ }
+            }
             return { name: status.match(/^Name:\s+(\S+)$/m)?.[1], rssKiB: Number(rss), pid: Number(processID),
-              startTick: Number(fields[19]) || null, cpuSeconds: Number.isFinite(cpuSeconds) ? cpuSeconds : null };
+              startTick: Number(fields[19]) || null, cpuSeconds: Number.isFinite(cpuSeconds) ? cpuSeconds : null,
+              ...(process.env.FORWARDMAX_QUALIFICATION_FDS === "1" ? { openFDs } : {}) };
           }))).filter(Boolean);
         }
         const sqlite = JSON.parse(await docker("exec", panel, "node", "-e",

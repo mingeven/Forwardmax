@@ -1,0 +1,56 @@
+name: Forwardmax Phase 06 delivery checks
+on:
+  push:
+    branches: [feature/phase-06-delivery]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  delivery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Exercise checksum gates, backup and delivery tooling
+        run: |
+          set -euo pipefail
+          bash scripts/test-phase06-delivery.sh
+          bash scripts/test-lab-maintenance.sh
+          bash scripts/test-lab-host-policy.sh
+          test -s deploy/phase06-release-hold
+      - name: Check actual host preflight in an isolated disposable runner
+        run: |
+          set -euo pipefail
+          if ! sudo modprobe sch_netem; then
+            sudo apt-get update --error-on=any
+            sudo apt-get install -y --no-install-recommends "linux-modules-extra-$(uname -r)"
+            sudo modprobe sch_netem
+          fi
+          sudo modprobe sch_prio
+          sudo modprobe cls_u32
+          sudo env PATH="$PATH" bash scripts/qualify-forwardmax.sh preflight
+      - name: Check Agent, monitoring, routing and migration contracts
+        run: >-
+          node --import tsx --test
+          server/agentInstallScripts.test.ts
+          server/agentDiscoveryScript.test.ts
+          server/agentInstallation.test.ts
+          server/agentCrypto.test.ts
+          server/smartBalancing/exitExecution.test.ts
+          server/monitoringLive.test.ts
+          server/monitoringSchema.test.ts
+          server/setupFlow.test.ts
+          client/src/components/hosts/HostLoad.test.tsx
+          client/src/components/hosts/hostDisplay.test.ts
+          client/src/components/hosts/HostAvailabilityHistory.test.tsx
+          shared/sidebarMenu.test.ts

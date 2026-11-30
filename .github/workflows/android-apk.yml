@@ -272,6 +272,10 @@ jobs:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
           set -euo pipefail
+          if [[ -e deploy/phase06-release-hold ]]; then
+            cat deploy/phase06-release-hold >&2
+            exit 1
+          fi
 
           shopt -s nullglob
           files=(dist/android/*.apk)

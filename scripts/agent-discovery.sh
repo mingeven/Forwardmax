@@ -51,6 +51,11 @@ fi
 # running Agent/configuration untouched.
 curl -4fsS --connect-timeout 15 --max-time 120 "$PANEL_URL/api/agent/install.sh" -o "$WORK/install.sh"
 [ -s "$WORK/install.sh" ] || exit 1
+if [[ -n ${FORWARDMAX_NODE_INSTALLER_SHA256:-} ]]; then
+  [[ "$FORWARDMAX_NODE_INSTALLER_SHA256" =~ ^[a-f0-9]{64}$ ]] &&
+    printf '%s  %s\n' "$FORWARDMAX_NODE_INSTALLER_SHA256" "$WORK/install.sh" | sha256sum --check --status ||
+    { echo '[错误] 节点安装脚本 SHA-256 与审核记录不符'; exit 1; }
+fi
 bash -n "$WORK/install.sh"
 if [ -z "$AGENT_TOKEN" ]; then
   REGISTRATION_ID=''

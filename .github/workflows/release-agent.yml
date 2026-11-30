@@ -21,6 +21,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Require human release clearance after Phase 06 qualification
+        run: |
+          if [[ -e deploy/phase06-release-hold ]]; then
+            cat deploy/phase06-release-hold >&2
+            exit 1
+          fi
+
       - name: Setup Go
         uses: actions/setup-go@v6
         with:

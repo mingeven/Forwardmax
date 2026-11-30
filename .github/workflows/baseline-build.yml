@@ -11,6 +11,7 @@ on:
       - "fix/exit-qualification"
       - "feature/phase-05-resilience"
       - "fix/phase-05-1-stability"
+      - "feature/phase-06-delivery"
       - "release/autonomy-*"
       - "release/phase-03-1-*"
       - "release/phase-04-*"
@@ -201,34 +202,40 @@ jobs:
         run: bash scripts/test-lab-shared-compose.sh forwardmax:ci
 
       - name: Generate SPDX inventory
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-'))))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-'))))) && github.repository == 'mingeven/Forwardmax'
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
           image: forwardmax:ci
           format: spdx-json
           output-file: ${{ runner.temp }}/forwardmax-${{ matrix.arch }}.spdx.json
           upload-artifact: false
+          upload-release-assets: false
 
       - name: Save the tested image
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         working-directory: ${{ runner.temp }}
         run: |
           docker save --output "$ARCH.tar" forwardmax:ci
           sha256sum "$ARCH.tar" > "$ARCH.sha256"
+          docker image inspect forwardmax:ci | jq -e '.[0] |
+            {imageId: .Id, platform: (.Os + "/" + .Architecture),
+             source: .Config.Labels["org.opencontainers.image.revision"],
+             version: .Config.Labels["org.opencontainers.image.version"]}' > "$ARCH.identity.json"
 
       - uses: actions/upload-artifact@v4
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         with:
           name: tested-image-${{ matrix.arch }}
           path: |
             ${{ runner.temp }}/${{ matrix.arch }}.tar
             ${{ runner.temp }}/${{ matrix.arch }}.sha256
+            ${{ runner.temp }}/${{ matrix.arch }}.identity.json
             ${{ runner.temp }}/forwardmax-${{ matrix.arch }}.spdx.json
           if-no-files-found: error
-          retention-days: ${{ github.ref_name == 'fix/exit-qualification' && '7' || '2' }}
+          retention-days: ${{ github.ref_name == 'feature/phase-06-delivery' && '30' || github.ref_name == 'fix/exit-qualification' && '7' || '2' }}
 
   compatibility:
-    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'feature/exit-smart-balancing' || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability'))) && github.repository == 'mingeven/Forwardmax'
+    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'feature/exit-smart-balancing' || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability'))) && github.repository == 'mingeven/Forwardmax'
     uses: ./.github/workflows/linux-compatibility.yml
 
   phase031:
@@ -349,11 +356,60 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  phase06-artifacts:
+    if: github.event_name == 'push' && github.ref_name == 'feature/phase-06-delivery' && github.repository == 'mingeven/Forwardmax'
+    needs: [container, compatibility]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tested-image-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/phase06-images
+      - name: Verify native artifacts and prepare release metadata
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/phase06-delivery"
+          version="$(node -p 'require("./package.json").version')"
+          mkdir "$assets"
+          git archive --format=tar.gz --prefix="Forwardmax-$version/" "$GITHUB_SHA" > "$assets/forwardmax-source-$version.tar.gz"
+          cd "$RUNNER_TEMP/phase06-images"
+          for arch in amd64 arm64; do
+            sha256sum -c "$arch.sha256"
+            jq -e --arg source "$GITHUB_SHA" --arg platform "linux/$arch" --arg version "$version" '
+              .source == $source and .platform == $platform and .version == $version and
+              (.imageId | test("^sha256:[a-f0-9]{64}$"))
+            ' "$arch.identity.json"
+            jq -e '.spdxVersion | startswith("SPDX-")' "forwardmax-$arch.spdx.json"
+            cp -- "$arch.sha256" "$arch.identity.json" "forwardmax-$arch.spdx.json" "$assets/"
+          done
+          cd "$assets"
+          sha256sum -- * > SHA256SUMS
+      - name: Review previous SQLite and Agent identity, rollback and browser routes
+        run: |
+          set -euo pipefail
+          docker load --input "$RUNNER_TEMP/phase06-images/amd64.tar"
+          node scripts/test-phase06-panel.mjs forwardmax:ci
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase06-unpublished-release-metadata
+          path: ${{ runner.temp }}/phase06-delivery
+          if-no-files-found: error
+          retention-days: 30
+
+
   publish:
     if: >-
       always() && needs.container.result == 'success' && needs.compatibility.result == 'success' &&
       github.repository == 'mingeven/Forwardmax' &&
-      ((github.event_name == 'workflow_dispatch' && inputs.publish && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability') ||
+      ((github.event_name == 'workflow_dispatch' && inputs.publish && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery') ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))
@@ -372,6 +428,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Require human release clearance after Phase 06 qualification
+        run: |
+          if [[ -e deploy/phase06-release-hold ]]; then
+            cat deploy/phase06-release-hold >&2
+            exit 1
+          fi
 
       - uses: actions/download-artifact@v4
         with:
