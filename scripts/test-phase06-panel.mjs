@@ -91,11 +91,14 @@ async function browserReview(instance) {
     const navigation = await send("Page.navigate", { url });
     assert.ok(!navigation.errorText, navigation.errorText);
   }
+  stage = "browser navigation";
+  await send("Page.enable");
   await navigate(instance.origin + "/login");
   await retry(async () => {
     const result = await send("Runtime.evaluate", { expression: "location.origin", returnByValue: true });
     assert.equal(result.result.value, instance.origin);
   }, 12);
+  stage = "browser sign-in";
   const credentials = JSON.stringify({ json: { username: email, password } });
   const loggedIn = await send("Runtime.evaluate", {
     expression: `(async () => {
@@ -104,6 +107,7 @@ async function browserReview(instance) {
       return {ok:login.ok, role:(await session.json())?.result?.data?.json?.role};
     })()`, awaitPromise: true, returnByValue: true,
   });
+  assert.equal(loggedIn.exceptionDetails?.exception?.description, undefined, "Browser login request failed");
   assert.deepEqual(loggedIn.result.value, { ok: true, role: "admin" });
   for (const [route, expected] of [
     ["/monitoring/hosts", /主机监控|Host monitoring/i],
@@ -111,14 +115,14 @@ async function browserReview(instance) {
     ["/monitoring/links", /链路监控|Link monitoring/i],
     ["/monitoring/events", /异常事件|Events/i],
     ["/smart-balancing/groups", /设备组|Groups/i],
-    ["/smart-balancing/policy", /隔离出口|Isolated exit/i],
+    ["/smart-balancing/policy", /调度策略|Balancing policy/i],
     ["/smart-balancing/incidents", /容灾已关闭|resilience.*(?:off|disabled)/i],
   ]) {
     stage = "browser " + route;
     await navigate(instance.origin + route);
     await retry(async () => {
       const response = await send("Runtime.evaluate", {
-        expression: "({path:location.pathname, text:document.body?.innerText || '', alerts:[...document.querySelectorAll('[role=alert]')].map(x=>x.innerText).filter(Boolean)})",
+        expression: "({path:location.pathname, text:document.body?.innerText || '', alerts:[...document.querySelectorAll('[role=alert]')].map(x=>x.innerText).filter(Boolean), mode:document.querySelector('main select')?.value, modes:[...(document.querySelector('main select')?.options || [])].map(x=>x.value)})",
         returnByValue: true,
       });
       const visible = response.result.value;
@@ -127,6 +131,10 @@ async function browserReview(instance) {
       assert.deepEqual(visible.alerts, []);
       if (route.startsWith("/monitoring/")) assert.match(visible.text, /面板读取时间|Snapshot read at/i);
       if (route === "/monitoring/hosts") assert.match(visible.text, /phase06-old-node/);
+      if (route === "/smart-balancing/policy") {
+        assert.equal(visible.mode, "off");
+        assert.deepEqual(visible.modes, ["off", "shadow"]);
+      }
     }, 25);
     console.log("Browser fixture route passed " + route);
   }
@@ -180,7 +188,7 @@ try {
   assert.equal(docker("exec", restored.name, "sha256sum", "/data/installation.json"), identity);
   console.log("SQLite previous image, candidate and restored backup accepted the same administrator and legacy Agent identity.");
 } catch (error) {
-  const detail = error instanceof assert.AssertionError ? "assertion failed" : error.name;
+  const detail = error.message.split("\n")[0].replaceAll("%", "%25").slice(0, 300);
   console.log(`::error title=Phase 06 panel audit::${stage} (${detail})`);
   throw error;
 } finally {
