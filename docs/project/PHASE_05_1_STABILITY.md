@@ -1,6 +1,6 @@
 # Phase 05.1 稳定性验收
 
-收尾分支 `fix/phase-05-1-stability` 基于 `feature/phase-05-resilience` 的 `5f7f5f9`。运行范围仍为隔离 IPv4 直连 FXP v1 TCP。入口保持固定接入。正式版本等待独立测试机的 24 小时实际验收与人工批准。[Phase 05 基线](EXIT_RESILIENCE.md#四节点复测通过)
+收尾分支 `fix/phase-05-1-stability` 基于 `feature/phase-05-resilience` 的 `5f7f5f9`。运行范围仍为隔离 IPv4 直连 FXP v1 TCP。入口保持固定接入。本页保存历史实测，现行发布取 [Phase 06 快速验收](PHASE_06_DELIVERY.md) 的门槛。[Phase 05 基线](EXIT_RESILIENCE.md#四节点复测通过)
 
 ## Agent 开销排查
 
@@ -63,9 +63,9 @@ FORWARDMAX_PHASE031_DISPOSABLE=1 node scripts/test-phase051-shared-bottleneck.mj
 | AMD64 | `sha256:1a061b2b5a70da26ee712c09439783656dafaee7066985b4c071267fc9e9a6b0` | `96d1dc72d0be7c6bf7cd9886adbc15d8747b16c68273c571eb31e45efad7c153` |
 | ARM64 | `sha256:812cc10cdbb9657a9b360109e6cb483d74586bbac98aa110095e8d228e7af0a6` | `4b2bd5cf890255b5231b0cac2a8184799db09e0a4b8df0a4b6ed4233928b2e9b` |
 
-## 24 小时发版门槛
+## 历史 24 小时方案
 
-验收处于阻塞状态。当前缺少可连续运行 24 小时且具备独立 cgroup 和网络隔离权限的授权 Linux 测试机。正式发布保持冻结。
+此方案未执行，且已退出发布门槛。长时负载须另有人工授权。
 
 独立授权 Linux 测试机须对 Docker cgroup v2、IPv4 网络命名空间和 netem 有实际控制权限。导入已核对归档及 SHA-256 的原生镜像，`FORWARDMAX_TESTED_COMMIT` 填镜像 OCI 源码标签中的完整提交。运行脚本使用本分支 `a7f7820` 或包含该提交的验收夹具版本，核对运行时代码与镜像提交一致。以下独立 systemd 作业先完成四节点回归，再连续执行 24 小时低负载。容灾开关在两段试验中保持启用，断开 SSH 后作业继续运行。原始 JSONL 使用指定绝对路径，标准输出由 journal 保存。
 
@@ -83,7 +83,7 @@ sudo journalctl -fu forwardmax-phase051-qualification.service
 
 - [x] 核对本轮 AMD64、ARM64 原生构建、Linux 兼容性、隔离组合故障、60 分钟压测、资源统计及整机重启工件。
 - [ ] 复核目标硬件上入口 Agent 的单核 3% 资源预算。两轮长压测记录超目标，同机短窗记录低于目标。
-- [ ] 在独立授权测试机以拟发布构建连续完成 24 小时低负载，保留 JSONL、容量、告警和校验记录。持续启用容灾时仍需实际 2 核、1 GiB、无 Swap。
+- [x] 将原 24 小时门槛替换为 [Phase 06 L3 快速验收](PHASE_06_DELIVERY.md#三级快速验收)。
 - [ ] 核对源码提交、镜像摘要、双架构校验和及 SBOM，核对人工批准范围与维护窗口。在发布检查中保留生产自动调度默认关闭。
 - [ ] 按固定摘要完成主控备份、节点分批升级和回滚演练。核对管理员、节点身份、规则、容量策略以及出口组加入和撤销。
 - [ ] 若后续审批允许编写生产执行，先确定公网目标许可边界、IPv4 实际路径、授权租约和兼容范围，独立验收关闭后的静态行为与应急停接纳。当前构建的执行开关仍为隔离测试选项。

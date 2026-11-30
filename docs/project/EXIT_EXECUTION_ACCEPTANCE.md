@@ -13,7 +13,7 @@
 
 本地运行 FXP 实网回环和 Agent 测试、类型检查、SQLite 安装/注册回归、监控编码边界及规则监控回归。GitHub Actions 对 AMD64 和 ARM64 原生构建并在独立 Ubuntu AMD64 runner 上继续两入口、两出口和有效 2 核、1 GiB、无 Swap 验收。原有 120 条规则先完成 Phase 03.1 双协议独立计量和 netem 回归。另建两条专用 TCP 规则用于出口执行和排空验证，保留原来的 24 条 TCP 长连接。
 
-24 小时试验需可连续使用至少 27 小时的独立 Linux AMD64 运行机。运行机需提供 systemd、可写 cgroup v2、rootful Docker、`sudo -n`、`ip`、`tc`、`nsenter` 及 netem 所需内核模块。测试负载发生器位于资源组之外，主控及四个节点同属实际 2 核、1 GiB、无 Swap 的资源组。GitHub 托管单个作业上限为 6 小时。[GitHub Actions 作业限制](https://docs.github.com/en/actions/reference/limits#existing-system-limits)
+历史 24 小时方案需可连续使用至少 27 小时的独立 Linux AMD64 运行机。运行机需提供 systemd、可写 cgroup v2、rootful Docker、`sudo -n`、`ip`、`tc`、`nsenter` 及 netem 所需内核模块。测试负载发生器位于资源组之外，主控及四个节点同属实际 2 核、1 GiB、无 Swap 的资源组。GitHub 托管单个作业上限为 6 小时。[GitHub Actions 作业限制](https://docs.github.com/en/actions/reference/limits#existing-system-limits)
 
 从 `fix/exit-qualification` 选择通过原生构建的完整提交，下载该次工作流的 `tested-image-amd64` 工件，将归档与校验文件放在同一目录。进入对应提交的检出目录，校验工件后加载镜像。现有脚本会核对镜像的 OCI revision、镜像架构、有效限额、各容器的 cgroup 归属和网络地址族。[收尾验证流水线](https://github.com/mingeven/Forwardmax/actions?query=branch%3Afix%2Fexit-qualification)
 

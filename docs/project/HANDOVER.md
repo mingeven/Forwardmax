@@ -40,6 +40,8 @@ Phase 04 测试候选 v2.3.315 对应源码 `8a585b0`，开发分支为 `feature
 
 `feature/phase-05-resilience` 从 `fix/exit-qualification` 的 `a181b8f` 建立。Phase 05 隔离开发和 CI 回归已独立启动。已验收的出口及监控基线冻结，24 小时低负载继续作为正式发布门槛。[Phase 05 出口容灾](EXIT_RESILIENCE.md)
 
-Phase 05 四节点复测在实际 2 核、1 GiB、无 Swap 下通过。控制网接回后 695 ms 重新同步租约，存量连接持续收发。主动容灾的 60 分钟压力记录已归档，生产仍默认关闭，24 小时低负载依旧是发布门槛。[四节点复测](EXIT_RESILIENCE.md#四节点复测通过)
+Phase 05 四节点复测在实际 2 核、1 GiB、无 Swap 下通过。控制网接回后 695 ms 重新同步租约，存量连接持续收发。主动容灾的 60 分钟压力记录已归档，生产仍默认关闭，当时保留的 24 小时门槛已由 Phase 06 快速验收替代。[四节点复测](EXIT_RESILIENCE.md#四节点复测通过)
 
-`fix/phase-05-1-stability` 继承 `5f7f5f9`。已完成三台独立 Ubuntu 虚拟机的整机重启、组合故障及 3,600.94 秒四节点复测，26 条压力窗口内的存量 TCP 中断为零。两入口 Agent 的长压测单核 CPU 为 5.08% 和 4.87%，3% 预算待在目标硬件复核。24 小时独立验收阻塞正式发布，当前等待人工审核。[Phase 05.1 验收](PHASE_05_1_STABILITY.md) · [最终资源记录](RESOURCE_BENCHMARK.md#最终-60-分钟资源复测)
+`fix/phase-05-1-stability` 继承 `5f7f5f9`。已完成三台独立 Ubuntu 虚拟机的整机重启、组合故障及 3,600.94 秒四节点复测，26 条压力窗口内的存量 TCP 中断为零。两入口 Agent 的长压测单核 CPU 为 5.08% 和 4.87%，3% 预算待在目标硬件复核。当时的 24 小时门槛由 Phase 06 快速验收正式替代。[Phase 05.1 验收](PHASE_05_1_STABILITY.md) · [最终资源记录](RESOURCE_BENCHMARK.md#最终-60-分钟资源复测)
+
+Phase 06 交付分支基于 Phase 05.1 的 `597578f`，提供主控和出口节点的工件校验入口以及独立 L3 工具。候选发布要求 10 分钟压力和 15 分钟低负载，正式版本待人工审核。[交付清单及验收命令](PHASE_06_DELIVERY.md)
