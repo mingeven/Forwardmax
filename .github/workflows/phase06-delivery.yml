@@ -1,7 +1,6 @@
 name: Forwardmax Phase 06 delivery checks
 on:
-  push:
-    branches: [feature/phase-06-delivery]
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,6 +19,10 @@ jobs:
         with:
           node-version: "22"
           cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.13"
+          cache-dependency-path: agent/go.sum
       - run: pnpm install --frozen-lockfile
       - name: Exercise checksum gates, backup and delivery tooling
         run: |
@@ -39,6 +42,26 @@ jobs:
           sudo modprobe sch_prio
           sudo modprobe cls_u32
           sudo env PATH="$PATH" bash scripts/qualify-forwardmax.sh preflight
+      - name: Verify detached execution preserves failure evidence
+        run: |
+          set -euo pipefail
+          run=$(mktemp -d "$RUNNER_TEMP/qualification-smoke.XXXXXX")
+          sudo chown root:root "$run"
+          sudo cp -a scripts "$run/scripts"
+          sudo install -d -m 700 "$run/source"
+          sudo mv "$run/scripts" "$run/source/scripts"
+          printf 'sha256:%064d\n%040d\n2.3.315\n' 1 2 | sudo tee "$run/image-identity.txt" >/dev/null
+          printf '%064d  image.tar\n' 3 | sudo tee "$run/image.sha256" >/dev/null
+          printf '%040d\n' 4 | sudo tee "$run/fixture-source.txt" >/dev/null
+          sudo touch "$run/image-load.log" "$run/unit.txt"
+          if sudo systemd-run --wait --collect --quiet --property=RuntimeMaxSec=30s \
+            --setenv=DOCKER_HOST=unix:///run/forwardmax-fixture-absent.sock \
+            /bin/bash "$run/source/scripts/qualify-forwardmax.sh" _run "$run" "$(command -v node)"; then
+            echo 'Unexpected qualification success with deliberately absent Docker socket.' >&2
+            exit 1
+          fi
+          sudo jq -e '.terminal.check == "preflight" and .qualificationPassed == false and .workloadExit != 0' "$run/report.json"
+          sudo bash -c 'cd -- "$1" && sha256sum --check --strict SHA256SUMS' bash "$run"
       - name: Check Agent, monitoring, routing and migration contracts
         run: >-
           node --import tsx --test
@@ -53,4 +76,20 @@ jobs:
           client/src/components/hosts/HostLoad.test.tsx
           client/src/components/hosts/hostDisplay.test.ts
           client/src/components/hosts/HostAvailabilityHistory.test.tsx
+          scripts/client-delivery-plugin.test.ts
           shared/sidebarMenu.test.ts
+      - name: Sample Go heap in the focused Agent tests
+        working-directory: agent
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/phase06-heap"
+          go test . -run 'Test(Monitoring|GuardMonitoring|ResilientPresence)' \
+            -o "$RUNNER_TEMP/phase06-heap/agent.test" -memprofile "$RUNNER_TEMP/phase06-heap/heap.pprof"
+          go tool pprof -top -inuse_space -nodecount=12 "$RUNNER_TEMP/phase06-heap/agent.test" \
+            "$RUNNER_TEMP/phase06-heap/heap.pprof" | tee "$RUNNER_TEMP/phase06-heap/top.txt"
+          rm "$RUNNER_TEMP/phase06-heap/agent.test"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phase06-agent-heap
+          path: ${{ runner.temp }}/phase06-heap
+          if-no-files-found: error

@@ -60,10 +60,11 @@ test("bootstrap retries preserve identity, cache independent credentials and reu
   const shellPath = (value: string) => value.replace(/\\/g, "/");
   const key = "a".repeat(64), token = "b".repeat(64);
   const stateFile = path.join(config, "discovery.json");
-  const run = (mode = "", args: string[] = []) => spawnSync(bash!, ["-s", "--", key, ...args], {
+  const run = (mode = "", args: string[] = [], installerSha = "") => spawnSync(bash!, ["-s", "--", key, ...args], {
     input: harness, encoding: "utf8", timeout: 15000,
     env: { ...env, PANEL_URL: "https://panel.example.test", TEST_DIR: shellPath(directory),
       TEST_MODE: mode, TEST_KEY: key, TEST_TOKEN: token, FORWARDX_AGENT_PROXY: "", FORWARDX_INSTALL_MIMIC: "ask",
+      FORWARDMAX_NODE_INSTALLER_SHA256: installerSha,
       FORWARDX_DISCOVERY_CONFIG_DIR: shellPath(config), FORWARDX_DISCOVERY_LEGACY_CONFIG_DIR: shellPath(path.join(directory, "legacy")) },
   });
   try {
@@ -71,6 +72,11 @@ test("bootstrap retries preserve identity, cache independent credentials and reu
       assert.notEqual(run(mode).status, 0);
       assert.equal(fs.existsSync(stateFile), false, "failed downloads must not reserve an identity");
     }
+    const forged = run("", [], "0".repeat(64));
+    assert.notEqual(forged.status, 0);
+    assert.match(forged.stdout, /SHA-256/);
+    assert.equal(fs.existsSync(stateFile), false, "a checksum mismatch must stop before enrollment");
+    assert.equal(fs.existsSync(path.join(directory, "requests")), false);
     assert.notEqual(run("response-failure").status, 0);
     const initial = JSON.parse(fs.readFileSync(stateFile, "utf8"));
     assert.match(initial.registrationId, /^[a-f0-9]{64}$/);

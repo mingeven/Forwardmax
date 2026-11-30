@@ -37,6 +37,7 @@ export const clientRoutes = [
   { path: "/smart-balancing/capacity", page: "SmartBalancing", dashboard: true, admin: true },
   { path: "/smart-balancing/policy", page: "SmartBalancing", dashboard: true, admin: true },
   { path: "/smart-balancing/logs", page: "SmartBalancing", dashboard: true, admin: true },
+  { path: "/smart-balancing/incidents", page: "SmartBalancing", dashboard: true, admin: true },
   { path: "/operations", page: "Operations", dashboard: true, admin: true },
   { path: "/custom-pages/", page: "CustomSidebarPage", dashboard: true, prefix: true },
 ] as const;
