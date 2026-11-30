@@ -374,3 +374,7 @@ sudo scripts/forwardmax-delivery.sh --candidate upgrade "$BUNDLE" "$REVIEWED_SUM
 # 使用升级日志给出的备份编号恢复
 sudo scripts/forwardmax-delivery.sh rollback "$BACKUP_ID"
 ```
+
+## 公网 IPv4 出口灰度
+
+面板、Agent 和 FXP 的授权配置、固定工件安装、节点接入、紧急停止和回滚统一见灰度指南。新装或升级后，实际出口调度仍默认关闭。[公网 IPv4 灰度操作指南](PUBLIC_EXIT_ROLLOUT.md)
