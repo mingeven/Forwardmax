@@ -36,8 +36,11 @@ jobs:
           evidence="$RUNNER_TEMP/panel-help"
           mkdir "$evidence"
           printf 'source=%s\n' "$SOURCE" > "$evidence/help-review.txt"
+          command -v google-chrome || command -v chromium
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium)"
           node scripts/test-panel-help.mjs forwardmax:ci "$evidence" | tee -a "$evidence/help-review.txt"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: panel-help-review
           path: ${{ runner.temp }}/panel-help/

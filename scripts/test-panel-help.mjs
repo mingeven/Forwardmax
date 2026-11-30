@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -40,14 +41,29 @@ try {
   await rpc("users.create", { ...reader, name: "文档读者" });
 
   stage = "start Chromium";
+  const probe = createServer();
+  await new Promise((resolve, reject) => { probe.once("error", reject); probe.listen(0, "127.0.0.1", resolve); });
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  let startupError = "";
   browser = spawn(process.env.CHROME_BIN || "google-chrome", [
-    "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking",
+    "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking", "--disable-gpu",
     "--no-first-run", "--no-proxy-server", "--lang=zh-CN", "--remote-debugging-address=127.0.0.1",
-    "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank",
-  ], { stdio: "ignore" });
-  browser.on("error", () => {});
-  const port = await retry(() => readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0], 12);
-  const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
+    "--remote-debugging-port=" + port, "--user-data-dir=" + profile, "about:blank",
+  ], { stdio: ["ignore", "ignore", "pipe"] });
+  browser.stderr.on("data", data => { startupError = (startupError + data).slice(-1500); });
+  browser.once("error", error => { startupError = error.message; });
+  let targets;
+  try {
+    targets = await retry(async () => {
+      const response = await fetch("http://127.0.0.1:" + port + "/json/list", { signal: AbortSignal.timeout(1000) });
+      assert.ok(response.ok);
+      return response.json();
+    }, 20, 200);
+  } catch (error) {
+    const detail = startupError.trim().split("\n").find(line => /error|failed|ENOENT/i.test(line));
+    throw new Error(detail || error.message);
+  }
   ws = new WebSocket(targets.find(target => target.type === "page").webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
   let next = 0;
