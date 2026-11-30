@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
@@ -40,14 +41,29 @@ try {
   await rpc("users.create", { ...reader, name: "文档读者" });
 
   stage = "start Chromium";
+  const probe = createServer();
+  await new Promise((resolve, reject) => { probe.once("error", reject); probe.listen(0, "127.0.0.1", resolve); });
+  const port = probe.address().port;
+  await new Promise(resolve => probe.close(resolve));
+  let startupError = "";
   browser = spawn(process.env.CHROME_BIN || "google-chrome", [
-    "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking",
+    "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking", "--disable-gpu",
     "--no-first-run", "--no-proxy-server", "--lang=zh-CN", "--remote-debugging-address=127.0.0.1",
-    "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank",
-  ], { stdio: "ignore" });
-  browser.on("error", () => {});
-  const port = await retry(() => readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0], 12);
-  const targets = await (await fetch("http://127.0.0.1:" + port + "/json/list")).json();
+    "--remote-debugging-port=" + port, "--user-data-dir=" + profile, "about:blank",
+  ], { stdio: ["ignore", "ignore", "pipe"] });
+  browser.stderr.on("data", data => { startupError = (startupError + data).slice(-1500); });
+  browser.once("error", error => { startupError = error.message; });
+  let targets;
+  try {
+    targets = await retry(async () => {
+      const response = await fetch("http://127.0.0.1:" + port + "/json/list", { signal: AbortSignal.timeout(1000) });
+      assert.ok(response.ok);
+      return response.json();
+    }, 20, 200);
+  } catch (error) {
+    const detail = startupError.trim().split("\n").find(line => /error|failed|ENOENT/i.test(line));
+    throw new Error(detail || error.message);
+  }
   ws = new WebSocket(targets.find(target => target.type === "page").webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
   let next = 0;
@@ -69,7 +85,7 @@ try {
   });
   async function evaluate(expression) {
     const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
-    assert.ok(!result.exceptionDetails, "browser evaluation failed");
+    assert.ok(!result.exceptionDetails, result.exceptionDetails?.exception?.description?.split("\n")[0] || "browser evaluation failed");
     return result.result.value;
   }
   async function eventually(expression) {
@@ -111,9 +127,11 @@ try {
   assert.equal(await signIn(admin), "admin");
 
   stage = "desktop sidebar, chapter navigation and offline documentation";
-  await visit("/help");
-  await eventually(`!!document.querySelector("[data-help-center] #getting-started")`);
-  await eventually(`!!document.querySelector('[data-sidebar="menu-button"][href="/help"]')`);
+  await visit("/");
+  const helpButton = `Array.from(document.querySelectorAll('[data-sidebar="menu-button"]')).find(button => /帮助文档|Help documentation/.test(button.textContent))`;
+  await eventually("!!(" + helpButton + ")");
+  await evaluate(helpButton + ".click()");
+  await eventually(`location.pathname === "/help" && !!document.querySelector("[data-help-center] #getting-started")`);
   await eventually(`document.querySelectorAll('nav[aria-label="章节导航"] a').length === 9 && document.documentElement.classList.contains("light")`);
   await screenshot("help-desktop.png");
   await evaluate(`document.querySelector('nav[aria-label="章节导航"] a[href="#balancing"]').click()`);
@@ -134,10 +152,12 @@ try {
   await visit("/help#public-ipv4-grant");
   await eventually(`location.hash === "#public-ipv4-grant" && !!document.querySelector("#public-ipv4-grant")`);
 
-  stage = "dark theme and mobile layout";
-  await evaluate(`document.querySelector('button[aria-label="切换主题"],button[aria-label="Toggle theme"]').click()`);
+  stage = "dark theme";
+  await evaluate(`document.querySelector('button[aria-label="切换主题"],button[aria-label="Toggle Theme" i]').click()`);
   await eventually(`document.documentElement.classList.contains("dark")`);
   await screenshot("help-dark.png");
+
+  stage = "mobile layout and return to top";
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true, screenWidth: 390, screenHeight: 844 });
   await eventually(`!!document.querySelector('select[aria-label="移动端章节"]')?.checkVisibility()`);
   await evaluate(`(() => {
@@ -151,7 +171,7 @@ try {
   await screenshot("help-mobile.png");
 
   stage = "authenticated reader and admin-only controls";
-  await evaluate("fetch('/api/trpc/auth.logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>r.ok)");
+  assert.equal(await evaluate("fetch('/api/trpc/auth.logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>r.ok)"), true);
   await visit("/login");
   await eventually(`location.pathname === "/login"`);
   assert.equal(await signIn(reader), "user");
@@ -161,7 +181,7 @@ try {
   assert.equal(authorization, 403);
   console.log("PASS: sidebar, anonymous and user access, chapters, search, clipboard, themes, mobile and local help");
 } catch (error) {
-  console.error("Help check failed at " + stage + ": " + String(error.message).split("\n")[0]);
+  console.error("::error title=Help browser test::" + (stage + ": " + String(error.message).split("\n")[0]).replaceAll("%", "%25"));
   process.exitCode = 1;
 } finally {
   ws?.close();
