@@ -36,7 +36,7 @@ Phase 05.1 已通过的 60 分钟证据继续保留。24 小时运行不再是�
 
 项目优先使用隔离的 GitHub Actions AMD64 runner。手工复现可使用现有独立授权 Linux AMD64 测试机，例如 Ubuntu 22.04 或 24.04。需要系统级 systemd、rootful Docker、可写 cgroup v2、两核以上及至少 1.5 GiB 可用内存。测试组实际限制为两核、1 GiB、无 Swap；额外内存供宿主及负载发送端使用。安装 Node.js 22、Python 3.9 或以上、Git、iproute2、sudo 和内核现有的 netem/prio/u32 支持。确认此主机无现有业务，且测试网段 `198.18.93.0/24` 与 `198.18.94.0/24` 空闲。预检拒绝运行中的 Docker 容器及冲突路由，并核对实际可用的资源和故障注入能力。
 
-从同一 GitHub Actions 运行下载 `tested-image-amd64` 和候选元数据。根据 `amd64.sha256`、`amd64.identity.json` 记录审核过的归档 SHA、OCI 源码 SHA 和面板版本。检出审核过的夹具提交，与镜像相同的源码提交可同时用于两个 SHA 参数。归档使用含 `forwardmax:ci` 标签的原始 `amd64.tar`。以下入口会验证哈希、版本、源码祖先及产品路径差异，再以独立 systemd 单元运行。
+从验收使用的 GitHub Actions 运行下载 `tested-image-amd64`。根据 `amd64.sha256`、`amd64.identity.json` 记录审核过的归档 SHA、OCI 源码 SHA 和面板版本。检出审核过的夹具提交，与镜像相同的源码提交可同时用于两个 SHA 参数。归档使用含 `forwardmax:ci` 标签的原始 `amd64.tar`。以下入口会验证哈希、版本、源码祖先及产品路径差异，再以独立 systemd 单元运行。
 
 ```bash
 sudo scripts/qualify-forwardmax.sh start --dedicated-test-host \
@@ -60,8 +60,17 @@ sudo bash -c 'cd -- "$1" && sha256sum --check --strict SHA256SUMS' bash "$RUN_DI
 - [x] 冻结既有数据面和监控机制，核对生产关闭、隔离范围、租约和回退。
 - [x] 提供主控和 Agent 工件校验入口、网络预检及独立 L3 入口。
 - [x] 整理新装、升级、备份、恢复、卸载、回滚、日常操作和排障说明。
-- [ ] 核对最终 CI 工件与候选交付清单。
-- [ ] 完成 L3 的 10 分钟压力、15 分钟低负载及资源趋势复核。
-- [ ] 核对候选版 OCI 注册表索引摘要、清单、版本和双架构 SBOM。正式版另经人工批准。
+- [x] 原生 AMD64、ARM64 构建和兼容性、L1 检查、L2 浏览器与 SQLite 复测通过。
+- [x] L3 压力和低负载通过，实际 cgroup 2 核、1 GiB、无 Swap。
+- [x] 发布隔离试用候选版，核对标签、OCI 索引摘要、双架构工件、SBOM 和 SHA256。正式版等待人工批准。
 
 [部署和版本运维](DEPLOYMENT.md#phase-06-校验安装与运维) · [故障处理](USER_MANUAL.md#出口设备组与故障处置) · [自有发布流程](SELF_HOSTED_RELEASE.md)
+
+
+## 2026-11-30 快速验收及候选发布
+
+- 候选标签 `v2.3.315-phase06-rc.ed83aeab` 对应源码 `ed83aeabe3771b9d40f8306e5d2ea6e8686d2440`。两个平台的 OCI 配置均与该提交、面板版本匹配，L3 使用的 AMD64 镜像配置摘要与注册表完全一致。浏览器复测修订仅涉及夹具，发布作业复用原构建镜像、SBOM 和已通过 L3 的原始记录。[候选 Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.315-phase06-rc.ed83aeab) · [原生构建和 L3](https://github.com/mingeven/Forwardmax/actions/runs/46349066237/job/141619582012) · [浏览器和 SQLite 复测](https://github.com/mingeven/Forwardmax/actions/runs/46350847493) · [发布作业](https://github.com/mingeven/Forwardmax/actions/runs/46353586072)
+- 两入口、两出口的 IPv4 隔离环境验证 120 条独立规则计量、24 路业务和 2 条专项 TCP、7 Mbps 至 12 Mbps 突增、实际出口分配、故障排空和恢复、共享容量防超配、全出口故障拒绝新连接、主控离线及恢复。600.06 秒压力与 925.74 秒低负载均无监测中的健康长连接中断，也未观察到 OOM。低负载完成 12 轮连接创建与释放并继续监测 4 条连接。[原始 JSONL](https://github.com/mingeven/Forwardmax/releases/download/v2.3.315-phase06-rc.ed83aeab/phase06-acceptance.jsonl) · [资源与趋势](RESOURCE_BENCHMARK.md#phase-06-快速验收)
+- 真实 netem 拥塞预警实测 0.537 秒和 2.326 秒，持续异常确认 1.574 秒和 3.361 秒。四次试验含两次拥塞、两次未拥塞，样本内无误报或漏报。7 至 12 Mbps 健康突增独立核对了对应告警分类。[验收摘要](https://github.com/mingeven/Forwardmax/releases/download/v2.3.315-phase06-rc.ed83aeab/phase06-report.json) · [原始记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.315-phase06-rc.ed83aeab/phase06-acceptance.jsonl)
+
+镜像使用 `ghcr.io/mingeven/forwardmax@sha256:4131e3e555fa6354309ca8e21aa0fd1e9a1449b255887418c822a14ed362b4c5`，审核清单 `SHA256SUMS` 的 SHA-256 为 `de483764ae39f1b721ce13a5b0d3f4df4b00ee6d49605044ab3072c27066496e`。原始 JSONL 的 SHA-256 为 `80c99437292578fc2c3030a1c2726b189296142ddce8640c96b2780408780643`。[发布校验清单](https://github.com/mingeven/Forwardmax/releases/download/v2.3.315-phase06-rc.ed83aeab/SHA256SUMS) · [候选安装及回滚命令](DEPLOYMENT.md#安装候选版)

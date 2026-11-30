@@ -194,3 +194,20 @@ Agent 以短时缓存减少重复读取规则清单，FXP 仅查询规则涉及�
 | 各容器 FXP 进程合计 | 4.08–5.11% | 峰值 41.96–47.70 MiB | — | — |
 
 两入口 Agent 的平均 CPU 仍超过设计预算。峰值 RSS 和单独的监控请求体符合原设计目标。控制接口总量还包含策略、认证和协议开销。Guard 运行在 Agent 进程内，独立的 CPU 与 RSS 不可用。现行短验收和后续灰度的资源口径见 [Phase 06](PHASE_06_DELIVERY.md)。
+
+
+## Phase 06 快速验收
+
+候选源码 `ed83aeabe3771b9d40f8306e5d2ea6e8686d2440` 在同一 AMD64 隔离 runner 依次完成 600.06 秒压力和 925.74 秒低负载。四个节点和 SQLite 主控纳入实际 cgroup 配额 `cpu.max=200000 100000`、`memory.max=1073741824`、`memory.swap.max=0`。负载发送端和 runner 系统服务位于测量组之外。组内累计内存峰值 667.5 MiB，未观察到 OOM。压力 20 个样本，低负载 15 个样本，按进程集合连续区间计算 CPU。面板主动重启的样本边界已单独记录。[CI](https://github.com/mingeven/Forwardmax/actions/runs/46349066237/job/141619582012) · [原始数据](https://github.com/mingeven/Forwardmax/releases/download/v2.3.315-phase06-rc.ed83aeab/phase06-acceptance.jsonl)
+
+| 指标 | 压力 | 低负载 |
+| --- | --- | --- |
+| 两入口 Agent 单核 CPU | 4.04%、3.96% | 1.46%、1.35% |
+| 两入口 Agent RSS 峰值 | 40.83、40.91 MiB | 40.81、40.82 MiB |
+| 两入口 Agent 文件描述符，首尾值 | 65 → 65、65 → 65 | 60 → 60、58 → 57 |
+| 两入口监控正文 | 75.85、72.91 Kbps | 74.27、72.87 Kbps |
+| 两入口完整控制接口流量 | 373.38、285.82 Kbps | 193.85、188.76 Kbps |
+| SQLite 主库增长，WAL 持平 | 232 KiB | 224 KiB |
+| 监测的健康 TCP 中断 | 0 | 0 |
+
+Agent 单核 3% 为参考目标，压力阶段超出，低负载达到。低负载额外完成 12 轮专项连接创建及释放，采样窗口内未观察到 Agent 文件描述符异常增长。Go 堆剖析来自 L1 Agent 定向测试。完整资源摘要分别列出各节点的 Agent、GOST、FXP 和主控进程，进程内 Guard 的用量计入 Agent。短程数据的结论限于本次窗口。[完整资源摘要](https://github.com/mingeven/Forwardmax/releases/download/v2.3.315-phase06-rc.ed83aeab/phase06-report.json) · [Go 堆剖析工件](https://github.com/mingeven/Forwardmax/actions/runs/46349066237)

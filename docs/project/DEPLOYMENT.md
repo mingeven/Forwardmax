@@ -352,9 +352,15 @@ sudo curl -fsS --unix-socket "$FXP_SOCKET" http://localhost/tcp-exit-faults
 
 ### 安装候选版
 
-候选包仅供授权隔离环境。使用发布报告的候选标签 `RELEASE_TAG`、包内面板版本 `VERSION` 和独立审核过的清单摘要 `REVIEWED_SUMS`，从可信项目源码执行。
+候选包用于授权隔离环境。以下命令固定候选源码和发布校验清单。在授权共享代理部署中，事先设置 `PANEL_DOMAIN`、`BIND_IPV4` 和 `ADMIN_SOURCE_IPV4`。升级后记录输出的备份编号。[候选验收](PHASE_06_DELIVERY.md#2026-11-30-快速验收及候选发布)
 
 ```bash
+RELEASE_TAG=v2.3.315-phase06-rc.ed83aeab
+VERSION=2.3.315
+REVIEWED_SUMS=de483764ae39f1b721ce13a5b0d3f4df4b00ee6d49605044ab3072c27066496e
+git clone --depth 1 --branch "$RELEASE_TAG" https://github.com/mingeven/Forwardmax.git Forwardmax-phase06
+cd Forwardmax-phase06
+test "$(git rev-parse HEAD)" = ed83aeabe3771b9d40f8306e5d2ea6e8686d2440 || exit 1
 BUNDLE="$(mktemp -d)"
 for file in SHA256SUMS forwardmax-release.json "forwardmax-source-$VERSION.tar.gz"; do
   curl -4fsSL --proto '=https' --proto-redir '=https' --retry 3 \
