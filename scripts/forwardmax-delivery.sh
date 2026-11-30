@@ -37,7 +37,7 @@ case "${1:-}" in
     verify_asset forwardmax-release.json
     manifest="$work/forwardmax-release.json"
     [[ $(jq -er '.channel' "$manifest") == "$channel" ]] ||
-      fail 'Release channel mismatch. Use --candidate explicitly for a reviewed candidate in an isolated environment.'
+      fail 'Release channel mismatch. Use --candidate explicitly for a reviewed candidate deployment.'
     version=$(jq -er '.panel_version' "$manifest")
     revision=$(jq -er '.source_sha' "$manifest")
     image=$(jq -er '.image' "$manifest")

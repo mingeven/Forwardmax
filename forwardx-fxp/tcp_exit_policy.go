@@ -11,11 +11,12 @@ import (
 // The control socket supplies admission limits for new TCP sessions only.
 // A lease expiring or a node being drained never closes an admitted session.
 type tcpExitPolicyInput struct {
-	LeaseSeconds int                   `json:"leaseSeconds"`
-	Rules        []tcpExitRule         `json:"rules"`
-	Exits        []tcpExitLimit        `json:"exits"`
-	Upstreams    map[string]int        `json:"upstreams"`
-	Resilience   *exitResiliencePolicy `json:"resilience,omitempty"`
+	LeaseSeconds    int                   `json:"leaseSeconds"`
+	AuthorizationID string                `json:"authorizationId,omitempty"`
+	Rules           []tcpExitRule         `json:"rules"`
+	Exits           []tcpExitLimit        `json:"exits"`
+	Upstreams       map[string]int        `json:"upstreams"`
+	Resilience      *exitResiliencePolicy `json:"resilience,omitempty"`
 }
 
 type tcpExitRule struct {
@@ -37,6 +38,8 @@ type tcpExitHealth struct {
 }
 
 type tcpExitAdmission struct {
+	productionGrant *productionExitGrant
+	productionScope *productionExitScope
 	mu              sync.Mutex
 	until           time.Time
 	rules           map[int]tcpExitRule
@@ -70,7 +73,7 @@ func (a *tcpExitAdmission) replace(input tcpExitPolicyInput, entries map[int]*en
 }
 
 func (a *tcpExitAdmission) replaceAt(input tcpExitPolicyInput, entries map[int]*entryRuntime, restoredUntil time.Time) error {
-	if len(input.Rules) == 0 && len(input.Exits) == 0 && input.LeaseSeconds == 0 && len(input.Upstreams) == 0 && input.Resilience == nil {
+	if len(input.Rules) == 0 && len(input.Exits) == 0 && input.LeaseSeconds == 0 && len(input.Upstreams) == 0 && input.Resilience == nil && input.AuthorizationID == "" {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if a.cachePath != "" && a.rules != nil {
@@ -88,8 +91,16 @@ func (a *tcpExitAdmission) replaceAt(input tcpExitPolicyInput, entries map[int]*
 		a.autonomous = false
 		return nil
 	}
-	if input.Resilience != nil && (!exitResilienceEnabled() || !input.Resilience.valid()) {
-		return errors.New("invalid isolated TCP exit resilience policy")
+	production := a.productionScope != nil
+	if production {
+		if productionExitStopped() || a.productionGrant.AuthorizationID != input.AuthorizationID || input.Resilience == nil {
+			return errors.New("TCP exit policy is outside the production authorization")
+		}
+	} else if input.AuthorizationID != "" {
+		return errors.New("unauthorized production exit policy")
+	}
+	if input.Resilience != nil && ((!production && !exitResilienceEnabled()) || !input.Resilience.valid()) {
+		return errors.New("invalid TCP exit resilience policy")
 	}
 	if input.LeaseSeconds < 1 || input.LeaseSeconds > 120 || len(input.Rules) == 0 || len(input.Rules) > 512 ||
 		len(input.Exits) == 0 || len(input.Exits) > 32 || len(input.Upstreams) > 32 {
@@ -103,7 +114,8 @@ func (a *tcpExitAdmission) replaceAt(input tcpExitPolicyInput, entries map[int]*
 	addresses := make(map[string]bool, len(input.Exits))
 	for _, exit := range input.Exits {
 		addr, err := netip.ParseAddrPort(exit.Address)
-		if err != nil || !isolatedExitIPv4(addr.Addr()) || addr.Port() == 0 ||
+		allowed := production && a.productionScope.permitsExit(exit.Address) || !production && isolatedExitIPv4(addr.Addr())
+		if err != nil || !allowed || addr.Port() == 0 ||
 			addr.String() != exit.Address || addresses[exit.Address] || exit.Limit < 0 || exit.Limit > 100000 ||
 			exit.Weight < 1 || exit.Weight > 100 || exit.Priority < 0 || exit.Priority > 100 {
 			return errors.New("invalid isolated IPv4 exit limit")
@@ -123,8 +135,9 @@ func (a *tcpExitAdmission) replaceAt(input tcpExitPolicyInput, entries map[int]*
 			return errors.New("TCP exit policy requires an existing FXP v1 entry")
 		}
 		target, err := netip.ParseAddr(entry.cfg.TargetIP)
-		if err != nil || !isolatedExitIPv4(target) {
-			return errors.New("TCP exit policy requires an isolated IPv4 rule target")
+		if err != nil || (production && !a.productionScope.permitsTarget(rule.ID, entry.cfg.TargetIP, entry.cfg.TargetPort)) ||
+			(!production && !isolatedExitIPv4(target)) {
+			return errors.New("TCP exit policy target is outside the IPv4 scope")
 		}
 		if rule.LockExit != "" && (!addresses[rule.LockExit] || entry.tcpExits[rule.LockExit].Host == "") {
 			return errors.New("locked exit is outside the configured rule")
@@ -230,6 +243,9 @@ func (a *tcpExitAdmission) acquire(entry *entryRuntime, excluded map[string]bool
 		}
 		return exitEndpoint{}, "", nil, true, nil, errNoTCPExit
 	}
+	if a.productionScope != nil && !a.productionScope.permitsTarget(entry.cfg.RuleID, entry.cfg.TargetIP, entry.cfg.TargetPort) {
+		return exitEndpoint{}, "", nil, true, nil, errNoTCPExit
+	}
 	autonomous := !now.Before(a.until)
 	if autonomous && (a.resilience == nil || !now.Before(a.until.Add(time.Duration(a.resilience.AutonomySeconds)*time.Second))) {
 		return exitEndpoint{}, "", nil, true, nil, errNoTCPExit
@@ -332,7 +348,7 @@ func dialAdmittedSecureHello(entry *entryRuntime, selector *exitEndpointSelector
 			return nil, nil, exitEndpoint{}, nil, err
 		}
 		if !enabled {
-			if len(excluded) > 0 {
+			if len(excluded) > 0 || !entry.admission.productionScope.permitsStatic(entry) {
 				return nil, nil, exitEndpoint{}, nil, errNoTCPExit
 			}
 			conn, sec, endpoint, err := dialSelectedSecureHello(selector, cfg, selectionKey, hello)

@@ -5810,6 +5810,8 @@
   "转发规则运行异常": "Forwarding rule runtime problem",
   "业务流量增长": "Business traffic increase",
   "隔离出口容灾已关闭": "Isolated exit resilience is off",
+  "出口容灾已关闭": "Exit resilience is off",
+  "生产出口执行": "Authorized production exit execution",
   "当前异常": "Current incidents",
   "等待入口报告": "Waiting for an entry report",
   "配置规则": "Configured rules",

@@ -31,9 +31,9 @@ export default function ExitIncidents() {
   const audit = trpc.smartBalancing.exitPolicyAudit.useQuery(undefined, { enabled: query.data?.available === true, refetchInterval: 30_000 });
   if (query.error) return <p role="alert" className="text-destructive">{query.error.message}</p>;
   if (!query.data) return <p className="text-sm text-muted-foreground">{t("加载中")}</p>;
-  if (!query.data.available) return <p className="text-sm text-muted-foreground">{t("隔离出口容灾已关闭")}</p>;
+  if (!query.data.available) return <p className="text-sm text-muted-foreground">{t("出口容灾已关闭")}</p>;
   return <div className="space-y-4">
-    {query.data.entries.length === 0 && <p className="text-sm text-muted-foreground">{t("隔离出口容灾已关闭")}</p>}
+    {query.data.entries.length === 0 && <p className="text-sm text-muted-foreground">{t("出口容灾已关闭")}</p>}
     {query.data.incidents.length > 0 && <Card>
       <CardHeader><CardTitle className="text-base">{t("当前异常")}</CardTitle></CardHeader>
       <CardContent className="divide-y">{query.data.incidents.map(row => <div className="space-y-1 py-2 text-sm" key={`${row.tunnelId}:${row.type}:${row.hostId}:${row.ruleIds.join(",")}`}>

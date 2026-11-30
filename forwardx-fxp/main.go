@@ -34,6 +34,7 @@ import (
 type helloFrame struct {
 	Network                  string `json:"network"`
 	RequireExitReady         bool   `json:"requireExitReady,omitempty"`
+	ExitAuthorizationID      string `json:"exitAuthorizationId,omitempty"`
 	TargetIP                 string `json:"targetIp"`
 	TargetPort               int    `json:"targetPort"`
 	TunnelID                 int    `json:"tunnelId"`
@@ -141,7 +142,7 @@ const (
 	fxpUDPIdleTimeout    = 5 * time.Minute
 	fxpProtocolSampleMax = 512
 	fxpMasterContext     = "forwardx-fxp-v2 master"
-	fxpRuntimeVersion    = "2.2.124"
+	fxpRuntimeVersion    = "2.2.125"
 	fxpFallbackRetry     = 5 * time.Second
 	fxpFallbackDial      = 3 * time.Second
 	fxpShutdownDrain     = 5 * time.Second
@@ -1962,15 +1963,18 @@ func handleExitBusiness(sec *secureConn, cfg config, startupComplete func()) err
 	if startupComplete != nil {
 		startupComplete()
 	}
-	if hello.Network == exitProbeNetwork || hello.RequireExitReady {
-		if !exitResilienceEnabled() || (cfg.TransportVersion != "" && cfg.TransportVersion != "v1") || hello.TunnelID != cfg.TunnelID {
-			return errors.New("isolated exit resilience unavailable")
+	if hello.Network == exitProbeNetwork || hello.RequireExitReady || hello.ExitAuthorizationID != "" {
+		grant := fxpExitProductionGrant()
+		production := grant.scope(cfg.TunnelID) != nil && hello.ExitAuthorizationID == grant.AuthorizationID
+		isolated := hello.ExitAuthorizationID == "" && exitResilienceEnabled()
+		if (!production && !isolated) || (cfg.TransportVersion != "" && cfg.TransportVersion != "v1") || hello.TunnelID != cfg.TunnelID {
+			return errors.New("exit resilience unavailable for this tunnel authorization")
 		}
 		if hello.Network == exitProbeNetwork {
 			return writeSecureHello(sec, []byte(exitProbeNetwork))
 		}
-		if !validResilientTarget(hello) {
-			return errors.New("resilient TCP requires an isolated IPv4 target")
+		if !hello.RequireExitReady || (isolated && !validResilientTarget(hello)) {
+			return errors.New("resilient TCP requires an authorized IPv4 target")
 		}
 	}
 	if hello.TargetIP == "" {
@@ -1978,6 +1982,12 @@ func handleExitBusiness(sec *secureConn, cfg config, startupComplete func()) err
 	}
 	if hello.TargetPort <= 0 {
 		hello.TargetPort = cfg.TargetPort
+	}
+	if scope := fxpExitProductionGrant().scope(cfg.TunnelID); scope != nil &&
+		(cfg.TransportVersion == "" || cfg.TransportVersion == "v1") && strings.ToLower(hello.Network) != "udp" {
+		if hello.Network != "tcp" || hello.TunnelID != cfg.TunnelID || !scope.permitsTarget(hello.RuleID, hello.TargetIP, hello.TargetPort) {
+			return errors.New("target is outside the production TCP tunnel whitelist")
+		}
 	}
 	if !hello.ProxyProtocolExitReceive {
 		hello.ProxySourceIP = ""

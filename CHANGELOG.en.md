@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.316] - 2026-11-30
+
+### Authorized public IPv4 exits
+
+- Gate FXP v1 TCP exit selection on an operator grant and per-port allowlists. Disabled by default.
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [Unreleased]
 
 ## [2.3.315] - 2026-11-28

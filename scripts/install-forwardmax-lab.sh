@@ -14,6 +14,7 @@ configure_compose() {
   local manifest=lab-panel.compose.yml
   if [[ "$mode" == shared ]]; then manifest=lab-panel.shared.compose.yml; fi
   compose=("${docker_cli[@]}" compose --project-name forwardmax-lab --project-directory "$lab" --env-file "$lab/lab.env" -f "$lab/$manifest")
+  if [[ -f "$lab/production-exit.override.yml" ]]; then compose+=(-f "$lab/production-exit.override.yml"); fi
 }
 
 usage() {

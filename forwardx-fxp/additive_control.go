@@ -130,9 +130,13 @@ func newAdditiveFXPRuntime(done <-chan struct{}, cfg config) (*additiveFXPRuntim
 	cfg = normalizeConfig(cfg)
 	runtime := &additiveFXPRuntime{cfg: cfg, done: done, current: make(map[int]*entryRuntime)}
 	if cfg.Role == "entry-group" {
-		if os.Getenv("FORWARDMAX_ISOLATED_EXIT_EXECUTION") == "1" {
-			runtime.admission = &tcpExitAdmission{}
-			if exitResilienceEnabled() && cfg.ControlSocket != "" {
+		grant := fxpExitProductionGrant()
+		scope := grant.scope(cfg.TunnelID)
+		isolated := os.Getenv("FORWARDMAX_PRODUCTION_EXIT_AUTH_FILE") == "" &&
+			os.Getenv("FORWARDMAX_ISOLATED_EXIT_EXECUTION") == "1"
+		if isolated || (scope != nil && cfg.TransportVersion == "v1") {
+			runtime.admission = &tcpExitAdmission{productionGrant: grant, productionScope: scope}
+			if runtime.exitResilienceEnabled() && cfg.ControlSocket != "" {
 				runtime.admission.cachePath = cfg.ControlSocket + ".exit-policy.json"
 				runtime.admission.configureBootFence(cfg.TunnelID)
 			}
@@ -154,6 +158,10 @@ func newAdditiveFXPRuntime(done <-chan struct{}, cfg config) (*additiveFXPRuntim
 		runtime.cfg.udpTargetsLive.set(cfg.UDPTargets)
 	}
 	return runtime, nil
+}
+
+func (runtime *additiveFXPRuntime) exitResilienceEnabled() bool {
+	return runtime.admission != nil && (runtime.admission.productionScope != nil || exitResilienceEnabled())
 }
 
 func (runtime *additiveFXPRuntime) attachAdmission(entry *entryRuntime) {
@@ -236,7 +244,7 @@ func (runtime *additiveFXPRuntime) apply(next config) error {
 }
 
 func (runtime *additiveFXPRuntime) ServeHTTP(w http.ResponseWriter, request *http.Request) {
-	if request.Method == http.MethodGet && request.URL.Path == "/tcp-exit-faults" && runtime.admission != nil && exitResilienceEnabled() {
+	if request.Method == http.MethodGet && request.URL.Path == "/tcp-exit-faults" && runtime.exitResilienceEnabled() {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(runtime.admission.reportResilience())
 		return
@@ -326,7 +334,7 @@ func runControlledFXP(done <-chan struct{}, cfg config) error {
 	}
 	server := &http.Server{Handler: runtime, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 5 * time.Second}
 	exitConfig := runtime.cfg
-	if runtime.admission != nil && exitResilienceEnabled() {
+	if runtime.exitResilienceEnabled() {
 		if err := runtime.admission.restoreResilience(runtime.current); err != nil {
 			log.Printf("exit policy cache not restored tunnel=%d; new TCP remains blocked: %v", cfg.TunnelID, err)
 		}

@@ -1,0 +1,11 @@
+services:
+  panel:
+    environment:
+      FORWARDMAX_PRODUCTION_EXIT_AUTH_FILE: /etc/forwardmax/production-exit.json
+    volumes:
+      - type: bind
+        source: ./production-exit.json
+        target: /etc/forwardmax/production-exit.json
+        read_only: true
+        bind:
+          create_host_path: false

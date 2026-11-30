@@ -37,7 +37,7 @@ import (
 	"golang.org/x/time/rate"
 )
 
-var Version = "2.2.222"
+var Version = "2.2.223"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -2794,10 +2794,10 @@ func main() {
 	if monitoringEvidencePath != "" {
 		go publishMonitoringEvidence(monitoringEvidencePath)
 	}
-	if isolatedExitExecution {
+	if tcpExitExecutionEnabled {
 		go runTCPExitPolicyUpdates()
 	}
-	if isolatedExitResilience {
+	if tcpExitResilience {
 		go runTCPExitResilienceReports()
 	}
 	go agentMetricsScheduler(cfg)
@@ -3236,7 +3236,7 @@ func agentPresenceLoop(cfg Config) {
 			var retrying bool
 			delay, retrying = retries.failure(err)
 			retryGeneration = currentGeneration
-			delay = resilientPresenceRetryDelay(isolatedExitResilience, err, delay)
+			delay = resilientPresenceRetryDelay(tcpExitResilience, err, delay)
 			if !retrying && shouldLogAgentReport("presence-retry-paused", agentReportLogInterval) {
 				logf("presence retry burst stopped; next scheduled attempt in %s: %v", delay, err)
 			}
@@ -4234,10 +4234,13 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 		"agentLastReceivedHash":     receivedHash,
 		"agentLastAppliedHash":      appliedHash,
 	}
-	if isolatedExitExecution {
+	production := productionExitExecution && strings.HasPrefix(currentPanelURL(cfg), "https://")
+	if production {
+		payload["productionExitExecution"] = true
+	} else if isolatedExitExecution {
 		payload["exitExecution"] = true
 	}
-	if isolatedExitResilience {
+	if production || (isolatedExitExecution && tcpExitResilience) {
 		addExitResilienceToPresence(payload, time.Now())
 	}
 	if presenceNetworkMetricsRequested.Load() {
@@ -4292,7 +4295,7 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 	monitoringRequested.Store(resp.MonitoringRequested)
 	monitoringContinuous.Store(resp.MonitoringContinuous)
 	monitoringGzipSupported.Store(resp.MonitoringGzip)
-	if isolatedExitExecution && resp.TCPExitPolicies != nil && (!isolatedExitResilience || resp.verifiedExitPolicyResponse) {
+	if (production || isolatedExitExecution) && resp.TCPExitPolicies != nil && (!tcpExitResilience || resp.verifiedExitPolicyResponse) {
 		queueTCPExitPolicies(*resp.TCPExitPolicies)
 	}
 	if monitoringSent != nil {
@@ -10427,7 +10430,7 @@ func startFXPProcessLockedWithPersistence(cfg Config, spec fxpSpec, actionMessag
 		return false
 	}
 	cmd := exec.Command(runtimePath, "-config", configPath)
-	if isolatedExitResilience && isFXPEntryGroup(originalSpec) && normalizeFXPTransportVersion(originalSpec.TransportVersion) == "v1" {
+	if tcpExitResilience && isFXPEntryGroup(originalSpec) && normalizeFXPTransportVersion(originalSpec.TransportVersion) == "v1" {
 		cmd.Env = append(cmd.Environ(), "FORWARDMAX_EXIT_FENCE_DIRECTORY="+exitFenceDirectory())
 	}
 	cmd.Stdout = fxpLogWriter{message: actionMessage, spec: originalSpec}
@@ -14021,7 +14024,7 @@ func postOnceWithClientToPanelURL(client *http.Client, cfg Config, panelURL stri
 		return wrapAgentRequestAttemptError(err, auth, authResult, responseAuthenticated)
 	}
 	if response, ok := out.(*heartbeatResp); ok && path == "/api/agent/presence" {
-		response.verifiedExitPolicyResponse = decryptedResponse
+		response.verifiedExitPolicyResponse = decryptedResponse && (!productionExitExecution || strings.HasPrefix(panelURL, "https://"))
 	}
 	observeAgentOwnershipResponse(decodedBody, decryptedResponse)
 	if elapsed := time.Since(startedAt); elapsed >= agentSlowRequestThreshold && shouldLogAgentReport("post-slow:"+path, agentReportLogInterval) {

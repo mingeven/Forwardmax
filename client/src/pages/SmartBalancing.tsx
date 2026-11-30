@@ -195,8 +195,8 @@ function IsolatedExitPolicy({ config }: { config: Execution["config"] }) {
 function ExitExecution() {
   const status = trpc.smartBalancing.exitExecution.useQuery(undefined, { refetchInterval: 5000 });
   if (!status.data?.available) return null;
-  const { config, entries, phase, sampledAt } = status.data;
-  return <Card><CardHeader><CardTitle className="text-base">{t("隔离出口执行")}</CardTitle></CardHeader>
+  const { config, entries, phase, sampledAt, profile } = status.data;
+  return <Card><CardHeader><CardTitle className="text-base">{t(profile === "production" ? "生产出口执行" : "隔离出口执行")}</CardTitle></CardHeader>
     <CardContent className="space-y-2">
       <p className="text-sm">{label(phase === "waiting" ? "sampling" : phase)} · {time(sampledAt)}</p>
       {entries.flatMap(entry => entry.policies.map(row => <div className="text-sm" key={`${entry.hostId}:${row.tunnelId}`}>

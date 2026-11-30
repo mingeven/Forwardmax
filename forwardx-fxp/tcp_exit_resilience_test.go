@@ -102,11 +102,32 @@ func TestIsolatedTCPExitResilienceLeaseAndFlapBoundaries(t *testing.T) {
 }
 
 func TestIsolatedTCPExitResilienceUsesAuthenticatedPaths(t *testing.T) {
-	t.Setenv("FORWARDMAX_ISOLATED_EXIT_EXECUTION", "1")
-	t.Setenv("FORWARDMAX_ISOLATED_EXIT_RESILIENCE", "1")
+	verifyTCPExitResilientPaths(t, false)
+}
+
+func TestProductionExitIPv4Routing(t *testing.T) {
+	if os.Getenv("FORWARDMAX_TEST_PUBLIC_NETNS") != "1" {
+		t.Skip("requires a detached network namespace with fixture addresses and no uplink")
+	}
+	verifyTCPExitResilientPaths(t, true)
+}
+
+func verifyTCPExitResilientPaths(t *testing.T, production bool) {
+	t.Helper()
+	exitIP, targetIP, authorizationID := "127.0.0.1", "127.0.0.1", ""
+	if production {
+		exitIP, targetIP, authorizationID = "11.77.0.1", "11.77.0.2", "qualification-fixture"
+		interfaces, err := net.Interfaces()
+		if err != nil || len(interfaces) != 1 || interfaces[0].Flags&net.FlagLoopback == 0 {
+			t.Fatal("public-form fixture must have only a loopback interface")
+		}
+	} else {
+		t.Setenv("FORWARDMAX_ISOLATED_EXIT_EXECUTION", "1")
+		t.Setenv("FORWARDMAX_ISOLATED_EXIT_RESILIENCE", "1")
+	}
 	dir := t.TempDir()
 	const tunnel = 74317
-	target, err := net.Listen("tcp4", "127.0.0.1:0")
+	target, err := net.Listen("tcp4", net.JoinHostPort(targetIP, "0"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,34 +154,66 @@ func TestIsolatedTCPExitResilienceUsesAuthenticatedPaths(t *testing.T) {
 		t.Cleanup(stop)
 		return stop
 	}
-	address := func(port int) string { return fmt.Sprintf("127.0.0.1:%d", port) }
+	address := func(port int) string { return fmt.Sprintf("%s:%d", exitIP, port) }
 	portA, portB := freeTCPUDPPort(t), freeTCPUDPPort(t)
 	for portA == portB {
 		portB = freeTCPUDPPort(t)
 	}
+	if production {
+		path := filepath.Join(dir, "production-exit.json")
+		grant := fmt.Sprintf(`{"authorizationId":%q,"tunnels":[{"tunnelId":%d,"entryHostId":1,"deviceGroupId":1,"exits":[{"hostId":2,"endpoint":%q},{"hostId":3,"endpoint":%q}],"rules":[{"id":2,"target":%q}]}]}`,
+			authorizationID, tunnel, address(portA), address(portB), target.Addr().String())
+		if err := os.WriteFile(path, []byte(grant), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("FORWARDMAX_PRODUCTION_EXIT_AUTH_FILE", path)
+	}
 	exitCfg := func(port int) config {
-		return config{Role: "exit", TunnelID: tunnel, Key: address(port), Protocol: "tcp",
+		return config{Role: "exit", TransportVersion: "v1", TunnelID: tunnel, Key: address(port), Protocol: "tcp",
 			ListenPort: port, ControlSocket: filepath.Join(dir, fmt.Sprint(port)+".sock")}
 	}
 	stopA := start(exitCfg(portA), portA)
 	stopB := start(exitCfg(portB), portB)
 	port := freeTCPUDPPort(t)
 	cfg := config{Role: "entry", TunnelID: tunnel, RuleID: 2, Protocol: "tcp", ListenPort: port,
-		ExitHost: "127.0.0.1", ExitPort: portA, Key: address(portA),
-		Exits:    []exitEndpoint{{Host: "127.0.0.1", Port: portA, Key: address(portA)}, {Host: "127.0.0.1", Port: portB, Key: address(portB)}},
-		TargetIP: "127.0.0.1", TargetPort: target.Addr().(*net.TCPAddr).Port}
+		TransportVersion: "v1", ExitHost: exitIP, ExitPort: portA, Key: address(portA),
+		Exits:    []exitEndpoint{{Host: exitIP, Port: portA, Key: address(portA)}, {Host: exitIP, Port: portB, Key: address(portB)}},
+		TargetIP: targetIP, TargetPort: target.Addr().(*net.TCPAddr).Port}
 	cfg = normalizeConfig(cfg)
 	entry, err := prepareEntryRuntime(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer entry.close()
-	runtime := &additiveFXPRuntime{admission: &tcpExitAdmission{}}
+	grant := fxpExitProductionGrant()
+	runtime := &additiveFXPRuntime{admission: &tcpExitAdmission{productionGrant: grant, productionScope: grant.scope(tunnel)}}
 	runtime.attachAdmission(entry)
 	a := runtime.admission
-	input := tcpExitPolicyInput{LeaseSeconds: 20, Rules: []tcpExitRule{{ID: 2}}, Resilience: testResiliencePolicy(20),
+	input := tcpExitPolicyInput{AuthorizationID: authorizationID, LeaseSeconds: 20, Rules: []tcpExitRule{{ID: 2}}, Resilience: testResiliencePolicy(20),
 		Exits: []tcpExitLimit{{Address: address(portA), Limit: 3, Weight: 10}, {Address: address(portB), Limit: 3, Weight: 10, Priority: 1}}}
-	if err := a.replace(input, map[int]*entryRuntime{2: entry}); err != nil {
+	entries := map[int]*entryRuntime{2: entry}
+	if production {
+		wrong := input
+		wrong.AuthorizationID = "other-approval"
+		if a.replace(wrong, entries) == nil || probeFXPExit(tunnel, cfg.Exits[0], time.Second, wrong.AuthorizationID) {
+			t.Fatal("unapproved policy and probe must be denied")
+		}
+		bad, sec, closeBad, err := dialResilientExit(cfg, cfg.Exits[0], time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer closeBad()
+		defer bad.Close()
+		payload, _ := json.Marshal(helloFrame{Network: "tcp", TunnelID: tunnel, RuleID: 999, TargetIP: targetIP,
+			TargetPort: cfg.TargetPort, ExitAuthorizationID: authorizationID, RequireExitReady: true})
+		if err := sec.writeFrame(payload); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := sec.readFrame(); err == nil {
+			t.Fatal("unapproved rule received a ready reply")
+		}
+	}
+	if err := a.replace(input, entries); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})
@@ -221,6 +274,33 @@ func TestIsolatedTCPExitResilienceUsesAuthenticatedPaths(t *testing.T) {
 	stopRecoveredA := start(exitCfg(portA), portA)
 	wait(func() bool { return isReady(portA) })
 	echo(backup, sec)
+	if production {
+		stopFile := os.Getenv("FORWARDMAX_PRODUCTION_EXIT_AUTH_FILE") + ".stop"
+		if err := os.WriteFile(stopFile, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.replace(tcpExitPolicyInput{}, entries); err != nil {
+			t.Fatal(err)
+		}
+		static, staticSecure, _, releaseStatic, err := open()
+		if err != nil || releaseStatic != nil {
+			t.Fatal("approved static fallback was not restored", err)
+		}
+		echo(static, staticSecure)
+		static.Close()
+		echo(backup, sec)
+		input.Resilience.Revision++
+		if a.replace(input, entries) == nil {
+			t.Fatal("local emergency stop accepted a new lease")
+		}
+		if err := os.Remove(stopFile); err != nil {
+			t.Fatal(err)
+		}
+		if err := a.replace(input, entries); err != nil {
+			t.Fatal(err)
+		}
+		wait(func() bool { return isReady(portA) && isReady(portB) })
+	}
 	target.Close()
 	if _, _, _, _, err := open(); !errors.Is(err, errNoTCPExit) {
 		t.Fatalf("accepted an unready target: %v", err)

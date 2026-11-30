@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.316] - 2026-11-30
+
+### 公网 IPv4 出口执行授权
+
+- 增加 FXP v1 TCP 的运营授权、端口级白名单与灰度回退。默认关闭。
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [Unreleased]
 
 ## [2.3.315] - 2026-11-28

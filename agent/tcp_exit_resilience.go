@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-var isolatedExitResilience = isolatedExitExecution && os.Getenv("FORWARDMAX_ISOLATED_EXIT_RESILIENCE") == "1"
+var tcpExitResilience = productionExitExecution || (isolatedExitExecution && os.Getenv("FORWARDMAX_ISOLATED_EXIT_RESILIENCE") == "1")
 
 type localExitReport struct {
 	TunnelID  int             `json:"tunnelId"`

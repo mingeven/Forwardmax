@@ -45,8 +45,9 @@ import { getAgentPluginInventory, updateAgentPluginInventory } from "./agentPlug
 import { updateAgentToolInventory } from "./agentToolInventory";
 import { updateAgentHostCompatibility } from "./agentHostCompatibility";
 import { recordAgentConnectionStats } from "./agentConnectionStats";
-import { getAgentHostFromRequest, getAgentPresenceHostFromRequest, getResolvedAgentToken } from "./agentAuth";
+import { getAgentHostFromRequest, getAgentPresenceHostFromRequest, getResolvedAgentToken, hasClocklessAgentAuth } from "./agentAuth";
 import { agentExitPolicies, recordAgentExitResilience } from "./smartBalancing/exitExecution";
+import { exitExecutionProfile } from "./smartBalancing/exitAuthorization";
 import { decodeMonitoringPayload } from "./monitoringEncoding";
 import { normalizeAgentText, normalizeNetworkInterface } from "./agentInputValidation";
 import { pruneMapEntries, setBoundedMapValue } from "./boundedCache";
@@ -1465,10 +1466,15 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
     const sample = decodeMonitoringPayload(req.body);
     if (sample) monitoringLive.record(Number(host.id), sample);
     const presence = buildPresenceAgentHeartbeatResponse({ panelMigration, metricsWatching: isHostMetricsWatching(host.id) });
-    if (req.body?.exitResilienceCapability === true && req.body?.exitResilienceReports) {
+    const production = req.secure && hasClocklessAgentAuth(req) && req.body?.productionExitExecution === true;
+    const isolated = req.body?.exitExecution === true && req.body?.productionExitExecution !== true;
+    if ((production ? exitExecutionProfile() === "production" : isolated && exitExecutionProfile() === "isolated") &&
+      req.body?.exitResilienceCapability === true && req.body?.exitResilienceReports) {
       recordAgentExitResilience(Number(host.id), req.body.exitResilienceReports);
     }
-    const tcpExitPolicies = req.body?.exitExecution === true ? agentExitPolicies(Number(host.id), req.body?.exitResilienceCapability === true) : undefined;
+    const tcpExitPolicies = production || isolated
+      ? agentExitPolicies(Number(host.id), req.body?.exitResilienceCapability === true, production ? "production" : "isolated")
+      : undefined;
     res.json({
       ...presence, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
       nextPresenceInterval: monitoringLive.active(Number(host.id)) ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,

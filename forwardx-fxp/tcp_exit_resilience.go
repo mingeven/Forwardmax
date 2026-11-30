@@ -12,7 +12,10 @@ import (
 	"time"
 )
 
-func exitResilienceEnabled() bool { return os.Getenv("FORWARDMAX_ISOLATED_EXIT_RESILIENCE") == "1" }
+func exitResilienceEnabled() bool {
+	return os.Getenv("FORWARDMAX_PRODUCTION_EXIT_AUTH_FILE") == "" &&
+		os.Getenv("FORWARDMAX_ISOLATED_EXIT_RESILIENCE") == "1"
+}
 
 const (
 	exitProbeNetwork = "exit-health-v1"
@@ -132,6 +135,10 @@ func (a *tcpExitAdmission) watchExits(done <-chan struct{}, tunnelID int) {
 	timer := time.NewTicker(250 * time.Millisecond)
 	defer timer.Stop()
 	var next time.Time
+	authorizationID := ""
+	if a.productionGrant != nil {
+		authorizationID = a.productionGrant.AuthorizationID
+	}
 	for {
 		select {
 		case <-done:
@@ -157,7 +164,7 @@ func (a *tcpExitAdmission) watchExits(done <-chan struct{}, tunnelID int) {
 					return
 				default:
 				}
-				ok := probeFXPExit(tunnelID, job.endpoint, time.Duration(p.ProbeTimeoutMs)*time.Millisecond)
+				ok := probeFXPExit(tunnelID, job.endpoint, time.Duration(p.ProbeTimeoutMs)*time.Millisecond, authorizationID)
 				a.mu.Lock()
 				state, found := a.probes[job.address]
 				// Ignore probes started before a setup failure or endpoint change.
@@ -171,14 +178,14 @@ func (a *tcpExitAdmission) watchExits(done <-chan struct{}, tunnelID int) {
 	}
 }
 
-func probeFXPExit(tunnelID int, endpoint exitEndpoint, timeout time.Duration) bool {
+func probeFXPExit(tunnelID int, endpoint exitEndpoint, timeout time.Duration, authorizationID string) bool {
 	conn, sec, cancel, err := dialResilientExit(config{TunnelID: tunnelID}, endpoint, timeout)
 	if err != nil {
 		return false
 	}
 	defer conn.Close()
 	defer cancel()
-	hello, _ := json.Marshal(helloFrame{Network: exitProbeNetwork, TunnelID: tunnelID})
+	hello, _ := json.Marshal(helloFrame{Network: exitProbeNetwork, TunnelID: tunnelID, ExitAuthorizationID: authorizationID})
 	if err := sec.writeFrame(hello); err != nil {
 		return false
 	}
@@ -237,6 +244,9 @@ func (a *tcpExitAdmission) setupResilientExit(cfg config, endpoint exitEndpoint,
 		return nil, nil, err
 	}
 	hello.RequireExitReady = true
+	if a.productionGrant != nil {
+		hello.ExitAuthorizationID = a.productionGrant.AuthorizationID
+	}
 	payload, _ := json.Marshal(hello)
 	timeout := max(3*time.Second, time.Duration(2*p.ProbeTimeoutMs)*time.Millisecond)
 	conn, sec, cancel, err := dialResilientExit(cfg, endpoint, timeout)

@@ -15,10 +15,12 @@ import { nodeHealth } from "./telemetry";
 import { readBalancingConfig } from "./service";
 import { exitResilienceAvailable, exitResilienceSettings, readExitResilience, recordExitResilience } from "./exitResilience";
 import { recordConfigAuditEvent } from "../configAudit";
+import { exitAuthorizationId, exitExecutionProfile, productionExitAuthorization, publicExitIPv4 } from "./exitAuthorization";
 
 const key = "exit-execution:v1:config";
 export const exitExecutionConfig = z.object({
-  mode: z.enum(["off", "isolated"]).default("off"),
+  mode: z.enum(["off", "isolated", "production"]).default("off"),
+  authorizationId: exitAuthorizationId.optional(),
   peakMbps: z.number().finite().positive().max(10_000).default(12),
   resilience: exitResilienceSettings.optional(),
   tunnels: z.array(z.object({
@@ -36,7 +38,10 @@ export const exitExecutionConfig = z.object({
       row.rules.some(rule => rule.lockedHostId !== undefined && !row.members.some(member => member.hostId === rule.lockedHostId)))) {
     ctx.addIssue({ code: "custom", message: "Tunnel, rule and exit identities must be unambiguous" });
   }
-  if (input.mode === "isolated" && input.tunnels.length === 0) ctx.addIssue({ code: "custom", message: "Select an isolated tunnel" });
+  if (input.mode !== "off" && input.tunnels.length === 0) ctx.addIssue({ code: "custom", message: "Select a managed tunnel" });
+  if (input.mode === "production" && (!input.authorizationId || !input.resilience)) {
+    ctx.addIssue({ code: "custom", message: "Production requires an authorization ID and resilience settings" });
+  }
 });
 type ExitExecutionConfig = z.infer<typeof exitExecutionConfig>;
 
@@ -44,6 +49,7 @@ type AgentPolicy = {
   tunnelId: number;
   policy: {
     leaseSeconds: number;
+    authorizationId?: string;
     rules: { id: number; lockExit?: string }[];
     exits: { address: string; limit: number; weight: number; priority: number; upstream?: string }[];
     upstreams: Record<string, number>;
@@ -63,7 +69,7 @@ let incidents: Incident[] = [];
 let incidentFirstSeen = new Map<string, number>();
 let observedRuleExits = new Map<number, { ruleId: number; hostIds: number[] }[]>();
 
-export function exitExecutionAvailable() { return process.env.FORWARDMAX_ISOLATED_EXIT_EXECUTION === "1"; }
+export function exitExecutionAvailable() { return exitExecutionProfile() !== null; }
 
 export async function readExitExecutionConfig() {
   const raw = await getSetting(key);
@@ -71,10 +77,12 @@ export async function readExitExecutionConfig() {
 }
 
 export async function saveExitExecutionConfig(config: ExitExecutionConfig) {
-  if (config.mode !== "off" && !exitExecutionAvailable()) throw new Error("出口执行仅能在启用隔离开关的主控中配置");
-  if (config.mode !== "off" && config.resilience && !exitResilienceAvailable()) throw new Error("需要启用隔离容灾开关");
+  if (config.mode !== "off" && config.mode !== exitExecutionProfile()) throw new Error("当前主控未授权该出口执行模式");
+  if (config.mode !== "off" && config.resilience && !exitResilienceAvailable()) throw new Error("需要启用出口容灾");
+  if (config.mode === "production" && !authorizedTunnels(config)) throw new Error("隧道、规则或节点超出生产授权");
   const previous = await readExitExecutionConfig();
-  if (previous.mode === "isolated" && previous.resilience && config.mode === "isolated" && !config.resilience) {
+  if (previous.mode !== "off" && config.mode !== "off" &&
+    (previous.mode !== config.mode || (previous.resilience && !config.resilience) || previous.authorizationId !== config.authorizationId)) {
     throw new Error("请先关闭出口执行并确认入口已清除容灾策略");
   }
   await setSetting(key, JSON.stringify(config));
@@ -90,11 +98,14 @@ export async function saveExitExecutionConfig(config: ExitExecutionConfig) {
 }
 
 export function exitExecutionStatus() {
-  return { available: exitExecutionAvailable(), phase, sampledAt: publishedAt || null,
+  return { available: exitExecutionAvailable(), profile: exitExecutionProfile(), phase, sampledAt: publishedAt || null,
     entries: Array.from(published, ([hostId, policies]) => ({ hostId, policies })) };
 }
 
-export function agentExitPolicies(hostId: number, supportsResilience = false) {
+export function agentExitPolicies(hostId: number, supportsResilience = false, profile: "isolated" | "production" = "isolated") {
+  const currentProfile = exitExecutionProfile();
+  if (profile === "production" && (currentProfile !== profile || !supportsResilience)) return undefined;
+  if (profile === "isolated" && currentProfile === "production") return undefined;
   if (phase === "error" || phase === "waiting" || seamlessBackgroundPaused()) return undefined;
   if (phase === "off") return [];
   if (Date.now() - publishedAt > 15_000) return undefined;
@@ -111,7 +122,7 @@ export function recordAgentExitResilience(hostId: number, payload: unknown) {
 export async function exitIncidents() {
   const now = Date.now();
   const config = await readExitExecutionConfig();
-  if (!exitResilienceAvailable() || !config.resilience || config.mode !== "isolated") return { available: exitResilienceAvailable(), incidents: [], entries: [] };
+  if (!exitResilienceAvailable() || !config.resilience || config.mode === "off" || config.mode !== exitExecutionProfile()) return { available: exitResilienceAvailable(), incidents: [], entries: [] };
   return { available: true, incidents, entries: config.tunnels.map(row => ({ entryId: row.entryHostId, tunnelId: row.tunnelId,
     ruleIds: row.rules.map(rule => rule.id), report: readExitResilience(row.entryHostId, row.tunnelId, now),
     exits: published.get(row.entryHostId)?.find(entry => entry.tunnelId === row.tunnelId)?.policy.exits ?? [],
@@ -121,6 +132,18 @@ export async function exitIncidents() {
 
 const enabled = (value: unknown) => value === true || value === 1 || value === "1";
 const isolated = (address: string) => isIPv4(address) && /^(10\.|127\.|192\.168\.|198\.(18|19)\.|172\.(1[6-9]|2\d|3[01])\.)/.test(address);
+
+function authorizedTunnels(config: ExitExecutionConfig) {
+  const grant = productionExitAuthorization();
+  if (!grant || grant.authorizationId !== config.authorizationId) return null;
+  const scopes = new Map(grant.tunnels.map(row => [row.tunnelId, row]));
+  return config.tunnels.every(row => {
+    const scope = scopes.get(row.tunnelId);
+    return scope && scope.entryHostId === row.entryHostId && scope.deviceGroupId === row.deviceGroupId &&
+      row.members.every(member => scope.exits.some(exit => exit.hostId === member.hostId)) &&
+      row.rules.every(rule => scope.rules.some(allowed => rule.id === allowed.id));
+  }) ? scopes : null;
+}
 
 export function executionSlots(resource: CapacityInput | undefined, reserve: number, peak: number, partitions: number) {
   const headroom = resource && remainingCapacity(resource.limits, resource.load, reserve, resource.fixedReserve, resource.totalLimit);
@@ -136,7 +159,11 @@ export async function runExitExecutionCycle() {
     const config = await readExitExecutionConfig();
     if (revision !== currentRevision) return;
     if (config.mode === "off") { phase = "off"; published.clear(); activeTunnels.clear(); return; }
-    if (config.resilience && !exitResilienceAvailable()) { phase = "error"; return; }
+    const production = config.mode === "production";
+    const authorization = production ? authorizedTunnels(config) : null;
+    if (config.mode !== exitExecutionProfile() || (config.resilience && !exitResilienceAvailable()) ||
+      (production && !authorization)) { phase = "error"; return; }
+    const allowedAddress = production ? publicExitIPv4 : isolated;
     const shadow = await readBalancingConfig();
     const hostIds = [...new Set([...config.tunnels.flatMap(tunnel => [tunnel.entryHostId, ...tunnel.members.map(member => member.hostId)]),
       ...shadow.capacity.upstreams.flatMap(group => group.hosts)])];
@@ -175,7 +202,10 @@ export async function runExitExecutionCycle() {
         ...(nodes as { isEnabled: unknown; hostId: number; connectHost: string | null; listenPort: number }[])
           .filter(node => enabled(node.isEnabled)).map((node, index) => ({ hostId: Number(node.hostId), ip: node.connectHost,
           port: Number(node.listenPort), series: `exit-${index + 2}` }))];
-      const configured = endpoints.filter(endpoint => endpoint.ip && isolated(endpoint.ip) && endpoint.port > 0 && endpoint.port <= 65535);
+      const scope = authorization?.get(row.tunnelId);
+      const configured = endpoints.filter(endpoint => endpoint.ip && allowedAddress(endpoint.ip) &&
+        Number.isInteger(endpoint.port) && endpoint.port > 0 && endpoint.port <= 65535 &&
+        (!scope || scope.exits.some(exit => exit.hostId === endpoint.hostId && exit.endpoint === `${endpoint.ip}:${endpoint.port}`)));
       if (configured.length !== endpoints.length || new Set(configured.map(endpoint => endpoint.hostId)).size !== configured.length ||
         row.members.some(member => !configured.some(endpoint => endpoint.hostId === member.hostId))) continue;
       const ruleRows = row.rules.map(rule => telemetry.rules.find(candidate => candidate.id === rule.id));
@@ -187,9 +217,11 @@ export async function runExitExecutionCycle() {
         if (rule.congestion) observe("severe-congestion", undefined, [rule.id]);
         else if (rule.burst) observe("business-surge", undefined, [rule.id]);
       }
-      if (ruleRows.some(rule => !rule || !rule.isEnabled || !rule.isRunning || !isolated(rule.target) || rule.forwardType !== "gost" ||
+      if (ruleRows.some(rule => !rule || !rule.isEnabled || !rule.isRunning || !allowedAddress(rule.target) ||
+        (scope && !scope.rules.some(allowed => allowed.id === rule.id && allowed.target === `${rule.target}:${rule.targetPort}`)) || rule.forwardType !== "gost" ||
         !["tcp", "both"].includes(rule.protocol) || rule.tunnelIds.length !== 1 || rule.tunnelIds[0] !== row.tunnelId)) continue;
       const policy: AgentPolicy["policy"] = { leaseSeconds: 25, rules: [], exits: [], upstreams: {},
+        ...(production ? { authorizationId: config.authorizationId } : {}),
         ...(config.resilience ? { resilience: { ...config.resilience, revision: leaseSequence } } : {}) };
       const localReport = config.resilience ? readExitResilience(row.entryHostId, row.tunnelId, now) : null;
       const unreachable = new Set(localReport?.stale ? [] : localReport?.endpoints.filter(exit => exit.state === "quarantined").map(exit => exit.address));

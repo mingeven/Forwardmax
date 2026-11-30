@@ -1,6 +1,7 @@
 import { isIPv4 } from "node:net";
 import { z } from "zod";
 import { balancingId } from "../../shared/smartBalancing";
+import { exitExecutionProfile } from "./exitAuthorization";
 
 const integer = (min: number, max: number, initial: number) => z.number().int().min(min).max(max).default(initial);
 
@@ -19,7 +20,8 @@ export const exitResilienceSettings = z.object({
   row.flapWindowSeconds >= row.cooldownSeconds, "Probe timeout must fit the interval and flap limits must cover cooldown");
 
 export function exitResilienceAvailable() {
-  return process.env.FORWARDMAX_ISOLATED_EXIT_EXECUTION === "1" && process.env.FORWARDMAX_ISOLATED_EXIT_RESILIENCE === "1";
+  const profile = exitExecutionProfile();
+  return profile === "production" || (profile === "isolated" && process.env.FORWARDMAX_ISOLATED_EXIT_RESILIENCE === "1");
 }
 
 const events = ["exit-unreachable", "exit-recovered", "exit-flapping", "target-unreachable", "exit-setup-unverified",
