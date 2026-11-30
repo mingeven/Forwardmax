@@ -2,6 +2,8 @@
 
 本页面向已取得主控、入口、出口和目标服务操作授权的运营者。主控默认关闭实际调度。首轮使用一条已批准的测试业务、一个固定入口、两个出口及独立的新隧道。验证静态转发和回退路径后再拨入灰度流量。
 
+现有测试主控的固定版本升级、入口和出口统一接入及灰度核对见配套操作单。[测试主控操作单](TEST_PANEL_ROLLOUT.md)
+
 ## 版本及安装
 
 灰度预发布版本为 `v2.3.316-production-rc.24a51c3d`。已核对 AMD64、ARM64 OCI 工件、源码、双架构 SBOM 及 SHA-256。镜像为 `ghcr.io/mingeven/forwardmax@sha256:a8204bc2c93e4494de6f6ceace2a67dd03b7903877f04b07f9c0765a91446482`。[发布包](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.316-production-rc.24a51c3d)
