@@ -16,6 +16,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "fmx-chrome-"));
 const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", timeout: 90_000 }).trim();
 const containers = new Set();
 let browser, ws;
+let stage = "previous-release";
 const email = "phase06@fixture.invalid";
 const password = randomBytes(18).toString("hex");
 
@@ -83,10 +84,20 @@ async function browserReview(instance) {
     });
     ws.send(JSON.stringify({ id: requestId, method, params }));
   });
-  const equal = instance.cookie.indexOf("=");
-  const cookie = await send("Network.setCookie", { url: instance.origin, name: instance.cookie.slice(0, equal),
-    value: instance.cookie.slice(equal + 1), httpOnly: true });
-  assert.ok(cookie.success);
+  await send("Page.navigate", { url: instance.origin + "/login" });
+  await retry(async () => {
+    const result = await send("Runtime.evaluate", { expression: "location.origin", returnByValue: true });
+    assert.equal(result.result.value, instance.origin);
+  }, 12);
+  const credentials = JSON.stringify({ json: { username: email, password } });
+  const loggedIn = await send("Runtime.evaluate", {
+    expression: `(async () => {
+      const login = await fetch('/api/trpc/auth.login', {method:'POST', headers:{'content-type':'application/json'}, body:${JSON.stringify(credentials)}});
+      const session = await fetch('/api/trpc/auth.me');
+      return {ok:login.ok, role:(await session.json())?.result?.data?.json?.role};
+    })()`, awaitPromise: true, returnByValue: true,
+  });
+  assert.deepEqual(loggedIn.result.value, { ok: true, role: "admin" });
   for (const [route, expected] of [
     ["/monitoring/hosts", /主机监控|Host monitoring/i],
     ["/monitoring/rules", /转发监控|Rule monitoring|Forwarding monitoring/i],
@@ -96,6 +107,7 @@ async function browserReview(instance) {
     ["/smart-balancing/policy", /隔离出口|Isolated exit/i],
     ["/smart-balancing/incidents", /容灾已关闭|resilience.*(?:off|disabled)/i],
   ]) {
+    stage = "browser " + route;
     await send("Page.navigate", { url: instance.origin + route });
     await retry(async () => {
       const response = await send("Runtime.evaluate", {
@@ -106,6 +118,8 @@ async function browserReview(instance) {
       assert.equal(visible.path, route);
       assert.match(visible.text, expected);
       assert.deepEqual(visible.alerts, []);
+      if (route.startsWith("/monitoring/")) assert.match(visible.text, /面板读取时间|Snapshot read at/i);
+      if (route === "/monitoring/hosts") assert.match(visible.text, /phase06-old-node/);
     }, 25);
     console.log("Browser fixture route passed " + route);
   }
@@ -129,27 +143,34 @@ try {
   });
   assert.ok(registration.ok, "legacy node enrollment required");
   const { token } = await registration.json();
-  docker("exec", old.name, "node", "-e",
-    'require("node:fs").writeFileSync("/data/qualification-agent.json", process.argv[1], { mode: 0o600 })',
-    JSON.stringify({ panelUrl: "http://127.0.0.1:3000", token }));
+  execFileSync("docker", ["exec", "-i", old.name, "node", "-e",
+    'const fs = require("node:fs"); fs.writeFileSync("/data/qualification-agent.json", fs.readFileSync(0), { mode: 0o600 })'],
+  { input: JSON.stringify({ panelUrl: "http://127.0.0.1:3000", token }), timeout: 5000 });
   const oldAgent = "/data/qualification-old-agent";
   docker("exec", old.name, "cp", "/app/dist/agent/forwardx-agent-linux-amd64", oldAgent);
   docker("exec", old.name, oldAgent, "-config", "/data/qualification-agent.json", "-register");
   const identity = docker("exec", old.name, "sha256sum", "/data/installation.json");
   remove(old);
+  stage = "upgrade";
   docker("run", "--rm", "--network", "none", "-v", volume + ":/data:ro", "-v", copy + ":/backup",
     "--entrypoint", "sh", candidate, "-ec", "cp -a /data/. /backup/");
   const updated = start(candidate, volume, "candidate");
   await verifyState(updated);
   docker("exec", updated.name, oldAgent, "-config", "/data/qualification-agent.json", "-register");
   assert.equal(docker("exec", updated.name, "sha256sum", "/data/installation.json"), identity);
+  stage = "browser startup";
   await browserReview(updated);
   remove(updated);
+  stage = "rollback";
   const restored = start(baseline, copy, "restored");
   await verifyState(restored);
   docker("exec", restored.name, oldAgent, "-config", "/data/qualification-agent.json", "-register");
   assert.equal(docker("exec", restored.name, "sha256sum", "/data/installation.json"), identity);
   console.log("SQLite previous image, candidate and restored backup accepted the same administrator and legacy Agent identity.");
+} catch (error) {
+  const detail = error instanceof assert.AssertionError ? "assertion failed" : error.name;
+  console.log(`::error title=Phase 06 panel audit::${stage} (${detail})`);
+  throw error;
 } finally {
   ws?.close();
   if (browser) {

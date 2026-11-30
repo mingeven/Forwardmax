@@ -1,0 +1,29 @@
+name: Recheck Phase 06 previous version and browser on exact native image
+on:
+  push:
+    branches: [diagnostics/phase06-panel-recheck]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          run-id: 46347531735
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/image
+      - name: Verify archive and audit existing panel routes
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          node scripts/test-phase06-panel.mjs
