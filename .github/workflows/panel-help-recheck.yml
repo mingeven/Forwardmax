@@ -1,0 +1,44 @@
+name: Recheck help in the exact built candidate
+on:
+  push:
+    branches: [diagnostics/panel-help-recheck]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          run-id: 46396926132
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/help-image
+      - name: Capture panel screenshots and confirm interactions and permissions
+        env:
+          SOURCE: ae991f004cf0a5d612826f232131f83f0334c987
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/help-image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          test "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' forwardmax:ci)" = "$SOURCE"
+          if [[ -z "$(fc-list :lang=zh | sed -n '1p')" ]]; then
+            sudo apt-get update --error-on=any
+            sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fi
+          evidence="$RUNNER_TEMP/panel-help"
+          mkdir "$evidence"
+          printf 'source=%s\n' "$SOURCE" > "$evidence/help-review.txt"
+          node scripts/test-panel-help.mjs forwardmax:ci "$evidence" | tee -a "$evidence/help-review.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: panel-help-review
+          path: ${{ runner.temp }}/panel-help/
+          if-no-files-found: error

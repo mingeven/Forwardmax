@@ -111,9 +111,11 @@ try {
   assert.equal(await signIn(admin), "admin");
 
   stage = "desktop sidebar, chapter navigation and offline documentation";
-  await visit("/help");
-  await eventually(`!!document.querySelector("[data-help-center] #getting-started")`);
-  await eventually(`!!document.querySelector('[data-sidebar="menu-button"][href="/help"]')`);
+  await visit("/");
+  const helpButton = `Array.from(document.querySelectorAll('[data-sidebar="menu-button"]')).find(button => /帮助文档|Help documentation/.test(button.textContent))`;
+  await eventually("!!(" + helpButton + ")");
+  await evaluate(helpButton + ".click()");
+  await eventually(`location.pathname === "/help" && !!document.querySelector("[data-help-center] #getting-started")`);
   await eventually(`document.querySelectorAll('nav[aria-label="章节导航"] a').length === 9 && document.documentElement.classList.contains("light")`);
   await screenshot("help-desktop.png");
   await evaluate(`document.querySelector('nav[aria-label="章节导航"] a[href="#balancing"]').click()`);
@@ -161,7 +163,7 @@ try {
   assert.equal(authorization, 403);
   console.log("PASS: sidebar, anonymous and user access, chapters, search, clipboard, themes, mobile and local help");
 } catch (error) {
-  console.error("Help check failed at " + stage + ": " + String(error.message).split("\n")[0]);
+  console.error("::error title=Help browser test::" + (stage + ": " + String(error.message).split("\n")[0]).replaceAll("%", "%25"));
   process.exitCode = 1;
 } finally {
   ws?.close();
