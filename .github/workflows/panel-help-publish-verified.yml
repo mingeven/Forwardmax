@@ -1,0 +1,181 @@
+name: Publish the exact candidate with reviewed help screenshots
+on:
+  push:
+    branches: [diagnostics/panel-help-publish]
+permissions: {}
+jobs:
+  candidate:
+    if: github.repository == 'mingeven/Forwardmax'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      packages: write
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      IMAGE: ghcr.io/mingeven/forwardmax
+      SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}
+      SOURCE_COMMIT: ae991f004cf0a5d612826f232131f83f0334c987
+      BUILD_RUN: '46396926132'
+      BROWSER_RUN: '46398831638'
+      BROWSER_COMMIT: '004e6544e9c6ad9427b750b06ae125899f0eb107'
+    steps:
+      - name: Require both exact-source native builds and the successful browser retest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" |
+            jq -e --arg source "$SOURCE_COMMIT" '.event == "push" and .head_branch == "release/panel-help" and .head_sha == $source and .status == "completed"'
+          gh api --paginate --slurp "repos/$GH_REPO/actions/runs/$BUILD_RUN/jobs?per_page=100" |
+            jq -e '[.[].jobs[] | select(.name | startswith("container"))] |
+                   length == 2 and all(.conclusion == "success")'
+          gh run view "$BUILD_RUN" --job 141774541109 --log-failed > "$RUNNER_TEMP/original-check.log"
+          grep -E 'pass[[:space:]]+12([[:space:]]|$)' "$RUNNER_TEMP/original-check.log"
+          grep -F 'Help check failed at desktop sidebar' "$RUNNER_TEMP/original-check.log"
+          gh api "repos/$GH_REPO/actions/runs/$BROWSER_RUN" |
+            jq -e --arg test "$BROWSER_COMMIT" '.head_branch == "diagnostics/panel-help-recheck" and .head_sha == $test and .conclusion == "success"'
+      - uses: actions/checkout@v4
+        with:
+          ref: ae991f004cf0a5d612826f232131f83f0334c987
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tested-image-*
+          path: ${{ runner.temp }}/tested-images
+          merge-multiple: true
+          run-id: '46396926132'
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: panel-help-review
+          path: ${{ runner.temp }}/panel-help
+          run-id: '46398831638'
+          github-token: ${{ github.token }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Publish and verify immutable image reference
+        id: index
+        working-directory: ${{ runner.temp }}/tested-images
+        run: |
+          set -euo pipefail
+          tag="git-$SOURCE_COMMIT-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          version="$(node -p 'require(process.env.GITHUB_WORKSPACE + "/package.json").version')"
+          sources=()
+          indexed_digests=()
+          for arch in amd64 arm64; do
+            sha256sum --check "$arch.sha256"
+            docker load --input "$arch.tar"
+            info="$(docker image inspect forwardmax:ci)"
+            jq -e --arg arch "$arch" --arg sha "$SOURCE_COMMIT" --arg source "$SOURCE_URL" --arg version "$version" '
+              .[0] |
+              .Os == "linux" and .Architecture == $arch and
+              .Config.Labels["org.opencontainers.image.revision"] == $sha and
+              .Config.Labels["org.opencontainers.image.source"] == $source and
+              .Config.Labels["org.opencontainers.image.version"] == $version
+            ' <<< "$info"
+            image_id="$(jq -er '.[0].Id' <<< "$info")"
+            platform_tag="$IMAGE:$tag-$arch"
+            docker tag forwardmax:ci "$platform_tag"
+            docker push "$platform_tag"
+            digest="$(docker buildx imagetools inspect "$platform_tag" --format '{{json .Manifest}}' | jq -er '.digest')"
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            source="$IMAGE@$digest"
+            docker buildx imagetools inspect "$source" --raw |
+              jq -e --arg id "$image_id" '.config.digest == $id'
+            sources+=("$source")
+            indexed_digests+=("$digest")
+          done
+
+          docker buildx imagetools create --tag "$IMAGE:$tag" "${sources[@]}"
+          digest="$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{json .Manifest}}' | jq -er '.digest')"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          ref="$IMAGE@$digest"
+          docker buildx imagetools inspect "$ref" --raw |
+            jq -e --arg amd64 "${indexed_digests[0]}" --arg arm64 "${indexed_digests[1]}" '
+              (.manifests | length) == 2 and
+              any(.manifests[]; .digest == $amd64 and .platform.os == "linux" and .platform.architecture == "amd64") and
+              any(.manifests[]; .digest == $arm64 and .platform.os == "linux" and .platform.architecture == "arm64")
+            '
+          echo "image=$ref" >> "$GITHUB_OUTPUT"
+          printf 'Source commit: `%s`\n\nDeployment reference: `%s`\n' "$SOURCE_COMMIT" "$ref" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Prepare verified release assets and corresponding source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          node scripts/check-versions.mjs
+          assets="$RUNNER_TEMP/release-assets"
+          mkdir -p "$assets"
+          channel=test
+          grep -Fx "source=$SOURCE_COMMIT" "$RUNNER_TEMP/panel-help/help-review.txt"
+          grep -F 'PASS: sidebar, anonymous and user access' "$RUNNER_TEMP/panel-help/help-review.txt"
+          for file in help-review.txt help-desktop.png help-dark.png help-mobile.png; do
+            test -s "$RUNNER_TEMP/panel-help/$file"
+            cp -- "$RUNNER_TEMP/panel-help/$file" "$assets/"
+          done
+          for arch in amd64 arm64; do
+            gzip -1 -c "$RUNNER_TEMP/tested-images/$arch.tar" > "$assets/forwardmax-linux-$arch.tar.gz"
+          done
+          docker load --input "$RUNNER_TEMP/tested-images/amd64.tar"
+          container="$(docker create forwardmax:ci)"
+          trap 'docker rm -v "$container" >/dev/null' EXIT
+          docker cp "$container:/app/dist/agent/." "$assets/"
+          (cd "$assets"; sha256sum -c SHA256SUMS)
+          rm "$assets/SHA256SUMS"
+          cp "$RUNNER_TEMP"/tested-images/*.spdx.json "$assets/"
+          bundle="$RUNNER_TEMP/panel-bundle"
+          mkdir -p "$bundle/client"
+          docker cp "$container:/app/dist" "$bundle/dist"
+          docker cp "$container:/app/client/dist" "$bundle/client/dist"
+          cp -a drizzle plugins scripts patches package.json pnpm-lock.yaml pnpm-workspace.yaml LICENSE THIRD_PARTY_NOTICES.md "$bundle/"
+          tar -C "$bundle" -czf "$assets/forwardx-panel-v$version.tar.gz" .
+          cp scripts/{install-agent,install-panel-docker,install-panel-local,deploy-forwardmax-vps,upgrade-forwardmax-vps,install-forwardmax-lab}.sh "$assets/"
+          git archive --format=tar.gz --prefix="Forwardmax-$version/" "$SOURCE_COMMIT" > "$assets/forwardmax-source-$version.tar.gz"
+          jq -n --arg panel "$version" --arg agent "$(sed -nE 's/^export const AGENT_VERSION = "([^"]+)".*/\1/p' shared/versions.ts)" \
+            --arg source "$SOURCE_COMMIT" --arg image "$DEPLOYMENT_IMAGE" --arg ci "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg channel "$channel" '{panel_version:$panel,agent_version:$agent,source_sha:$source,image:$image,ci:$ci,channel:$channel}' > "$assets/forwardmax-release.json"
+          (cd "$assets"; sha256sum -- * > SHA256SUMS)
+
+      - name: Attest the release checksum manifest
+        uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
+        continue-on-error: true
+        with:
+          subject-path: ${{ runner.temp }}/release-assets/SHA256SUMS
+
+      - name: Publish verified release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          assets="$RUNNER_TEMP/release-assets"
+          flags=()
+          release_tag="v$version-help-rc.${SOURCE_COMMIT:0:8}"
+          channel="$(jq -er '.channel' "$assets/forwardmax-release.json")"
+          [[ "$channel" == test && -s "$assets/help-review.txt" ]]
+          if [[ "$channel" == test ]]; then flags+=(--prerelease --latest=false); fi
+          if actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$release_tag" --jq '.object | select(.type == "commit").sha' 2>/dev/null)"; then
+            [[ "$actual" == "$SOURCE_COMMIT" ]]
+          fi
+          gh release create "$release_tag" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_COMMIT" \
+            "${flags[@]}" --title "Forwardmax $version ($channel)" \
+            --notes "Image: $DEPLOYMENT_IMAGE. Source revision: $SOURCE_COMMIT. Review SHA256SUMS and the CI link in forwardmax-release.json. Browser and screenshot evidence: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$BROWSER_RUN." "$assets/"*
+          actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$release_tag" --jq '.object | select(.type == "commit").sha')"
+          [[ "$actual" == "$SOURCE_COMMIT" ]]
+          gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease |
+            jq -e --arg channel "$channel" '.isDraft == false and .isPrerelease == ($channel == "test")'
+          verify_dir="$(mktemp -d)"
+          gh release download "$release_tag" --repo "$GITHUB_REPOSITORY" --pattern forwardmax-release.json --dir "$verify_dir"
+          cmp "$assets/forwardmax-release.json" "$verify_dir/forwardmax-release.json"
