@@ -4,11 +4,15 @@
 
 ## 版本及安装
 
-在变更单中记录候选 Release 标签、源码、发布的 `SHA256SUMS` 摘要以及主控和节点回滚备份编号。从发布页与独立审核记录取得以下变量。主控使用发布包内的脚本，候选标签和镜像摘要均固定。请在授权维护窗口执行。新主控须先完成 SQLite 管理员初始化，再执行 `open`。
+灰度预发布版本为 `v2.3.316-production-rc.24a51c3d`。已核对 AMD64、ARM64 OCI 工件、源码、双架构 SBOM 及 SHA-256。镜像为 `ghcr.io/mingeven/forwardmax@sha256:a8204bc2c93e4494de6f6ceace2a67dd03b7903877f04b07f9c0765a91446482`。[发布包](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.316-production-rc.24a51c3d)
+
+在变更单中记录候选标签、源码、审核通过的 `SHA256SUMS` 摘要、主控及节点备份编号。在授权维护窗口运行固定版本命令。新主控须先完成 SQLite 管理员初始化，再执行 `open`。
 
 ```bash
 VERSION=2.3.316
-: "${RELEASE_TAG:?候选标签}" "${SOURCE_SHA:?候选源码提交}" "${REVIEWED_SUMS:?已审核的清单摘要}"
+RELEASE_TAG=v2.3.316-production-rc.24a51c3d
+SOURCE_SHA=24a51c3db3585664eda7c18272565828492d96fd
+REVIEWED_SUMS=551b7d590e7971a1c25c8f17ad8aa04a6e5c98691c6a221f65e55a8b6500216a
 git clone --branch "$RELEASE_TAG" --depth 1 https://github.com/mingeven/Forwardmax.git Forwardmax-rollout
 cd Forwardmax-rollout
 test "$(git rev-parse HEAD)" = "$SOURCE_SHA" || exit 1
@@ -56,7 +60,7 @@ sudo scripts/forwardmax-agent-delivery.sh info
 ## 人工授权及灰度启用
 
 1. 先批准变更单，记录授权编号、隧道 ID、入口主机 ID、出口设备组、每个出口主机及准确的公网 IPv4 监听端口、每条 TCP 规则及准确的公网 IPv4 目标端口。确认面板域名有 IPv4 A 记录、HTTPS 代理可信、节点采用各自凭据，IPv4 传输、目标和静态回退路径已经独立测通。
-2. 使用前向、直连、无中继的 FXP v1 平衡隧道。入口固定为一台。智能执行仅管理该隧道内已批准的 TCP 新连接，同一 FXP 入口运行时的全部 TCP 规则都要列入授权。面板中的转发类型为 `gost` 时，智能执行仍发生在 FXP 隧道中。独立 GOST、Guard、UDP 和其他 FXP 版本保持原有转发方式。
+2. 使用前向、直连、无中继的 FXP v1 平衡隧道。入口固定为一台。先保存停用的灰度隧道和规则以取得 ID，通过授权核对后再启用。智能执行仅管理该隧道内已批准的 TCP 新连接，同一 FXP 入口运行时的全部 TCP 规则都要列入授权。面板中的转发类型为 `gost` 时，智能执行仍发生在 FXP 隧道中。独立 GOST、Guard、UDP 和其他 FXP 版本保持原有转发方式。
 3. 填写每个出口上下行容量、安全预留、共享上游组和每条业务预计峰值。首次启用建议以备用节点较低优先级、零自治时间开始，验证出口组和规则已同步。容量证据缺失或探测失败会停止接纳相应新连接。部署或改动授权文件需要重建相关进程，使用空载的专用灰度隧道并安排维护窗口。
 
 下例生成一条规则的授权记录。所有 ID 和端点必须替换为同一变更单批准的值。IPv4 地址必须是公网字面量，端口不可省略。以同一内容和校验值分发给主控、入口和两个出口，权限 0600，所有者为对应进程用户。由 root 运行的默认部署使用 root 所有。
@@ -85,7 +89,7 @@ sudo docker --host unix:///var/run/docker.sock compose --project-name forwardmax
 sudo scripts/forwardmax-delivery.sh status
 ```
 
-在专用的已授权入口和出口上添加以下 systemd 配置。面板与节点均保持隔离测试开关关闭。仅在批准的节点维护窗口重启 Agent，随后创建新的灰度隧道，让对应 FXP 进程继承授权环境。已有被 Agent 接管的 FXP 进程仍使用启动时的环境。
+在专用的已授权入口和出口上添加以下 systemd 配置。面板与节点均保持隔离测试开关关闭。仅在批准的节点维护窗口重启 Agent，随后启用预先登记的空载灰度隧道，让新启动的 FXP 进程继承授权环境。已有被 Agent 接管的 FXP 进程仍使用启动时的环境。
 
 ```bash
 sudo install -D -o root -g root -m 0600 production-exit.json /etc/forwardx-agent/production-exit.json
@@ -96,7 +100,7 @@ sudo systemctl daemon-reload
 sudo systemctl restart forwardx-agent.service
 ```
 
-经再次核对静态路径后，用以下命令生成策略 JSON。首个授权出口应为静态主出口。由面板管理员在「智能调度 → 调度策略 → 生产出口执行」核对生成结果并保存。保存后确认审计记录及入口、出口状态，先建立一条长 TCP，确认规则 Mbps、RTT、重传、实际出口，再建立新连接验证备用出口。灰度阶段只观察授权业务。
+经再次核对静态路径后，用以下命令生成策略 JSON。首个授权出口应为静态主出口。由面板管理员在「智能调度 → 调度策略 → 生产出口执行」核对生成结果并保存。保存后确认审计记录及入口、出口状态，先建立一条长 TCP，确认规则 Mbps、RTT、重传、实际出口，再将灰度主出口设为排空并建立新连接验证备用出口。确认原连接持续收发后恢复原设置。灰度阶段只观察授权业务。
 
 ```bash
 jq --argjson peak "$APPROVED_PEAK_MBPS" '
@@ -128,3 +132,27 @@ sudo mv -- /opt/forwardmax-lab/production-exit.override.yml /opt/forwardmax-lab/
 sudo scripts/forwardmax-delivery.sh rollback "$BACKUP_ID"
 sudo scripts/forwardmax-delivery.sh status
 ```
+
+
+节点回滚使用该节点在升级前保存的 `NODE_BACKUP`，保留策略停用标记和授权记录供审计。
+
+```bash
+sudo mv -- /etc/systemd/system/forwardx-agent.service.d/60-production-exit.conf \
+  /etc/systemd/system/forwardx-agent.service.d/60-production-exit.disabled
+sudo systemctl daemon-reload
+sudo bash -euc '
+  cd "$1"
+  sha256sum --check --strict SHA256SUMS
+  for name in forwardx-agent forwardx-runtime forwardx-fxp; do
+    install -m 0755 "$name" "/usr/local/bin/.$name.rollback"
+    mv -fT "/usr/local/bin/.$name.rollback" "/usr/local/bin/$name"
+  done
+  systemctl restart forwardx-agent.service
+  systemctl is-active forwardx-agent.service
+' bash "$NODE_BACKUP"
+```
+
+
+## 快速验收记录
+
+原生 AMD64、ARM64 构建和 Linux 用户态兼容性通过。面板授权配置及 Agent 认证回归通过，旧版 SQLite、节点身份、浏览器页面与回滚通过。公网格式 IPv4 专项在无默认路由、仅回环接口的独立 Linux 网络命名空间实测。使用两个 FXP 出口监听及一个受控目标，验证不匹配授权、探测身份及越权规则被拒绝，合法 TCP 新连接切换至备用出口，停用标记阻止重发租约，静态回退后健康连接持续收发。该专项耗时 17.86 秒。实际运营线路需按本指南灰度观测。[完整 CI](https://github.com/mingeven/Forwardmax/actions/runs/46360253965) · [专项记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.316-production-rc.24a51c3d/production-exit-qualification.txt) · [哈希清单](https://github.com/mingeven/Forwardmax/releases/download/v2.3.316-production-rc.24a51c3d/SHA256SUMS)
