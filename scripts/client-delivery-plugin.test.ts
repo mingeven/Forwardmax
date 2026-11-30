@@ -3,6 +3,14 @@ import test from "node:test";
 import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { runInNewContext } from "node:vm";
 import { clientDeliveryPlugin } from "./client-delivery-plugin";
+import { canPrefetchClientRoute, resolveClientRoute } from "../shared/clientRoutes";
+
+test("the exit incident route uses the administrator dashboard and prefetch scope", () => {
+  const path = "/smart-balancing/incidents";
+  assert.deepEqual(resolveClientRoute(path), { path, page: "SmartBalancing", dashboard: true, admin: true });
+  assert.equal(canPrefetchClientRoute(path, "admin"), true);
+  assert.equal(canPrefetchClientRoute(path, "user"), false);
+});
 
 test("build eagerly preloads App and shared dependencies without executing App before locale initialization", () => {
   const code = "export const sample = 1;".repeat(100);

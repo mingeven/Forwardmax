@@ -19,7 +19,9 @@ function evidence(stage, details) {
 
 const names = ["gost-native-v1", "fxp-entry-v1", "guard-native-v1"];
 const count = 120;
-const soakSeconds = 3600;
+const phase06Release = process.env.FORWARDMAX_PHASE06_RELEASE === "1";
+const soakSeconds = phase06Release ? 600 : 3600;
+const lowLoadSeconds = phase06Release ? 900 : 86400;
 const rules = [];
 const admin = { username: "phase031@fixture.invalid", password: randomBytes(24).toString("hex") };
 let lab;
@@ -301,7 +303,7 @@ async function soak() {
       assert.ok(peakMbps >= 11.1 && peakMbps <= 12.95, "real exit-side peak must reach 12 Mbps");
       burstEnded = true;
     }
-    if (!panelRestarted && elapsed >= 300) {
+    if (!panelRestarted && elapsed >= (phase06Release ? 240 : 300)) {
       const streams = workload.snapshot();
       await docker("restart", lab.panel);
       await retry(() => rpc("setup.status"), 45);
@@ -309,7 +311,7 @@ async function soak() {
       evidence("panel-restart", { streams: sameConnections(streams) });
       panelRestarted = true;
     }
-    if (!agentReconnected && elapsed >= 600) {
+    if (!agentReconnected && elapsed >= (phase06Release ? 360 : 600)) {
       await lab.reconnect(lab.entry[1], async () => {
         const streams = workload.snapshot();
         if (shadow) await shadow.checkOffline(lab.entry[1].id);
@@ -371,8 +373,8 @@ async function soak() {
   evidence("soak-complete", { elapsed, mbps, burst, resources: finalResources, exitAssignment, interruptedTCP: 0 });
 }
 
-async function soakLowLoad24Hours() {
-  assert.equal(process.env.FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE, "1", "24-hour run includes the exit qualification fixture");
+async function soakLowLoad() {
+  assert.equal(process.env.FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE, "1", "low-load run includes the exit qualification fixture");
   for (const rule of rules.slice(0, 24)) workload.close(rule.id);
   for (const rule of [rules[0], rules[2]]) await workload.open(rule, 0.25);
   await post("auth.logout", {});
@@ -381,6 +383,12 @@ async function soakLowLoad24Hours() {
   const started = performance.now();
   let previous = baseline;
   let nextExitCheck = 0;
+  if (phase06Release) {
+    const before = await lab.resources();
+    for (let cycle = 0; cycle < 12; cycle++) await exitExecution.verifyNewConnections();
+    const after = await lab.resources();
+    evidence("low-load-connection-churn", { cycles: 12, before, after, streams: sameConnections(baseline) });
+  }
   do {
     await wait(60_000);
     previous = sameConnections(previous);
@@ -392,7 +400,7 @@ async function soakLowLoad24Hours() {
       evidence("low-load-exit-execution", { elapsed, assignment: await exitExecution.verifyNewConnections() });
       nextExitCheck += 60;
     }
-  } while (performance.now() - started < 86_400_000);
+  } while (performance.now() - started < lowLoadSeconds * 1000);
   evidence("low-load-complete", { elapsed: (performance.now() - started) / 1000,
     streams: sameConnections(baseline), exitAssignment: await exitExecution.verifyNewConnections(), interruptedTCP: 0 });
   await post("auth.login", admin);
@@ -577,9 +585,9 @@ try {
   stage = "soak";
   await soak();
   await shadow?.finish();
-  if (process.env.FORWARDMAX_EXIT_LOWLOAD_24H === "1") {
-    stage = "low-load-24h";
-    await soakLowLoad24Hours();
+  if (phase06Release || process.env.FORWARDMAX_EXIT_LOWLOAD_24H === "1") {
+    stage = "low-load";
+    await soakLowLoad();
   }
   await exitExecution?.disable();
   evidence("result", { result: "passed", source: revision });

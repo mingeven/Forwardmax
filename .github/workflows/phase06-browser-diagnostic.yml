@@ -15,7 +15,7 @@ jobs:
     steps:
       - name: Read scoped failure details
         run: |
-          gh run view 46348516749 --job 141616403820 --log-failed > "$RUNNER_TEMP/panel-smoke.log"
+          gh run view 46349066237 --job 141619581945 --log-failed > "$RUNNER_TEMP/panel-smoke.log"
           python - "$RUNNER_TEMP/panel-smoke.log" <<'PY'
           import re, sys
           for line in open(sys.argv[1]):

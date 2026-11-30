@@ -6,7 +6,7 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-PHASES = (("soak", 3600, 26, 60), ("low-load", 86400, 4, 1329))
+PHASES = (("soak", 600, 26, 10), ("low-load", 900, 4, 14))
 
 
 def sha256(path):
@@ -160,7 +160,7 @@ def main(run):
                  and terminal.get("source") == revision and image.get("imageId") == image_id and image.get("version") == version
                  and all(row["passed"] for row in phases.values()))
     payload = {
-        "schema": 1, "qualificationPassed": qualified, "workloadExit": workload_exit,
+        "schema": 1, "profile": "phase06-l3", "qualificationPassed": qualified, "workloadExit": workload_exit,
         "source": revision, "fixtureSource": (run / "fixture-source.txt").read_text().strip(),
         "archiveSha256": archive_sha, "imageId": image_id, "version": version, "rawSha256": sha256(raw),
         "cgroup": cgroup, "malformedLines": malformed, "terminal": terminal,

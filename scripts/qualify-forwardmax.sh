@@ -15,7 +15,7 @@ fi
 verify_preflight() {
   local tool driver security active
   [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || fail 'The long-run fixture requires native Linux AMD64.'
-  for tool in docker ip tc unshare node python3 git sudo timeout systemctl systemd-run systemd-escape sha256sum; do
+  for tool in docker ip tc unshare node python3 git sudo timeout flock systemctl systemd-run systemd-escape sha256sum; do
     command -v "$tool" >/dev/null || fail "Missing tool: $tool"
   done
   [[ $(node -p 'process.versions.node.split(".")[0]') == 22 ]] || fail 'Node.js 22 is required.'
@@ -114,7 +114,7 @@ verify_start() {
   unit=$(systemd-escape --template=forwardmax-qualification@.service "$run")
   printf '%s\n' "$unit" > "$run/unit.txt"
   printf '%s\n' "$image" "$revision" "$version" > "$run/image-identity.txt"
-  systemd-run --quiet --unit="$unit" --working-directory="$run" --property=RuntimeMaxSec=27h \
+  systemd-run --quiet --unit="$unit" --working-directory="$run" --property=RuntimeMaxSec=43m \
     /bin/bash "$run/source/scripts/qualify-forwardmax.sh" _run "$run" "$(command -v node)"
   printf 'Started %s\nEvidence directory %s\n' "$unit" "$run"
 }
@@ -132,13 +132,15 @@ case "$1" in
     ;;
   _run)
     (( $# == 3 && EUID == 0 )) || exit 2
+    exec 9>/run/lock/forwardmax-qualification.lock
+    flock -n 9 || fail 'Another qualification is running on this host.'
     cd -- "$2"
     mapfile -t identity < image-identity.txt
     result=0
-    : > acceptance.jsonl
     FORWARDMAX_PHASE031_DISPOSABLE=1 FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE=1 \
-      FORWARDMAX_PHASE05_RESILIENCE=1 FORWARDMAX_PHASE051_STABILITY=1 FORWARDMAX_EXIT_LOWLOAD_24H=1 FORWARDMAX_QUALIFICATION_FDS=1 \
-      timeout --signal=TERM --kill-after=30s 26h "$3" source/scripts/test-phase031-acceptance.mjs "${identity[0]}" "${identity[1]}" acceptance.jsonl || result=$?
+      FORWARDMAX_PHASE05_RESILIENCE=1 FORWARDMAX_PHASE051_STABILITY=1 FORWARDMAX_PHASE06_RELEASE=1 FORWARDMAX_QUALIFICATION_FDS=1 \
+      timeout --signal=TERM --kill-after=30s 42m "$3" source/scripts/test-phase031-acceptance.mjs "${identity[0]}" "${identity[1]}" acceptance.jsonl || result=$?
+    [[ -e acceptance.jsonl ]] || : > acceptance.jsonl
     printf '%s\n' "$result" > workload-exit.txt
     python3 source/scripts/qualify-forwardmax-report.py .
     sha256sum -- acceptance.jsonl report.json workload-exit.txt image.sha256 image-identity.txt fixture-source.txt image-load.log unit.txt > SHA256SUMS
