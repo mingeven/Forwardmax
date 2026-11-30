@@ -85,7 +85,7 @@ try {
   });
   async function evaluate(expression) {
     const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
-    assert.ok(!result.exceptionDetails, "browser evaluation failed");
+    assert.ok(!result.exceptionDetails, result.exceptionDetails?.exception?.description?.split("\n")[0] || "browser evaluation failed");
     return result.result.value;
   }
   async function eventually(expression) {
@@ -152,10 +152,12 @@ try {
   await visit("/help#public-ipv4-grant");
   await eventually(`location.hash === "#public-ipv4-grant" && !!document.querySelector("#public-ipv4-grant")`);
 
-  stage = "dark theme and mobile layout";
-  await evaluate(`document.querySelector('button[aria-label="切换主题"],button[aria-label="Toggle theme"]').click()`);
+  stage = "dark theme";
+  await evaluate(`document.querySelector('button[aria-label="切换主题"],button[aria-label="Toggle Theme" i]').click()`);
   await eventually(`document.documentElement.classList.contains("dark")`);
   await screenshot("help-dark.png");
+
+  stage = "mobile layout and return to top";
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true, screenWidth: 390, screenHeight: 844 });
   await eventually(`!!document.querySelector('select[aria-label="移动端章节"]')?.checkVisibility()`);
   await evaluate(`(() => {
@@ -169,7 +171,7 @@ try {
   await screenshot("help-mobile.png");
 
   stage = "authenticated reader and admin-only controls";
-  await evaluate("fetch('/api/trpc/auth.logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>r.ok)");
+  assert.equal(await evaluate("fetch('/api/trpc/auth.logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>r.ok)"), true);
   await visit("/login");
   await eventually(`location.pathname === "/login"`);
   assert.equal(await signIn(reader), "user");
