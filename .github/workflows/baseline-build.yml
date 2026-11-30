@@ -508,7 +508,7 @@ jobs:
             ALLOWED_IPV4=192.0.2.2 INTERNAL_PORT=9810 PROXY_TOKEN=fixture \
             docker compose -f deploy/lab-panel.shared.compose.yml -f deploy/production-exit.override.yml config --format json |
             jq -e '.services.panel.environment.FORWARDMAX_PRODUCTION_EXIT_AUTH_FILE == "/etc/forwardmax/production-exit.json" and
-              any(.services.panel.volumes[]; .target == "/etc/forwardmax/production-exit.json" and .read_only and .bind.create_host_path == false)'
+              any(.services.panel.volumes[]; .target == "/etc/forwardmax/production-exit.json" and .read_only and (.bind.create_host_path // false) == false)'
           test -z "$(git status --porcelain)"
           cd "$root/agent"
           go test -count=1 -run 'Test.*(Exit|Resilien|ForwardXAdditive|IPv4)' ./... | tee -a "$log"

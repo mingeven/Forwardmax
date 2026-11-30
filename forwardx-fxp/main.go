@@ -1971,7 +1971,7 @@ func handleExitBusiness(sec *secureConn, cfg config, startupComplete func()) err
 			return errors.New("exit resilience unavailable for this tunnel authorization")
 		}
 		if hello.Network == exitProbeNetwork {
-			return writeSecureHello(sec, []byte(exitProbeNetwork))
+			return writeSecureHello(sec, []byte(exitProbeReply(hello.ExitAuthorizationID)))
 		}
 		if !hello.RequireExitReady || (isolated && !validResilientTarget(hello)) {
 			return errors.New("resilient TCP requires an authorized IPv4 target")

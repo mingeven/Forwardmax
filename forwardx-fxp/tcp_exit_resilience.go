@@ -178,6 +178,13 @@ func (a *tcpExitAdmission) watchExits(done <-chan struct{}, tunnelID int) {
 	}
 }
 
+func exitProbeReply(authorizationID string) string {
+	if authorizationID == "" {
+		return exitProbeNetwork
+	}
+	return exitProbeNetwork + ":" + authorizationID
+}
+
 func probeFXPExit(tunnelID int, endpoint exitEndpoint, timeout time.Duration, authorizationID string) bool {
 	conn, sec, cancel, err := dialResilientExit(config{TunnelID: tunnelID}, endpoint, timeout)
 	if err != nil {
@@ -190,7 +197,7 @@ func probeFXPExit(tunnelID int, endpoint exitEndpoint, timeout time.Duration, au
 		return false
 	}
 	reply, err := sec.readFrame()
-	return err == nil && bytes.Equal(reply, []byte(exitProbeNetwork))
+	return err == nil && bytes.Equal(reply, []byte(exitProbeReply(authorizationID)))
 }
 
 func dialResilientExit(cfg config, endpoint exitEndpoint, timeout time.Duration) (net.Conn, *secureConn, func(), error) {
