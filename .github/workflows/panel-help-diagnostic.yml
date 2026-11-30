@@ -1,0 +1,24 @@
+name: Read help browser failure summary
+on:
+  push:
+    branches: [diagnostics/panel-help]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Report failure context
+        run: |
+          gh run view 46396926132 --job 141774541109 --log-failed > "$RUNNER_TEMP/help-ci.log"
+          python - "$RUNNER_TEMP/help-ci.log" <<'PY'
+          import re, sys
+          for line in open(sys.argv[1]):
+              if re.search(r'Help check failed|Error:|error TS|command not found|ENOSPC|AssertionError|ERR_|jq:' , line):
+                  print("::notice title=Help CI detail::" + line.split("\t")[-1].strip()[:400].replace("%", "%25"))
+          PY
