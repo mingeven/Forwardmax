@@ -53,6 +53,7 @@ import {
   ShoppingBag,
   Megaphone,
   LifeBuoy,
+  BookOpen,
   Handshake,
   Send,
   Copy,
@@ -73,7 +74,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { createContext, useContext, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { prefetchRoute } from "@/lib/routeModules";
 import QRCode from "qrcode";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "./ui/dialog";
@@ -1188,6 +1189,7 @@ function DashboardLayoutContent({
     ...userStoreMenuItems,
     ...(!isAdmin ? [{ icon: Handshake, label: translateText(getSidebarMenuLabel("affiliates")), path: "/affiliates", menuKey: "affiliates" as const }] : []),
     ...visibleAnnouncementsMenuItems,
+    { icon: BookOpen, label: translateText("帮助文档"), path: "/help", menuKey: "help" as const },
   ]);
   const otherMenuItems: SidebarNavItem[] = [
     ...(isAdmin && isSidebarNavItemVisible(pluginManagementMenuItem) ? [pluginManagementMenuItem] : []),
@@ -1755,12 +1757,7 @@ function DashboardLayoutContent({
               className="transition-colors hover:text-foreground"
             >{translateText("项目地址")}</a>
             <span className="text-muted-foreground/45">|</span>
-            <a
-              href="https://github.com/mingeven/Forwardmax/blob/v2.3.307/docs/project/USER_MANUAL.md"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-colors hover:text-foreground"
-            >{translateText("使用教程")}</a>
+            <Link href="/help" className="transition-colors hover:text-foreground">{translateText("帮助文档")}</Link>
 
           </div>
         </footer>

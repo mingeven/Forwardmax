@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.317] - 2026-11-30
+
+### Built-in Chinese help
+
+- Serve a nine-chapter Chinese operator manual with search and command copying inside the panel.
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.316] - 2026-11-30
 
 ### Authorized public IPv4 exits

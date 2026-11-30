@@ -8,6 +8,7 @@ const imports = {
   HomepagePreview: () => import("../pages/HomepagePreview"),
   Home: () => import("../pages/Home"),
   Profile: () => import("../pages/Profile"),
+  HelpCenter: () => import("../pages/HelpCenter"),
   Hosts: () => import("../pages/Hosts"),
   Rules: () => import("../pages/Rules"),
   LookingGlass: () => import("../pages/LookingGlass"),

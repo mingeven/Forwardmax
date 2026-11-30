@@ -29,6 +29,7 @@ const CustomSidebarPage = pageComponent("CustomSidebarPage");
 const EmailSettingsPage = pageComponent("EmailSettings");
 const ForwardGroupsPage = pageComponent("ForwardGroups");
 const HomePage = pageComponent("Home");
+const HelpCenterPage = pageComponent("HelpCenter");
 const MonitoringPage = pageComponent("Monitoring");
 const SmartBalancingPage = pageComponent("SmartBalancing");
 const OperationsPage = pageComponent("Operations");
@@ -117,6 +118,7 @@ function Router() {
       <Route path="/session-wait"><Redirect to="/login" /></Route>
       <Route path="/homepage-preview">{routeComponent(HomepagePreviewPage)}</Route>
       <Route path="/">{routeComponent(HomePage)}</Route>
+      <Route path="/help">{() => user ? <HelpCenterPage /> : <Redirect to="/login" />}</Route>
       <Route path="/profile">{routeComponent(ProfilePage)}</Route>
       <Route path="/hosts">{() => <AdminRoute component={HostsPage} />}</Route>
       <Route path="/rules">{routeComponent(RulesPage)}</Route>
