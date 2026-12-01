@@ -16,7 +16,9 @@ const prefix = "fmx-native-" + randomBytes(4).toString("hex");
 const nodes = [];
 const network = prefix + "-network";
 const nodeImage = prefix + "-agent";
-const subnet = "198.18.94.";
+// TEST-NET-3 never reaches the public Internet. Unlike RFC 2544, it can
+// be reported by the unmodified Agent as its own IPv4 address.
+const subnet = "203.0.113.";
 const origin = "https://panel.fixture.invalid:4443";
 const secret = randomBytes(32).toString("hex");
 const admin = { username: "operations@fixture.invalid", password: randomBytes(24).toString("hex") };
@@ -24,6 +26,7 @@ const version = JSON.parse(readFileSync("package.json")).version;
 let cookie = "";
 let stage = "IPv4 network setup";
 let held, traffic;
+let watchedTunnel;
 const record = (check, details = {}) => {
   appendFileSync(evidence, JSON.stringify({ source, check, ...details }) + "\n");
   console.log(check);
@@ -55,7 +58,7 @@ function publicStatus(path) {
     "--resolve", "panel.fixture.invalid:4443:" + subnet + "11", "--max-time", "5",
     "--output", "/dev/null", "--write-out", "%{http_code}", origin + path], { encoding: "utf8" }));
 }
-async function install(name, ip, key, groupId = 0) {
+async function install(name, ip, key, groupId = 0, configureFixturePorts = true) {
   stage = "install " + name + " over IPv4 HTTPS";
   const instance = container(name, ip, ["--entrypoint", "/bin/sleep"], nodeImage, ["infinity"]);
   docker("cp", join(fixture, "cert.pem"), instance + ":/usr/local/share/ca-certificates/panel-fixture.crt");
@@ -70,15 +73,16 @@ async function install(name, ip, key, groupId = 0) {
     throw new Error(installed.error?.message || diagnostics.split("\n").slice(-6).join(" / ") || "Agent installer failed");
   }
   docker("exec", instance, "/etc/init.d/forwardx-agent", "status");
-  const host = await retry(async () => {
-    const { hosts } = await rpc("monitoring.snapshot", { view: "hosts" });
-    const online = hosts.find(row => row.name === name && row.online);
-    assert.ok(online, name + " must register and report online");
-    return online;
-  }, 32, 500);
   const address = subnet + ip;
-  await post("hosts.update", { id: host.id, entryIp: address, tunnelEntryIp: address,
-    ...(groupId && { portRangeStart: 17800, portRangeEnd: 17999 }) });
+  const host = await retry(async () => {
+    const online = (await rpc("hosts.list")).find(row => row.name === name && row.isOnline);
+    assert.ok(online && online.ipv4 === address, name + " must be online and report its fixture IPv4");
+    return online;
+  }, 40, 700);
+  if (configureFixturePorts) {
+    await post("hosts.update", { id: host.id, entryIp: address, tunnelEntryIp: address,
+      ...(groupId && { portRangeStart: 17800, portRangeEnd: 17999 }) });
+  }
   return { name, instance, id: host.id, address };
 }
 function dial(port) {
@@ -122,7 +126,7 @@ async function samplePeers(port, expected) {
 
 try {
   docker("network", "create", "--internal", "--subnet", subnet + "0/24", network);
-  assert.equal(docker("network", "inspect", "--format", "{{.EnableIPv6}}", network), "false");
+  assert.equal(docker("network", "inspect", "--format", "{{.Internal}}/{{.EnableIPv6}}", network), "true/false");
   const panel = container("panel", 10, ["--network-alias", "panel", "-e", "DATABASE_TYPE=sqlite",
     "-e", "FORWARDX_TRUST_PROXY=1"], image);
   assert.equal(docker("inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', panel), source);
@@ -196,6 +200,7 @@ https://panel.fixture.invalid:4443 {
 
   stage = "native round robin";
   const multi = await tunnel("原生出口组隧道", first.id, 17801, native);
+  watchedTunnel = multi.id;
   const monitoredRule = await rule("测试主播 · 原生多出口", 20102, multi.id);
   const initialPeers = await samplePeers(20102, [first.address, second.address]);
   record("native-round-robin", { peers: initialPeers });
@@ -206,9 +211,10 @@ https://panel.fixture.invalid:4443 {
   }
   assert.equal(held.peer, first.address);
   await checkHeld(held);
-  const third = await install("exit-c", 24, group.key, groupId);
+  const third = await install("exit-c", 24, group.key, groupId, false);
   stage = "additive third native member and retained TCP";
   assert.deepEqual((await readGroup(groupId)).members.map(row => row.hostId), [first.id, second.id, third.id]);
+  await checkHeld(held);
   const expandedPeers = await samplePeers(20102, [first.address, second.address, third.address]);
   await checkHeld(held);
   record("native-round-robin-and-additive-third-member", { initialPeers, expandedPeers, retained: held.peer });
@@ -242,6 +248,15 @@ https://panel.fixture.invalid:4443 {
   const detail = String(error.stderr ?? error.message).replaceAll(/[a-f0-9]{64}/g, "[redacted]").trim().split("\n").filter(Boolean).slice(0, 5).join(" ").slice(0, 460);
   console.error("::error title=Native operations fixture::" + (stage + " — " + detail).replaceAll("%", "%25"));
   record("native-operations-failed", { stage, detail });
+  if (watchedTunnel && nodes.includes(prefix + "-entry")) {
+    try {
+      const cfg = docker("exec", prefix + "-entry", "node", "-e",
+        'const fs = require("node:fs"); const path = "/run/forwardx-agent/fxp-entry-group-v1-" + process.argv[1] + ".json"; const cfg = JSON.parse(fs.readFileSync(path)); console.log(JSON.stringify((cfg.entries || []).map(r => ({ rule: r.ruleId, port: r.listenPort, exits: (r.exits || []).map(x => [x.host, x.port]) }))));',
+        String(watchedTunnel));
+      record("native-runtime-endpoints-on-failure", { entries: JSON.parse(cfg) });
+      console.log("::notice title=FXP fixture endpoints::" + cfg);
+    } catch {}
+  }
   process.exitCode = 1;
 } finally {
   clearInterval(traffic);
