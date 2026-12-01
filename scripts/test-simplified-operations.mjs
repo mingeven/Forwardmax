@@ -114,7 +114,8 @@ async function samplePeers(port, expected) {
   return retry(async () => {
     const seen = new Set();
     for (let index = 0; index < expected.length * 2; index++) seen.add(await peer(port));
-    assert.deepEqual([...seen].sort(), [...expected].sort());
+    assert.deepEqual([...seen].sort(), [...expected].sort(),
+      `TCP port ${port} reached ${[...seen].join(", ")}; expected ${expected.join(", ")}`);
     return [...seen];
   }, 15, 600);
 }
@@ -177,9 +178,14 @@ https://panel.fixture.invalid:4443 {
     `require('node:net').createServer(s => { s.write(s.remoteAddress+'\\n'); s.on('data', d => s.write(d)); }).listen(31000,'${target}')`]);
   const rule = (name, sourcePort, tunnelId) => post("rules.create", { name, hostId: entry.id, forwardType: "gost",
     sourcePort, targetIp: target, targetPort: 31000, protocol: "tcp", ...(tunnelId && { tunnelId }) });
-  const tunnel = (name, exitHostId, port, exitGroupId) => post("tunnels.create", {
-    name, entryHostId: entry.id, exitHostId, mode: "forwardx", forwardxVersion: "v1",
-    networkType: "private", listenPort: port, ...(exitGroupId ? { exitGroupId } : { connectHost: first.address }),
+  const tunnel = (name, exitHostId, port, exitGroup) => post("tunnels.create", {
+    name, entryHostId: entry.id, exitHostId, mode: "forwardx", forwardxVersion: "v1", listenPort: port,
+    // Match the panel's tunnel form, which expands the selected group's members.
+    ...(exitGroup ? {
+      networkType: "public", exitGroupId: exitGroup.id, loadBalanceEnabled: exitGroup.members.length > 1,
+      loadBalanceStrategy: exitGroup.exitStrategy,
+      loadBalanceExits: exitGroup.members.slice(1).map(({ hostId, connectHost }) => ({ hostId, connectHost })),
+    } : { networkType: "private", connectHost: first.address }),
   });
   await rule("测试主播 · 单机直转", 20100);
   assert.equal(await retry(() => peer(20100), 30, 500), entry.address);
@@ -188,10 +194,11 @@ https://panel.fixture.invalid:4443 {
   assert.equal(await retry(() => peer(20101), 30, 500), first.address);
   record("ipv4-direct-gost-and-single-exit-fxp", { direct: entry.address, fixed: first.address });
 
-  stage = "native round robin and additive update";
-  const multi = await tunnel("原生出口组隧道", first.id, 17801, groupId);
+  stage = "native round robin";
+  const multi = await tunnel("原生出口组隧道", first.id, 17801, native);
   const monitoredRule = await rule("测试主播 · 原生多出口", 20102, multi.id);
   const initialPeers = await samplePeers(20102, [first.address, second.address]);
+  record("native-round-robin", { peers: initialPeers });
   for (let index = 0; index < 4; index++) {
     held = await dial(20102);
     if (held.peer === first.address) break;
@@ -200,6 +207,7 @@ https://panel.fixture.invalid:4443 {
   assert.equal(held.peer, first.address);
   await checkHeld(held);
   const third = await install("exit-c", 24, group.key, groupId);
+  stage = "additive third native member and retained TCP";
   assert.deepEqual((await readGroup(groupId)).members.map(row => row.hostId), [first.id, second.id, third.id]);
   const expandedPeers = await samplePeers(20102, [first.address, second.address, third.address]);
   await checkHeld(held);
@@ -231,7 +239,7 @@ https://panel.fixture.invalid:4443 {
     { env: { ...process.env, FORWARDMAX_BROWSER_FIXTURE_ADMIN: JSON.stringify(admin) }, timeout: 45_000 });
   record("native-operations-pass");
 } catch (error) {
-  const detail = String(error.stderr ?? error.message).replaceAll(/[a-f0-9]{64}/g, "[redacted]").trim().split("\n").at(-1).slice(0, 350);
+  const detail = String(error.stderr ?? error.message).replaceAll(/[a-f0-9]{64}/g, "[redacted]").trim().split("\n").filter(Boolean).slice(0, 5).join(" ").slice(0, 460);
   console.error("::error title=Native operations fixture::" + (stage + " — " + detail).replaceAll("%", "%25"));
   record("native-operations-failed", { stage, detail });
   process.exitCode = 1;

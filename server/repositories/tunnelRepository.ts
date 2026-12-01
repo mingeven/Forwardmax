@@ -2191,6 +2191,16 @@ export async function syncTunnelExitGroupEndpoints(
     const planned = planExitGroupTunnelEndpoints(members, existingEndpoints);
     if (planned.length === 0) throw new Error("Enabled exit group must contain at least one enabled host");
 
+    if (options.preserveRunning) {
+      // Enrollment already validated the group and only adds a member. Keep
+      // addresses in use by the existing listener when the form chose an override.
+      const active = new Map(existingEndpoints.map(endpoint => [Number(endpoint.hostId), endpoint]));
+      for (const endpoint of planned) {
+        const previous = active.get(endpoint.hostId);
+        if (previous) endpoint.connectHost = previous.connectHost ?? null;
+      }
+    }
+
     const heldReservations: HostPortReservation[] = [];
     // The Agent's lowest-id active GOST rule owns the shared tunnel listener.
     // Do not exclude every rule in the tunnel here: secondary GOST rules use
@@ -2280,7 +2290,8 @@ export async function syncTunnelExitGroupEndpoints(
       const strategy = normalizeExitGroupStrategy(strategyInput);
       const primaryHost = await getHostById(primary.hostId) as any;
       const privateAddress = String(primaryHost?.tunnelEntryIp || "").trim();
-      const networkType = primary.connectHost && privateAddress && primary.connectHost === privateAddress ? "private" : "public";
+      const networkType = options.preserveRunning ? currentTunnel.networkType
+        : primary.connectHost && privateAddress && primary.connectHost === privateAddress ? "private" : "public";
       const previousHostIds = existingEndpoints
         .map((endpoint) => Number(endpoint.hostId || 0))
         .filter((hostId) => hostId > 0);
