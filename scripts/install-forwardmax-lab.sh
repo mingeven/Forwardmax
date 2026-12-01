@@ -505,6 +505,9 @@ case "$action" in
     probe_panel initialized || fail "Complete the panel setup before upgrading."
     check_image "$requested" || fail "Upgrade image failed platform validation."
     [[ "$requested" != "$image" ]] || { printf 'Already on %s\n' "$image"; exit 0; }
+    if [[ -f "$lab/production-exit.override.yml" ]]; then
+      printf '%s\n' 'A legacy production-exit authorization is mounted. Its policy will continue; review the static fallback before removing it.' >&2
+    fi
     previous_access="$allowed"
     allowed="$admin"
     write_state

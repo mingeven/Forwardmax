@@ -10,7 +10,7 @@ import { trafficAccountingHostIds, shouldAccountForwardRuleTraffic } from "../ag
 import { monitoringLive } from "../monitoringLive";
 import { seamlessBackgroundPaused } from "../seamlessMigrationState";
 import { operationsDay } from "../../shared/operations";
-import { hostNetworkSpeed } from "../../shared/hostNetworkSpeed";
+import { HOST_NETWORK_SAMPLE_MAX_AGE_MS, hostNetworkSampleAgeMs, hostNetworkSpeed } from "../../shared/hostNetworkSpeed";
 import { defaultMonitoringCapacity, evaluateMonitoringCapacity, monitoringCapacitySchema, type MonitoringCapacity, type monitoringBusinessInput } from "../../shared/monitoring";
 import type { z } from "zod";
 
@@ -103,19 +103,22 @@ export function readMonitoringCapacity(raw: string | null | undefined) {
 
 export function readHostBandwidth(
   hostId: number, config: MonitoringCapacity, isOnline: boolean,
-  old?: Parameters<typeof hostNetworkSpeed>[0] & { recordedAt?: Date | string | number | null },
+  old?: Parameters<typeof hostNetworkSpeed>[0] & { recordedAt?: Date | string | number | null; networkRecordedAt?: Date | string | number | null },
 ) {
   const live = monitoringLive.host(hostId, config.interface);
   const previous = !config.interface && live.at === null && old ? hostNetworkSpeed(old, null, { isOnline }) : null;
+  const oldAt = old?.networkRecordedAt ?? old?.recordedAt;
+  const oldAge = old ? hostNetworkSampleAgeMs(old) : null;
   const rx = isOnline ? live.rate?.rx ?? (previous?.in != null ? previous.in * 8 / 1_000_000 : null) : null;
   const tx = isOnline ? live.rate?.tx ?? (previous?.out != null ? previous.out * 8 / 1_000_000 : null) : null;
   return {
     live, isOnline, rx, tx, capacity: evaluateMonitoringCapacity(config, rx, tx),
     status: !isOnline ? "offline" : rx !== null || tx !== null ? "fresh"
-      : live.status !== "missing" ? live.status : old?.recordedAt ? "stale" : "missing",
-    at: live.at ?? (old?.recordedAt ? new Date(old.recordedAt).getTime() : null),
+      : live.status !== "missing" ? live.status
+        : !config.interface && oldAge !== null && oldAge > HOST_NETWORK_SAMPLE_MAX_AGE_MS ? "stale" : "missing",
+    at: live.at ?? (!config.interface && oldAt ? new Date(oldAt).getTime() : null),
     interface: live.interface,
-    source: live.at !== null ? "interface" : previous != null ? "legacy-nic" : null,
+    source: live.at !== null ? "interface" : previous && (previous.in !== null || previous.out !== null) ? "legacy-nic" : null,
   };
 }
 

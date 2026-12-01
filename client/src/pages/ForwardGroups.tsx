@@ -1091,7 +1091,7 @@ export function ForwardGroupsContent({
       try {
         const { key } = await nativeEnrollment.mutateAsync({ exitGroupId: Number(group.id), nativeExitGroup: true, enabled: true });
         const panel = window.location.origin;
-        const command = `curl -q -4fsS --proto '=https' --connect-timeout 15 '${panel}/api/agent/discovery.sh' | sudo env PANEL_URL='${panel}' FORWARDX_AGENT_RELEASE_VERSION='${APP_VERSION}' FORWARDMAX_EXIT_GROUP_ID=${Number(group.id)} FORWARDMAX_NATIVE_EXIT_GROUP=1 bash -s -- '${key}'`;
+        const command = `(set -o pipefail; curl -q -4fsS --proto '=https' --connect-timeout 15 '${panel}/api/agent/discovery.sh' | sudo env PANEL_URL='${panel}' FORWARDX_AGENT_RELEASE_VERSION='${APP_VERSION}' FORWARDMAX_EXIT_GROUP_ID=${Number(group.id)} FORWARDMAX_NATIVE_EXIT_GROUP=1 bash -s -- '${key}')`;
         if (await copyTextToClipboard(command)) toast.success("已复制出口组部署命令");
         else window.prompt("复制出口组部署命令", command);
       } catch (error) { toast.error(error instanceof Error ? error.message : "无法生成部署命令"); }

@@ -2490,7 +2490,7 @@ function RulesContent() {
     const nextGroup = usesForwardGroup
       ? (selectedForwardGroup && normalizeForwardGroupModeForRule(selectedForwardGroup) === expectedGroupMode ? selectedForwardGroup : nextGroups[0])
       : null;
-    const nextDirectForwardType = usableForwardTypes.includes(form.forwardType) ? form.forwardType : usableForwardTypes[0];
+    const nextDirectForwardType = editingId === null ? defaultForm.forwardType : form.forwardType;
     const nextForwardType = mode === "tunnel"
       ? "gost"
       : usesForwardGroup
@@ -2601,7 +2601,7 @@ function RulesContent() {
     const firstPortGroup = canUseSavedLocalForward ? availablePortForwardGroups[0] : null;
     const firstLocalForwardType = firstPortGroup ? getForwardGroupRuleForwardType(firstPortGroup, defaultForm.forwardType) : null;
     const firstBillingHost = canUseBillingHostLocalForward ? availableTrafficBillingHosts[0] : null;
-    const firstDirectForwardType = usableForwardTypes.includes(defaultForm.forwardType) ? defaultForm.forwardType : usableForwardTypes[0];
+    const firstDirectForwardType = defaultForm.forwardType;
     const firstTunnel = canUseGost
       ? supportedTunnels[0]
       : null;
@@ -3020,7 +3020,7 @@ function RulesContent() {
     [hosts, trafficBillingHostIds]
   );
   const canUseSavedLocalForward = availablePortForwardGroups.length > 0;
-  const canUseBillingHostLocalForward = user?.role !== "admin" && hasTrafficBillingBalance && availableTrafficBillingHosts.length > 0 && usableForwardTypes.length > 0;
+  const canUseBillingHostLocalForward = user?.role !== "admin" && hasTrafficBillingBalance && availableTrafficBillingHosts.length > 0 && usableForwardTypes.includes(defaultForm.forwardType);
   const canUseLocalForward = canUseSavedLocalForward || canUseBillingHostLocalForward;
   const canUseGost = allowedForwardTypes.includes("gost") && supportedTunnels.length > 0;
   const canUseForwardChain = availableForwardChainGroups.length > 0;
@@ -3170,15 +3170,6 @@ function RulesContent() {
       setPortStatus("idle");
     }
   }, [form.sourcePort, form.forwardGroupId, form.hostId, form.protocol, form.routeMode, form.tunnelId, checkPort, isForwardGroupRouteMode]);
-
-  useEffect(() => {
-    if (form.routeMode !== "local") return;
-    if (editingId) return;
-    if (usableForwardTypes.length === 0) return;
-    if (!usableForwardTypes.includes(form.forwardType)) {
-      setForm((prev) => ({ ...prev, forwardType: usableForwardTypes[0], tunnelId: null }));
-    }
-  }, [editingId, form.forwardType, form.routeMode, usableForwardTypes]);
 
   useEffect(() => {
     if (!isForwardGroupRouteMode) return;

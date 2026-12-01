@@ -224,7 +224,9 @@ https://panel.fixture.invalid:4443 {
     { env: { ...process.env, FORWARDMAX_BROWSER_FIXTURE_ADMIN: JSON.stringify(admin) }, timeout: 45_000 });
   record("native-operations-pass");
 } catch (error) {
-  console.error(stage + ": " + String(error.message).split("\n")[0]);
+  const detail = String(error.stderr ?? error.message).trim().split("\n").at(-1).slice(0, 350);
+  console.error("::error title=Native operations fixture::" + (stage + " — " + detail).replaceAll("%", "%25"));
+  record("native-operations-failed", { stage, detail });
   process.exitCode = 1;
 } finally {
   clearInterval(traffic);
