@@ -120,7 +120,7 @@ try {
   await send("Network.enable");
   // Page rendering and interactions must work while external HTTPS is blocked.
   await send("Network.setBlockedURLs", { urls: ["https://*"] });
-  await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+  if (!nativeOrigin) await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source: "if (!localStorage.getItem('forwardx-theme')) localStorage.setItem('forwardx-theme','light');",
   });
@@ -134,10 +134,10 @@ try {
   if (nativeOrigin) {
     stage = "native exit, host bandwidth and rule monitoring screenshots";
     await visit("/tunnels?tab=exits");
-    await eventually(`document.body.innerText.includes("原生出口轮询验收") && Array.from(document.querySelectorAll('button')).some(button => button.textContent.includes("复制部署命令"))`);
+    await eventually(`document.body.innerText.includes("原生出口轮询验收") && Array.from(document.querySelectorAll('button')).some(button => /复制部署命令|Copy deployment command/.test(button.textContent))`);
     await screenshot("native-exit-group.png");
     await visit("/hosts");
-    await eventually(`document.body.innerText.includes("entry") && document.body.innerText.includes("Mbps") && Array.from(document.querySelectorAll('button')).some(button => button.textContent.includes("带宽详情") || button.getAttribute("aria-label") === "带宽详情")`);
+    await eventually(`document.body.innerText.includes("entry") && document.body.innerText.includes("Mbps") && Array.from(document.querySelectorAll('button')).some(button => /带宽详情|Bandwidth details/.test(button.textContent) || /带宽详情|Bandwidth details/.test(button.getAttribute("aria-label") ?? ""))`);
     await screenshot("host-live-mbps.png");
     await visit("/monitoring/rules");
     await eventually(`document.body.innerText.includes("测试主播 · 原生多出口") && document.body.innerText.includes("Mbps")`);

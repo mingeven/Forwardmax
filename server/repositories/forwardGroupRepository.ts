@@ -707,14 +707,12 @@ async function groupHostIds(groupId: unknown) {
 async function refreshControlledTunnelRuntime(
   tunnel: any,
   reason: string,
-  options: { resetRules?: boolean; preserveRunning?: boolean; extraHostIds?: number[] } = {},
+  options: { resetRules?: boolean; extraHostIds?: number[] } = {},
 ) {
   const tunnelId = Number(tunnel?.id || 0);
   if (!Number.isFinite(tunnelId) || tunnelId <= 0) return;
-  if (!options.preserveRunning) {
-    clearTunnelRuntimeStatus(tunnelId);
-    await updateTunnel(tunnelId, { isRunning: false } as any);
-  }
+  clearTunnelRuntimeStatus(tunnelId);
+  await updateTunnel(tunnelId, { isRunning: false } as any);
   if (options.resetRules) await resetForwardRulesByTunnel(tunnelId);
 
   const hostIds = new Set<number>(options.extraHostIds || []);
@@ -763,17 +761,17 @@ async function refreshTunnelsUsingForwardGroup(
   const hasEnabledExitMember = exitMembers.some((member: any) => member?.memberType === "host" && dbBool(member?.isEnabled));
 
   for (const tunnel of affectedTunnels) {
-    // Existing FXP v1 entry groups can update listeners through their local
-    // additive control socket. Leave other enabled runtimes for a manual sync.
-    if (enrollment && dbBool(tunnel.isEnabled) && (tunnel.mode !== "forwardx" ||
-      (tunnel.forwardxVersion ?? "v1") !== "v1" || (tunnel.connectionDirection ?? "forward") !== "forward")) continue;
+    // Native FXP replaces the listener for this same rule when its exits
+    // change. A live trial disconnected the retained session, so installation
+    // only changes the inventory of an enabled tunnel until an operator saves it.
+    if (enrollment && dbBool(tunnel.isEnabled)) continue;
     if (exitStrategy && group && hasEnabledExitMember) {
-      const synced = await syncTunnelExitGroupEndpoints(tunnel, exitMembers, exitStrategy, { preserveRunning: enrollment });
+      const synced = await syncTunnelExitGroupEndpoints(tunnel, exitMembers, exitStrategy);
       Object.assign(tunnel, synced.tunnel);
     } else if (exitStrategy && dbBool(group?.isEnabled)) {
       throw new Error("Enabled exit group must contain at least one enabled host");
     }
-    await refreshControlledTunnelRuntime(tunnel, reason, { resetRules: !enrollment, preserveRunning: enrollment, extraHostIds: referencedHostIds });
+    await refreshControlledTunnelRuntime(tunnel, reason, { resetRules: true, extraHostIds: referencedHostIds });
   }
 }
 
