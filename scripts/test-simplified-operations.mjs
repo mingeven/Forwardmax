@@ -215,6 +215,12 @@ https://panel.fixture.invalid:4443 {
   const { id: groupId } = await post("forwardGroups.create", { name: "原生出口轮询验收", groupType: "host", groupMode: "exit", members: [] });
   const group = await post("agentTokens.configureDiscovery", { exitGroupId: groupId, nativeExitGroup: true });
   const entry = await install("entry", 21, ordinary.key);
+  // An internal bridge deliberately has no default route for the Agent to
+  // use as a NIC hint. Select the real interface carrying the fixture IPv4.
+  const interfaces = JSON.parse(docker("exec", entry.instance, "ip", "-4", "-j", "addr"));
+  const businessNIC = interfaces.find(link => link.addr_info.some(address => address.local === entry.address))?.ifname;
+  assert.ok(businessNIC, "the fixture entry must own a concrete IPv4 interface");
+  await post("monitoring.capacity", { hostId: entry.id, config: { interface: businessNIC } });
   const first = await install("exit-a", 22, group.key, groupId);
   const second = await install("exit-b", 23, group.key, groupId);
   assert.notEqual(first.id, second.id);
@@ -296,6 +302,7 @@ https://panel.fixture.invalid:4443 {
     assert.ok(rule && rule.rx > 0 && rule.tx > 0 && !rule.business, "rule Mbps from actual TCP without a second business object");
     const [host] = await rpc("hosts.latestMetricsSummary", { hostIds: [entry.id] });
     assert.equal(host.bandwidth.source, "interface");
+    assert.equal(host.bandwidth.interface, businessNIC);
     assert.ok(host.bandwidth.rx > 0 && host.bandwidth.tx > 0, "business NIC must report real Mbps");
     return { ruleRx: rule.rx, ruleTx: rule.tx, hostRx: host.bandwidth.rx, hostTx: host.bandwidth.tx };
   }, 24, 800);
