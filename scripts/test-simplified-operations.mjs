@@ -60,9 +60,9 @@ async function install(name, ip, key, groupId = 0) {
   const instance = container(name, ip, ["--entrypoint", "/bin/sleep"], nodeImage, ["infinity"]);
   docker("cp", join(fixture, "cert.pem"), instance + ":/usr/local/share/ca-certificates/panel-fixture.crt");
   docker("exec", instance, "update-ca-certificates");
-  const installed = spawnSync("docker", ["exec", "-i", instance, "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + version,
+  const installed = spawnSync("docker", ["exec", "-i", "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + version,
     "-e", "FORWARDMAX_EXIT_GROUP_ID=" + groupId, "-e", "FORWARDMAX_NATIVE_EXIT_GROUP=" + Number(groupId > 0),
-    "bash", "-euc", 'IFS= read -r key; curl -q -4fsS --proto "=https" "$PANEL_URL/api/agent/discovery.sh" -o /tmp/discovery.sh; bash /tmp/discovery.sh "$key"'],
+    instance, "bash", "-euc", 'IFS= read -r key; curl -q -4fsS --proto "=https" "$PANEL_URL/api/agent/discovery.sh" -o /tmp/discovery.sh; bash /tmp/discovery.sh "$key"'],
     { input: key + "\n", encoding: "utf8", timeout: 45_000 });
   if (installed.status !== 0) {
     const diagnostics = (installed.stderr + "\n" + installed.stdout).replaceAll(/[a-f0-9]{64}/g, "[redacted]").trim();
