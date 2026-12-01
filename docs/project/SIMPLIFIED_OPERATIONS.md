@@ -4,27 +4,39 @@
 
 ## 现有主控升级
 
-以下命令适用于 `/opt/forwardmax-lab` 的 SQLite 主控。先从通过专项验收的 Release 或变更审批记录取得完整标签和 `SHA256SUMS` 文件的 SHA-256。候选标签带后缀，稳定标签只有版本号。整块命令在主控终端运行。保留输出的升级前备份 ID。升级期间面板会短暂离线。
-
+以下命令适用于 `/opt/forwardmax-lab` 的 SQLite 主控，固定升级至 `v2.3.318-simple-rc.e8ae3fba`。整块命令在主控终端运行。保留输出的升级前备份 ID。升级期间面板会短暂离线。
 如果实例已启用高级公网出口执行，先确认入口拥有可用的静态路径，再按公网灰度手册停用并验证新 TCP 走静态路径。保留原有授权覆盖的实例在升级后仍会续发原策略，现有授权不会因隐藏菜单而撤销。旧入口在 `/smart-balancing/policy`。移除覆盖前核对对应节点的实际策略。[公网灰度和紧急回退](PUBLIC_EXIT_ROLLOUT.md#紧急停止与版本回滚)
 
 ```bash
-(
-  set -euo pipefail
-  read -rp '已审核发布标签 ' FMX_TAG
-  read -rp '已独立审核的 SHA256SUMS 文件摘要 ' FMX_SUMS
-  [[ "$FMX_TAG" =~ ^v2\.3\.318(-simple-rc\.[a-f0-9]{8})?$ && "$FMX_SUMS" =~ ^[a-f0-9]{64}$ ]]
-  work=$(mktemp -d)
-  trap 'rm -rf -- "$work"' EXIT
-  cd "$work"
-  base="https://github.com/mingeven/Forwardmax/releases/download/$FMX_TAG"
-  for file in SHA256SUMS panel-release-upgrade.sh; do
-    curl -q -4fsSL --proto '=https' --proto-redir '=https' --retry 3 "$base/$file" -o "$file"
-  done
-  printf '%s  SHA256SUMS\n' "$FMX_SUMS" | sha256sum -c -
-  awk '$2=="panel-release-upgrade.sh" {print; n++} END {if (n!=1) exit 1}' SHA256SUMS | sha256sum -c --strict -
-  sudo env FORWARDMAX_SAVE_ROLLBACK_IMAGE=1 bash panel-release-upgrade.sh "$FMX_TAG" "$FMX_SUMS"
-)
+sudo bash <<'FMX_UPGRADE'
+set -euo pipefail
+umask 077
+tag=v2.3.318-simple-rc.e8ae3fba
+version=2.3.318
+sums=5b2744a2fdaa21f5d5dab07d193cb36d05110026f17565a68913d0580f47c437
+source_sha=e8ae3fba6a3f11768bf2488687d5a99f8dcd6371
+image=ghcr.io/mingeven/forwardmax@sha256:31ee2c7c16849f2b3afd1a46c4eca1f4b8e63809afe65258ae90f8f7767b8e12
+toolkit=/opt/forwardmax-rollout/2.3.318-simple
+[[ -f /opt/forwardmax-lab/lab.env ]]
+command -v jq >/dev/null
+work=$(mktemp -d /var/tmp/forwardmax-simple.XXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+archive=forwardmax-source-$version.tar.gz
+base=https://github.com/mingeven/Forwardmax/releases/download/$tag
+for file in SHA256SUMS forwardmax-release.json "$archive"; do
+  curl -q -4fsSL --proto '=https' --proto-redir '=https' --retry 3 "$base/$file" -o "$file"
+done
+printf '%s  SHA256SUMS\n' "$sums" | sha256sum -c -
+for file in forwardmax-release.json "$archive"; do
+  awk -v name="$file" '$2==name {print; n++} END {if(n!=1) exit 1}' SHA256SUMS | sha256sum -c --strict -
+done
+jq -e --arg version "$version" --arg sha "$source_sha" --arg image "$image" \
+  '.channel=="test" and .panel_version==$version and .source_sha==$sha and .image==$image' forwardmax-release.json
+install -d -m 0755 "$toolkit"
+tar -xzf "$archive" --strip-components=1 -C "$toolkit" "Forwardmax-$version/scripts" "Forwardmax-$version/deploy"
+bash "$toolkit/scripts/forwardmax-delivery.sh" --candidate upgrade "$work" "$sums"
+FMX_UPGRADE
 ```
 
 升级器校验清单后以原 Compose 工程升级。共享代理继续使用该实例原有的回环端口和令牌，升级前允许管理员访问的状态会恢复。初始化完成后，其他 IPv4 的节点即可下载脚本，并通过独立的 Agent 认证接入。管理员页面继续使用原准入策略。管理页面使用 HTTPS 与 A 记录。
@@ -53,10 +65,10 @@
 
 ## 备份及回滚
 
-使用从已验证发布包解出的 `scripts` 和 `deploy`。执行备份或回滚会短暂停止主控。备份目录为 `/opt/forwardmax-lab/backups`，包含敏感配置，应限制访问。回滚恢复该备份中的 SQLite 和镜像，备份后的写入应先另存。使用旧版本恢复时，IPv4 准入恢复为管理员来源，按该旧版部署手册核对节点重连。
+上方命令把校验过的工具保存在 `/opt/forwardmax-rollout/2.3.318-simple`。执行备份或回滚会短暂停止主控。备份目录为 `/opt/forwardmax-lab/backups`，包含敏感配置，应限制访问。回滚恢复该备份中的 SQLite 和镜像，备份后的写入应先另存。使用旧版本恢复时，IPv4 准入恢复为管理员来源，按该旧版部署手册核对节点重连。
 
 ```bash
-read -erp '已验证的发布工具目录 ' FMX_WORK
+FMX_WORK=/opt/forwardmax-rollout/2.3.318-simple
 sudo env FORWARDMAX_SAVE_ROLLBACK_IMAGE=1 bash "$FMX_WORK/scripts/forwardmax-delivery.sh" backup
 
 read -rp '同一主控的备份 ID ' BACKUP_ID
@@ -73,6 +85,18 @@ sudo bash "$FMX_WORK/scripts/forwardmax-delivery.sh" status
 - 主机管理的卡片和列表读取业务网卡入向、出向 Mbps。详情按需加载。转发监控按规则提供实时和历史数据，缺少实际出口或质量证据时显示未知。
 - 保持 IPv4 A 记录和 IPv4 业务地址。普通 TCP 的自身出口故障后由客户端重连。用授权受控流量先完成小流量验收，再接入实际业务。
 
-## 快速验收记录
+## 候选版实测
 
-本轮专项覆盖初始化前后的 IPv4 HTTPS 准入、独立 Linux Agent 安装上线、原生出口组、GOST 直转、固定 FXP 隧道、轮询、第三台自动入组、新隧道使用三个出口、现有隧道的长连接保护及监控。网络验收记录以同一候选 Release 的 `native-operations.jsonl` 为准。主机、原生出口组与转发监控截图随同一版本的校验清单核对。旧版帮助和安全技术文档保留。
+GitHub Actions 使用同一源码提交的 Linux 原生 AMD64、ARM64 工件。校验通过的内容包括 Git 标签、镜像索引、源码归档、工具脚本、双架构 SBOM、测试记录和截图。[CI](https://github.com/mingeven/Forwardmax/actions/runs/46658779718) · [候选版](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.318-simple-rc.e8ae3fba) · [清单](https://github.com/mingeven/Forwardmax/releases/download/v2.3.318-simple-rc.e8ae3fba/SHA256SUMS)
+
+| 项目 | IPv4 隔离环境结果 |
+| --- | --- |
+| HTTPS 准入 | 初始化前外部节点请求返回 403。初始化后脚本返回 200，外部来源仍无法访问管理员页面。 |
+| 独立节点安装 | 独立入口和出口执行真实安装脚本，使用独立凭据注册并上线。 |
+| GOST 和 FXP | GOST 直转和固定双机 FXP V1 分别完成 TCP 收发。 |
+| 原生轮询与扩容 | 目标端看到两个不同出口。第三台自动归组，新隧道使用三个出口，原隧道保留两个出口和同一条健康 TCP。 |
+| 原生故障避让 | 停掉一个出口后，原隧道经存活出口接收新连接，三出口隧道经另外两个健康出口接收新连接。原健康 TCP 持续收发。 |
+| 实际计量 | 样本中业务网卡入向、出向为 1.333、1.354 Mbps，单条规则双向各约 0.655 Mbps。网卡计量涵盖接口上的所有流量，规则计量只涵盖该规则。 |
+| 安装器及回滚 | 本地验证共享 Caddy 准入、SysV 启停、备份校验、恢复和代理模板失败回退。实际 VPS 的就地升级和重连时间待现场验证。 |
+
+[原始记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.318-simple-rc.e8ae3fba/native-operations.jsonl) · [原生出口组截图](https://github.com/mingeven/Forwardmax/releases/download/v2.3.318-simple-rc.e8ae3fba/native-exit-group.png) · [主机 Mbps 截图](https://github.com/mingeven/Forwardmax/releases/download/v2.3.318-simple-rc.e8ae3fba/host-live-mbps.png) · [转发监控截图](https://github.com/mingeven/Forwardmax/releases/download/v2.3.318-simple-rc.e8ae3fba/rule-live-monitoring.png)
