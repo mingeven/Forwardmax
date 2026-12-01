@@ -92,15 +92,23 @@ async function install(name, ip, key, groupId = 0, configureFixturePorts = true)
 function dial(port) {
   const socket = connect({ host: subnet + "21", port, family: 4 });
   return new Promise((resolve, reject) => {
-    socket.setTimeout(5000, () => socket.destroy(new Error("IPv4 TCP timed out")));
-    socket.once("error", reject);
-    socket.once("data", payload => {
-      socket.setTimeout(0);
-      resolve({ socket, peer: payload.toString().trim() });
-    });
-    socket.once("close", () => reject(new Error("IPv4 TCP closed before reply")));
+    const timer = setTimeout(() => socket.destroy(new Error("IPv4 TCP connected probe timed out")), 12_000);
+    socket.once("connect", () => socket.write("peer?\n"));
+    socket.once("error", error => { clearTimeout(timer); reject(error); });
+    socket.once("close", () => { clearTimeout(timer); reject(new Error("IPv4 TCP closed before reply")); });
+    let reply = "";
+    function receive(payload) {
+      reply += payload.toString();
+      const line = reply.indexOf("\n");
+      if (line < 0) return;
+      clearTimeout(timer);
+      socket.off("data", receive);
+      resolve({ socket, peer: reply.slice(0, line).trim() });
+    }
+    socket.on("data", receive);
   });
 }
+
 async function peer(port) {
   const { socket, peer: address } = await dial(port);
   socket.destroy();
@@ -156,13 +164,8 @@ async function samplePeers(port, expected) {
   const seen = new Set();
   let lastError = "";
   return retry(async () => {
-    try {
-      const address = await peer(port);
-      assert.ok(expected.includes(address), "unexpected IPv4 peer " + address);
-      seen.add(address);
-    } catch (error) {
-      lastError = error.message;
-    }
+    try { seen.add(await peer(port)); }
+    catch (error) { lastError = error.message; }
     assert.deepEqual([...seen].sort(), [...expected].sort(),
       `TCP port ${port} reached ${[...seen].join(", ") || "no peers"}; expected ${expected.join(", ")}; recent connection error: ${lastError || "none"}`);
     return [...seen];
@@ -224,7 +227,7 @@ https://panel.fixture.invalid:4443 {
   stage = "direct GOST and fixed FXP IPv4 traffic";
   const target = subnet + "30";
   container("target", 30, [], image, ["node", "-e",
-    `require('node:net').createServer(s => { s.write(s.remoteAddress+'\\n'); s.on('data', d => s.write(d)); }).listen(31000,'${target}')`]);
+    `require('node:net').createServer(s => { let handshake = true; s.on('data', d => { if (handshake) { handshake = false; s.write(s.remoteAddress + '\\n'); } else s.write(d); }); }).listen(31000,'${target}')`]);
   const rule = (name, sourcePort, tunnelId) => post("rules.create", { name, hostId: entry.id, forwardType: "gost",
     sourcePort, targetIp: target, targetPort: 31000, protocol: "tcp", ...(tunnelId && { tunnelId }) });
   const tunnel = (name, exitHostId, port, exitGroup) => post("tunnels.create", {
@@ -313,7 +316,7 @@ https://panel.fixture.invalid:4443 {
     } catch {}
     try {
       const recentFxP = docker("exec", prefix + "-entry", "sh", "-c",
-        'grep -Ei "incremental|restart|forced|[Ff][Xx][Pp].*(listen|apply|drain|failed)" /var/log/forwardx-agent/agent-go.log | tail -6')
+        'grep -Ei "incremental|restart|forced|endpoint (setup|unhealthy)|session error|[Ff][Xx][Pp].*(listen|apply|drain|failed)" /var/log/forwardx-agent/agent-go.log | tail -6')
         .replaceAll(/[a-f0-9]{64}/g, "[redacted]").split("\n");
       record("entry-reconciliation-on-failure", { rows: recentFxP });
       for (const row of recentFxP) console.log("::notice title=Entry runtime::" + row.slice(0, 330).replaceAll("%", "%25"));
