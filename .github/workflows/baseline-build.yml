@@ -609,6 +609,10 @@ jobs:
           bash scripts/test-lab-host-policy.sh
           bash scripts/test-lab-maintenance.sh
           (cd "$RUNNER_TEMP/native-image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          if [[ -z "$(fc-list :lang=zh | sed -n '1p')" ]]; then
+            sudo apt-get update --error-on=any
+            sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fi
           evidence="$RUNNER_TEMP/native-operations"
           mkdir "$evidence"
           timeout 5m node scripts/test-simplified-operations.mjs forwardmax:ci "$GITHUB_SHA" "$evidence/native-operations.jsonl"
@@ -823,6 +827,11 @@ jobs:
                 report="$RUNNER_TEMP/native-operations/native-operations.jsonl"
                 jq -es --arg source "$GITHUB_SHA" 'all(.[]; .source == $source) and any(.[]; .check == "native-operations-pass")' "$report"
                 cp -- "$report" "$assets/"
+                for file in native-exit-group.png host-live-mbps.png rule-live-monitoring.png; do
+                  test -s "$RUNNER_TEMP/native-operations/$file"
+                  cp -- "$RUNNER_TEMP/native-operations/$file" "$assets/"
+                done
+                cp scripts/panel-release-upgrade.sh "$assets/"
               fi
               ;;
             "release/autonomy-$version") ;;

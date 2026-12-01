@@ -704,13 +704,6 @@ function formatBytesPerSecond(value: unknown) {
   return `${formatBytes(bytes)}/s`;
 }
 
-function formatOptionalBytesPerSecond(value: unknown) {
-  if (value === null || value === undefined) return "--";
-  const bytes = Number(value);
-  if (!Number.isFinite(bytes) || bytes < 0) return "--";
-  return formatBytesPerSecond(bytes);
-}
-
 function formatOptionalBytes(value: unknown) {
   if (value === null || value === undefined) return "--";
   const bytes = Number(value);
@@ -2314,7 +2307,10 @@ function HostsContent() {
           aria-label={translateText("带宽详情")}>
           <HostListFlowPair inValue={formatLiveMbps(host.isOnline ? bandwidth?.rx : null, status)}
             outValue={formatLiveMbps(host.isOnline ? bandwidth?.tx : null, status)}
-            inTitle={translateText("实时入向")} outTitle={translateText("实时出向")} />
+            inTitle={[translateText("实时入向"), bandwidth?.interface,
+              bandwidth?.capacity.rx.usedPercent != null ? translateText("占用 {0}%", [bandwidth.capacity.rx.usedPercent.toFixed(1)]) : ""].filter(Boolean).join(" · ")}
+            outTitle={[translateText("实时出向"), bandwidth?.interface,
+              bandwidth?.capacity.tx.usedPercent != null ? translateText("占用 {0}%", [bandwidth.capacity.tx.usedPercent.toFixed(1)]) : ""].filter(Boolean).join(" · ")} />
         </button>;
       }
       case "system": return <HostListFlowPair inValue={formatOptionalBytes(metric?.networkIn)} outValue={formatOptionalBytes(metric?.networkOut)} inTitle={systemNetworkTotalTitle(metric)} outTitle={systemNetworkTotalTitle(metric)} />;

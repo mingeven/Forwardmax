@@ -1903,7 +1903,7 @@ export function ForwardGroupsContent({
                   <div className="action-card-footer flex justify-end gap-1 border-t border-border/40 pt-2">
                     {chainLatencyActions(group)}
                     {renderNativeEnrollment(group)}
-                          {resourceTrafficResetAction(group)}
+                    {resourceTrafficResetAction(group)}
                     <Button variant="ghost" size="icon" className="h-8 w-8" title={translateText("同步规则")} aria-label={translateText("同步规则")} disabled={syncMutation.isPending} onClick={() => syncMutation.mutate({ id: group.id })}>
                       <RefreshCw className="h-3.5 w-3.5" />
                     </Button>
@@ -1984,7 +1984,7 @@ export function ForwardGroupsContent({
                   <div className="action-card-footer flex justify-end gap-1 border-t border-border/40 pt-2">
                     {chainLatencyActions(group)}
                     {renderNativeEnrollment(group)}
-                          {resourceTrafficResetAction(group)}
+                    {resourceTrafficResetAction(group)}
                     <Button variant="ghost" size="icon" className="h-8 w-8" title={translateText("同步规则")} aria-label={translateText("同步规则")} disabled={syncMutation.isPending} onClick={() => syncMutation.mutate({ id: group.id })}>
                       <RefreshCw className="h-3.5 w-3.5" />
                     </Button>

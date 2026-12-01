@@ -8,12 +8,13 @@ import { join } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
 import { retry } from "./phase031-workload.mjs";
 
-const [image, evidence] = process.argv.slice(2);
+const [image, evidence, nativeOrigin] = process.argv.slice(2);
 assert.ok(image && evidence, "supply the reviewed image and screenshot directory");
 const profile = mkdtempSync(join(tmpdir(), "fmx-help-chrome-"));
 const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", timeout: 30_000 }).trim();
 const id = "fmx-help-" + randomBytes(6).toString("hex");
-const admin = { username: "help-admin@fixture.invalid", password: randomBytes(21).toString("hex") };
+const admin = nativeOrigin ? JSON.parse(process.env.FORWARDMAX_BROWSER_FIXTURE_ADMIN)
+  : { username: "help-admin@fixture.invalid", password: randomBytes(21).toString("hex") };
 const reader = { username: "help-reader@fixture.invalid", password: randomBytes(21).toString("hex") };
 let browser, ws, origin, cookie;
 let started = false;
@@ -31,14 +32,18 @@ async function rpc(route, input) {
 }
 
 try {
-  docker("run", "-d", "--name", id, "-p", "127.0.0.1::3000", "-e", "DATABASE_TYPE=sqlite", image);
-  started = true;
-  origin = "http://" + docker("port", id, "3000/tcp");
-  await retry(() => rpc("setup.status"), 35);
-  await rpc("setup.saveDatabase", { type: "sqlite", sqlite: { path: "/data/forwardx.db" } });
-  await rpc("setup.createAdmin", { email: admin.username, password: admin.password, name: "帮助验收" });
-  await rpc("auth.login", admin);
-  await rpc("users.create", { ...reader, name: "文档读者" });
+  if (nativeOrigin) {
+    origin = nativeOrigin;
+  } else {
+    docker("run", "-d", "--name", id, "-p", "127.0.0.1::3000", "-e", "DATABASE_TYPE=sqlite", image);
+    started = true;
+    origin = "http://" + docker("port", id, "3000/tcp");
+    await retry(() => rpc("setup.status"), 35);
+    await rpc("setup.saveDatabase", { type: "sqlite", sqlite: { path: "/data/forwardx.db" } });
+    await rpc("setup.createAdmin", { email: admin.username, password: admin.password, name: "帮助验收" });
+    await rpc("auth.login", admin);
+    await rpc("users.create", { ...reader, name: "文档读者" });
+  }
 
   stage = "start Chromium";
   const probe = createServer();
@@ -126,60 +131,73 @@ try {
   await eventually(`location.pathname === "/login" && !document.querySelector("[data-help-center]")`);
   assert.equal(await signIn(admin), "admin");
 
-  stage = "desktop sidebar, chapter navigation and offline documentation";
-  await visit("/");
-  const helpButton = `Array.from(document.querySelectorAll('[data-sidebar="menu-button"]')).find(button => /帮助文档|Help documentation/.test(button.textContent))`;
-  await eventually("!!(" + helpButton + ")");
-  await evaluate(helpButton + ".click()");
-  await eventually(`location.pathname === "/help" && !!document.querySelector("[data-help-center] #getting-started")`);
-  await eventually(`document.querySelectorAll('nav[aria-label="章节导航"] a').length === 9 && document.documentElement.classList.contains("light")`);
-  await screenshot("help-desktop.png");
-  await evaluate(`document.querySelector('nav[aria-label="章节导航"] a[href="#balancing"]').click()`);
-  await eventually(`location.hash === "#balancing" && !!document.querySelector("#primary-backup")`);
+  if (nativeOrigin) {
+    stage = "native exit, host bandwidth and rule monitoring screenshots";
+    await visit("/tunnels?tab=exits");
+    await eventually(`document.body.innerText.includes("原生出口轮询验收") && Array.from(document.querySelectorAll('button')).some(button => button.textContent.includes("复制部署命令"))`);
+    await screenshot("native-exit-group.png");
+    await visit("/hosts");
+    await eventually(`document.body.innerText.includes("entry") && document.body.innerText.includes("Mbps") && Array.from(document.querySelectorAll('button')).some(button => button.textContent.includes("带宽详情") || button.getAttribute("aria-label") === "带宽详情")`);
+    await screenshot("host-live-mbps.png");
+    await visit("/monitoring/rules");
+    await eventually(`document.body.innerText.includes("测试主播 · 原生多出口") && document.body.innerText.includes("Mbps")`);
+    await screenshot("rule-live-monitoring.png");
+  } else {
+    stage = "desktop sidebar, chapter navigation and offline documentation";
+    await visit("/");
+    const helpButton = `Array.from(document.querySelectorAll('[data-sidebar="menu-button"]')).find(button => /帮助文档|Help documentation/.test(button.textContent))`;
+    await eventually("!!(" + helpButton + ")");
+    await evaluate(helpButton + ".click()");
+    await eventually(`location.pathname === "/help" && !!document.querySelector("[data-help-center] #getting-started")`);
+    await eventually(`document.querySelectorAll('nav[aria-label="章节导航"] a').length === 9 && document.documentElement.classList.contains("light")`);
+    await screenshot("help-desktop.png");
+    await evaluate(`document.querySelector('nav[aria-label="章节导航"] a[href="#balancing"]').click()`);
+    await eventually(`location.hash === "#balancing" && !!document.querySelector("#primary-backup")`);
 
-  stage = "Chinese search, deep link, and command copy";
-  await evaluate(`document.querySelector('input[aria-label="搜索帮助"]').focus()`);
-  await send("Input.insertText", { text: "不可能存在的术语XYZ" });
-  await eventually(`document.querySelector('[aria-label="搜索结果"]')?.innerText.includes("没有找到教程") === true`);
-  await evaluate(`document.querySelector('button[aria-label="清除搜索"]').click(); document.querySelector('input[aria-label="搜索帮助"]').focus()`);
-  await send("Input.insertText", { text: "Agent 离线" });
-  await eventually(`!!document.querySelector('[aria-label="搜索结果"] a[href="#agent-offline"]')`);
-  await evaluate(`document.querySelector('[aria-label="搜索结果"] a[href="#agent-offline"]').click()`);
-  await eventually(`location.hash === "#agent-offline" && document.activeElement.id === "agent-offline"`);
-  await evaluate(`document.querySelector("#agent-offline button").click()`);
-  await eventually(`document.querySelector("#agent-offline button").innerText.includes("已复制")`);
-  assert.equal(await evaluate("navigator.clipboard.readText()"), await evaluate('document.querySelector("#agent-offline code").textContent'));
-  await visit("/help#native-multi-exit");
-  await eventually(`location.hash === "#native-multi-exit" && !!document.querySelector("#native-multi-exit")`);
+    stage = "Chinese search, deep link, and command copy";
+    await evaluate(`document.querySelector('input[aria-label="搜索帮助"]').focus()`);
+    await send("Input.insertText", { text: "不可能存在的术语XYZ" });
+    await eventually(`document.querySelector('[aria-label="搜索结果"]')?.innerText.includes("没有找到教程") === true`);
+    await evaluate(`document.querySelector('button[aria-label="清除搜索"]').click(); document.querySelector('input[aria-label="搜索帮助"]').focus()`);
+    await send("Input.insertText", { text: "Agent 离线" });
+    await eventually(`!!document.querySelector('[aria-label="搜索结果"] a[href="#agent-offline"]')`);
+    await evaluate(`document.querySelector('[aria-label="搜索结果"] a[href="#agent-offline"]').click()`);
+    await eventually(`location.hash === "#agent-offline" && document.activeElement.id === "agent-offline"`);
+    await evaluate(`document.querySelector("#agent-offline button").click()`);
+    await eventually(`document.querySelector("#agent-offline button").innerText.includes("已复制")`);
+    assert.equal(await evaluate("navigator.clipboard.readText()"), await evaluate('document.querySelector("#agent-offline code").textContent'));
+    await visit("/help#native-multi-exit");
+    await eventually(`location.hash === "#native-multi-exit" && !!document.querySelector("#native-multi-exit")`);
 
-  stage = "dark theme";
-  await evaluate(`document.querySelector('button[aria-label="切换主题"],button[aria-label="Toggle Theme" i]').click()`);
-  await eventually(`document.documentElement.classList.contains("dark")`);
-  await screenshot("help-dark.png");
+    stage = "dark theme";
+    await evaluate(`document.querySelector('button[aria-label="切换主题"],button[aria-label="Toggle Theme" i]').click()`);
+    await eventually(`document.documentElement.classList.contains("dark")`);
+    await screenshot("help-dark.png");
 
-  stage = "mobile layout and return to top";
-  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true, screenWidth: 390, screenHeight: 844 });
-  await eventually(`!!document.querySelector('select[aria-label="移动端章节"]')?.checkVisibility()`);
-  await evaluate(`(() => {
-    const select = document.querySelector('select[aria-label="移动端章节"]');
-    select.value = 'monitoring';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
-  await eventually(`location.hash === "#monitoring" && !!document.querySelector("#traffic") && document.documentElement.scrollWidth <= innerWidth`);
-  await evaluate(`Array.from(document.querySelectorAll("[data-help-center] button")).find(button => button.innerText.includes("返回顶部")).click()`);
-  await eventually(`document.activeElement.id === "help-top"`);
-  await screenshot("help-mobile.png");
+    stage = "mobile layout and return to top";
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true, screenWidth: 390, screenHeight: 844 });
+    await eventually(`!!document.querySelector('select[aria-label="移动端章节"]')?.checkVisibility()`);
+    await evaluate(`(() => {
+      const select = document.querySelector('select[aria-label="移动端章节"]');
+      select.value = 'monitoring';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+    await eventually(`location.hash === "#monitoring" && !!document.querySelector("#traffic") && document.documentElement.scrollWidth <= innerWidth`);
+    await evaluate(`Array.from(document.querySelectorAll("[data-help-center] button")).find(button => button.innerText.includes("返回顶部")).click()`);
+    await eventually(`document.activeElement.id === "help-top"`);
+    await screenshot("help-mobile.png");
 
-  stage = "authenticated reader and admin-only controls";
-  assert.equal(await evaluate("fetch('/api/trpc/auth.logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>r.ok)"), true);
-  await visit("/login");
-  await eventually(`location.pathname === "/login"`);
-  assert.equal(await signIn(reader), "user");
-  await visit("/help#release-notes");
-  await eventually(`!!document.querySelector("#current-release")`);
-  const authorization = await evaluate("fetch('/api/trpc/smartBalancing.exitExecution').then(r=>r.status)");
-  assert.equal(authorization, 403);
-  console.log("PASS: sidebar, anonymous and user access, chapters, search, clipboard, themes, mobile and local help");
+    stage = "authenticated reader and admin-only controls";
+    assert.equal(await evaluate("fetch('/api/trpc/auth.logout',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>r.ok)"), true);
+    await visit("/login");
+    await eventually(`location.pathname === "/login"`);
+    assert.equal(await signIn(reader), "user");
+    await visit("/help#release-notes");
+    await eventually(`!!document.querySelector("#current-release")`);
+    const authorization = await evaluate("fetch('/api/trpc/smartBalancing.exitExecution').then(r=>r.status)");
+    assert.equal(authorization, 403);
+    console.log("PASS: sidebar, anonymous and user access, chapters, search, clipboard, themes, mobile and local help");
+  }
 } catch (error) {
   console.error("::error title=Help browser test::" + (stage + ": " + String(error.message).split("\n")[0]).replaceAll("%", "%25"));
   process.exitCode = 1;

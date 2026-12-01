@@ -345,9 +345,13 @@ export default function HostCard({
   const systemTrafficOutLabel = formatOptionalBytes(systemNetworkOut);
   const currentTrafficTitle = [
     translateText("当前瞬时流量"),
-    translateText("下行 {0}", [currentTrafficInLabel]),
-    translateText("上行 {0}", [currentTrafficOutLabel]),
-  ].join("\n");
+    bandwidth?.interface ? translateText("业务网卡 {0}", [bandwidth.interface])
+      : bandwidth?.source === "legacy-nic" ? translateText("主机网卡速率") : "",
+    translateText("入向 {0}", [currentTrafficInLabel]),
+    bandwidth?.capacity?.rx.usedPercent != null ? translateText("入向占用 {0}%", [bandwidth.capacity.rx.usedPercent.toFixed(1)]) : "",
+    translateText("出向 {0}", [currentTrafficOutLabel]),
+    bandwidth?.capacity?.tx.usedPercent != null ? translateText("出向占用 {0}%", [bandwidth.capacity.tx.usedPercent.toFixed(1)]) : "",
+  ].filter(Boolean).join("\n");
   const systemTrafficTitle = [
     translateText("系统累计流量（系统重启后重置）"),
     translateText("下行 {0}", [systemTrafficInLabel]),

@@ -185,7 +185,7 @@ test("native exit enrollment stays distinct from a legacy group with the same ID
   assert.equal(new Set(installed).size, 3);
   const group = await (await import("./repositories/forwardGroupRepository")).getForwardGroupById(id);
   assert.equal(group?.exitStrategy, "round_robin");
-  assert.deepEqual(group?.members.map(member => member.hostId), installed);
+  assert.deepEqual(group?.members.map((member: { hostId: number }) => member.hostId), installed);
   assert.deepEqual((await legacy.getHostGroupById(id))?.hostIds, legacyBefore);
   await tokens.createCaller(ctx()).configureDiscovery({ ...nativeScope, enabled: false });
   await assert.rejects(discovery.enrollDiscoveredAgent(command.key, "d".repeat(64), "late-exit", -id), { code: "FORBIDDEN" });

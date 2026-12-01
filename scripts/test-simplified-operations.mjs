@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { retry } from "./phase031-workload.mjs";
 
 const [image, source, evidence] = process.argv.slice(2);
@@ -22,7 +23,7 @@ const admin = { username: "operations@fixture.invalid", password: randomBytes(24
 const version = JSON.parse(readFileSync("package.json")).version;
 let cookie = "";
 let stage = "IPv4 network setup";
-let held;
+let held, traffic;
 const record = (check, details = {}) => {
   appendFileSync(evidence, JSON.stringify({ source, check, ...details }) + "\n");
   console.log(check);
@@ -58,10 +59,10 @@ async function install(name, ip, key, groupId = 0) {
   const instance = container(name, ip, ["--entrypoint", "/bin/sleep"], nodeImage, ["infinity"]);
   docker("cp", join(fixture, "cert.pem"), instance + ":/usr/local/share/ca-certificates/panel-fixture.crt");
   docker("exec", instance, "update-ca-certificates");
-  docker("exec", instance, "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + version,
+  execFileSync("docker", ["exec", "-i", instance, "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + version,
     "-e", "FORWARDMAX_EXIT_GROUP_ID=" + groupId, "-e", "FORWARDMAX_NATIVE_EXIT_GROUP=" + Number(groupId > 0),
-    "bash", "-euc", 'curl -q -4fsS --proto "=https" "$PANEL_URL/api/agent/discovery.sh" -o /tmp/discovery.sh; bash /tmp/discovery.sh "$1"',
-    "fixture-install", key);
+    "bash", "-euc", 'IFS= read -r key; curl -q -4fsS --proto "=https" "$PANEL_URL/api/agent/discovery.sh" -o /tmp/discovery.sh; bash /tmp/discovery.sh "$key"'],
+    { input: key + "\n", timeout: 45_000, stdio: ["pipe", "inherit", "inherit"] });
   docker("exec", instance, "/etc/init.d/forwardx-agent", "status");
   const host = await retry(async () => {
     const { hosts } = await rpc("monitoring.snapshot", { view: "hosts" });
@@ -202,13 +203,31 @@ https://panel.fixture.invalid:4443 {
   const healthyPeers = await samplePeers(20102, [first.address, third.address]);
   await checkHeld(held);
   record("native-exit-failure-with-unaffected-tcp", { healthyPeers, retained: held.peer });
-  const monitored = await rpc("monitoring.snapshot", { view: "rules", ruleId: monitoredRule.id });
-  assert.ok(monitored.rules.some(row => row.id === monitoredRule.id), "rule monitoring without a parallel business object");
+  stage = "native monitoring and browser capture";
+  const burst = Buffer.alloc(120_000, 1);
+  held.socket.on("data", () => {});
+  traffic = setInterval(() => {
+    if (!held.socket.destroyed && !held.socket.writableNeedDrain) held.socket.write(burst);
+  }, 150);
+  const sample = await retry(async () => {
+    const monitored = await rpc("monitoring.snapshot", { view: "rules", ruleId: monitoredRule.id });
+    const rule = monitored.rules.find(row => row.id === monitoredRule.id);
+    assert.ok(rule && rule.rx > 0 && rule.tx > 0 && !rule.business, "rule Mbps from actual TCP without a second business object");
+    const [host] = await rpc("hosts.latestMetricsSummary", { hostIds: [entry.id] });
+    assert.equal(host.bandwidth.source, "interface");
+    assert.ok(host.bandwidth.rx > 0 && host.bandwidth.tx > 0, "business NIC must report real Mbps");
+    return { ruleRx: rule.rx, ruleTx: rule.tx, hostRx: host.bandwidth.rx, hostTx: host.bandwidth.tx };
+  }, 24, 800);
+  record("measured-host-and-rule-mbps", sample);
+  // Capture the actual running panel while the retained TCP connection carries traffic.
+  await promisify(execFile)(process.execPath, ["scripts/test-panel-help.mjs", image, dirname(evidence), `http://${subnet}10:3000`],
+    { env: { ...process.env, FORWARDMAX_BROWSER_FIXTURE_ADMIN: JSON.stringify(admin) }, timeout: 45_000 });
   record("native-operations-pass");
 } catch (error) {
   console.error(stage + ": " + String(error.message).split("\n")[0]);
   process.exitCode = 1;
 } finally {
+  clearInterval(traffic);
   held?.socket.destroy();
   for (const node of nodes.reverse()) { try { docker("rm", "-fv", node); } catch {} }
   try { docker("network", "rm", network); } catch {}

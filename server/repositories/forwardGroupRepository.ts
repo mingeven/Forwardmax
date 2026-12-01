@@ -768,7 +768,7 @@ async function refreshTunnelsUsingForwardGroup(
     if (enrollment && dbBool(tunnel.isEnabled) && (tunnel.mode !== "forwardx" ||
       (tunnel.forwardxVersion ?? "v1") !== "v1" || (tunnel.connectionDirection ?? "forward") !== "forward")) continue;
     if (exitStrategy && group && hasEnabledExitMember) {
-      const synced = await syncTunnelExitGroupEndpoints(tunnel, exitMembers, exitStrategy);
+      const synced = await syncTunnelExitGroupEndpoints(tunnel, exitMembers, exitStrategy, { preserveRunning: enrollment });
       Object.assign(tunnel, synced.tunnel);
     } else if (exitStrategy && dbBool(group?.isEnabled)) {
       throw new Error("Enabled exit group must contain at least one enabled host");
@@ -3697,22 +3697,24 @@ export async function syncForwardGroupTemplateRule(templateRuleId: number) {
 }
 
 export async function appendEnrolledNativeExit(groupId: number, hostId: number, ownerId: number) {
-  const valid = await withKeyedTaskLock(`forward-group-sync:${groupId}`, () => withDatabaseTransaction(async () => {
-    const group = await getForwardGroupById(groupId);
-    const host = await getHostById(hostId);
-    if (!group || groupModeOf(group) !== "exit" || !dbBool(group.isEnabled) ||
-      Number(group.userId) !== ownerId || !host || Number(host.userId) !== ownerId) return false;
-    const members = sortedMembers(group);
-    if (!members.some(member => member.memberType === "host" && Number(member.hostId) === hostId)) {
-      if (members.length >= MAX_FORWARD_GROUP_MEMBERS) throw new Error("出口组已满");
-      await insertAndGetId("forward_group_members", {
-        groupId, hostId, memberType: "host", priority: Number(members.at(-1)?.priority ?? -1) + 1,
-        isEnabled: true, createdAt: nowDate(), updatedAt: nowDate(),
-      });
-    }
-    return true;
-  }));
-  if (valid) await refreshTunnelsUsingForwardGroup(groupId, "exit", "exit-group-enrolled", [], true);
+  await withKeyedTaskLock(`forward-group-sync:${groupId}`, async () => {
+    const valid = await withDatabaseTransaction(async () => {
+      const group = await getForwardGroupById(groupId);
+      const host = await getHostById(hostId);
+      if (!group || groupModeOf(group) !== "exit" || !dbBool(group.isEnabled) ||
+        Number(group.userId) !== ownerId || !host || Number(host.userId) !== ownerId) return false;
+      const members = sortedMembers(group);
+      if (!members.some(member => member.memberType === "host" && Number(member.hostId) === hostId)) {
+        if (members.length >= MAX_FORWARD_GROUP_MEMBERS) throw new Error("出口组已满");
+        await insertAndGetId("forward_group_members", {
+          groupId, hostId, memberType: "host", priority: Number(members.at(-1)?.priority ?? -1) + 1,
+          isEnabled: true, createdAt: nowDate(), updatedAt: nowDate(),
+        });
+      }
+      return true;
+    });
+    if (valid) await refreshTunnelsUsingForwardGroup(groupId, "exit", "exit-group-enrolled", [], true);
+  });
 }
 
 export async function createForwardGroup(data: InsertForwardGroup, members: ForwardGroupMemberInput[]) {

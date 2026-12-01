@@ -2138,6 +2138,7 @@ export async function syncTunnelExitGroupEndpoints(
   tunnelInput: any,
   members: ExitGroupTunnelMember[],
   strategyInput: unknown,
+  options: { preserveRunning?: boolean } = {},
 ) {
   const tunnelId = Number(tunnelInput?.id || 0);
   if (tunnelId <= 0) return { tunnel: tunnelInput, changed: false, previousHostIds: [], nextHostIds: [] };
@@ -2308,7 +2309,7 @@ export async function syncTunnelExitGroupEndpoints(
         networkType,
         loadBalanceEnabled: nextNodes.length > 0,
         loadBalanceStrategy: strategy,
-        ...(changed ? { isRunning: false } : {}),
+        ...(changed && !options.preserveRunning ? { isRunning: false } : {}),
       } as any);
 
       if (endpointsChanged && (existingHops as any[]).length >= 2) {
@@ -2336,7 +2337,7 @@ export async function syncTunnelExitGroupEndpoints(
         networkType,
         loadBalanceEnabled: nextNodes.length > 0,
         loadBalanceStrategy: strategy,
-        ...(changed ? { isRunning: false } : {}),
+        ...(changed && !options.preserveRunning ? { isRunning: false } : {}),
       };
       if (String(refreshedTunnel.mode || "").toLowerCase() === "forwardx"
         && (databaseBool(refreshedTunnel.udpOverTcp) || String(refreshedTunnel.forwardxVersion || "").toLowerCase() === "v2")) {

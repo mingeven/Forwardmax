@@ -3977,7 +3977,7 @@ function TunnelsContent() {
       : activeSection === "ports"
         ? canCreatePort
         : activeSectionCreatesGroup
-          ? canCreateGroup
+          ? activeSection === "exits" || canCreateGroup
           : false;
   const createDisabledTitle = hostsQueryFailed
     ? translateText("主机列表加载失败，请重试后再创建")
@@ -3993,7 +3993,7 @@ function TunnelsContent() {
 
   const openCreateTypeDialog = () => {
     if (activeSectionCreatesGroup) {
-      if (activeSection === "ports" ? !canCreatePort : !canCreateGroup) return;
+      if (activeSection === "ports" ? !canCreatePort : activeSection !== "exits" && !canCreateGroup) return;
       setGroupCreateRequest({
         mode: activeSection === "ports" ? "port" : activeSection === "entries" ? "entry" : activeSection === "exits" ? "exit" : "failover",
         requestKey: Date.now(),

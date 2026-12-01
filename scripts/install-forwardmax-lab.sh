@@ -43,7 +43,8 @@ Forwardmax isolated Ubuntu/Debian lab
 
 Install defaults to a fixed Forwardmax test image digest and limits initial
 HTTPS access to ADMIN_SOURCE_IPV4. Complete the SQLite and administrator
-wizard in your browser, then use open to enable access for test nodes.
+wizard in your browser. Updated images admit authenticated Agent traffic
+from other IPv4 addresses after setup. The open action also opens the panel.
 Preflight reads host readiness without installing packages or starting services.
 Standalone owns TCP 80/443. Shared mode owns 127.0.0.1:9810 by default.
 Shared install writes private Caddy/Nginx snippets for the proxy owner to apply.
@@ -389,7 +390,7 @@ install_lab() {
   fi
   if [[ "$allowed" != 0.0.0.0/0 ]]; then
     printf 'Open https://%s/ from %s and complete SQLite and administrator setup.\n' "$domain" "$admin"
-    printf 'After setup, run this installer with open to admit the test agents.\n'
+    printf 'After setup, updated images automatically admit Agent traffic. Panel access remains source-restricted.\n'
   fi
   wait_ingress
 }
@@ -554,7 +555,7 @@ case "$action" in
     restore_stopped "$path"
     "${compose[@]}" up -d panel
     wait_panel ready
-    printf 'Restored under setup IP restriction. Run open after verifying the administrator and data.\n'
+    printf 'Restored under the administrator IPv4 restriction. Verify HTTPS, data and Agent reconnection.\n'
     ;;
   uninstall)
     if [[ "$mode" == shared && "${2:-}" != --proxy-detached ]]; then
