@@ -159,7 +159,7 @@ test("native exit enrollment stays distinct from a legacy group with the same ID
   const legacy = await import("./repositories/hostGroupRepository");
   const existingLegacy = await legacy.getHostGroupById(id);
   if (!existingLegacy) {
-    await runtime.insertAndGetId("hostGroups", { id, name: "Same ID host group", userId: 1 });
+    await runtime.insertAndGetId("host_groups", { id, name: "Same ID host group", userId: 1 });
   }
   const nativeScope = { exitGroupId: id, nativeExitGroup: true };
   const command = await tokens.createCaller(ctx()).configureDiscovery(nativeScope);
