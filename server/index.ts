@@ -1,3 +1,5 @@
+import { databaseHealth } from "./databaseHealthState";
+import { hasLocalSetupCompleteMarker } from "./setupState";
 import "dotenv/config";
 import express from "express";
 import { registerGoogleAuthRoutes } from "./googleAuthRoutes";
@@ -141,6 +143,12 @@ async function startServer() {
   installSecurityHeaders(app);
   installMobileCors(app);
   registerDatabaseHealthRoutes(app);
+  // The lab proxies consult this marker only for Agent requests outside the
+  // initial administrator IPv4. Agent credentials still apply downstream.
+  app.get("/api/forwardmax/lab-agent-ready", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.sendStatus(hasLocalSetupCompleteMarker() && databaseHealth.snapshot().state === "healthy" ? 204 : 403);
+  });
   registerLocaleHintRoute(app);
   app.use(seamlessAgentProxy);
   app.use(seamlessAdmissionMiddleware);

@@ -54,10 +54,9 @@ import {
   writeCachedHostMetrics,
 } from "./hostDisplay";
 
-function formatNetworkSpeed(value: number | null) {
-  if (value === null) return "--/s";
-  const formatted = formatBytes(value);
-  return `${formatted.replace(" ", "\u00a0")}/s`;
+export function formatLiveMbps(value: number | null | undefined, status?: string) {
+  if (typeof value === "number" && Number.isFinite(value)) return `${value.toFixed(2)} Mbps`;
+  return translateText(status === "offline" ? "离线" : status === "stale" ? "数据过期" : "未知");
 }
 
 function metricBytesOrNull(value: unknown) {
@@ -108,6 +107,7 @@ type HostCardProps = {
   onViewProbeLatency?: (host: any) => void;
   onStreamUnlock?: (host: any) => void;
   onViewCompatibility?: (host: any) => void;
+  onViewBandwidth?: (host: any) => void;
   resetTrafficPending?: boolean;
   traffic?: { bytesIn?: number | null; bytesOut?: number | null } | null;
   metrics?: any[] | null;
@@ -258,6 +258,7 @@ export default function HostCard({
   onViewProbeLatency,
   onStreamUnlock,
   onViewCompatibility,
+  onViewBandwidth,
   resetTrafficPending = false,
   traffic = null,
   metrics: externalMetrics,
@@ -336,8 +337,10 @@ export default function HostCard({
   const systemNetworkIn = metricBytesOrNull(latestMetric?.networkIn);
   const systemNetworkOut = metricBytesOrNull(latestMetric?.networkOut);
   const systemNetworkTotal = systemNetworkIn === null && systemNetworkOut === null ? null : (systemNetworkIn ?? 0) + (systemNetworkOut ?? 0);
-  const currentTrafficInLabel = formatNetworkSpeed(networkSpeed.in);
-  const currentTrafficOutLabel = formatNetworkSpeed(networkSpeed.out);
+  const bandwidth = latestMetric?.bandwidth;
+  const speedStatus = host.isOnline ? bandwidth?.status : "offline";
+  const currentTrafficInLabel = formatLiveMbps(host.isOnline ? bandwidth ? bandwidth.rx : networkSpeed.in == null ? null : networkSpeed.in * 8 / 1000000 : null, speedStatus);
+  const currentTrafficOutLabel = formatLiveMbps(host.isOnline ? bandwidth ? bandwidth.tx : networkSpeed.out == null ? null : networkSpeed.out * 8 / 1000000 : null, speedStatus);
   const systemTrafficInLabel = formatOptionalBytes(systemNetworkIn);
   const systemTrafficOutLabel = formatOptionalBytes(systemNetworkOut);
   const currentTrafficTitle = [
@@ -387,6 +390,8 @@ export default function HostCard({
     <div className={`pearl-readout rounded-xl border px-2.5 py-2 ${trafficPanelClass}`}>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] divide-x divide-border/40">
         {renderTrafficColumn({ label: translateText("当前"), inValue: currentTrafficInLabel, outValue: currentTrafficOutLabel, title: currentTrafficTitle, className: "pr-2" })}
+        {onViewBandwidth && <button type="button" className="self-center rounded px-1 text-xs text-primary hover:underline"
+          onClick={() => onViewBandwidth(host)}>{translateText("带宽详情")}</button>}
         {renderTrafficColumn({ label: translateText("累计"), inValue: systemTrafficInLabel, outValue: systemTrafficOutLabel, title: systemTrafficTitle, className: "pl-2" })}
       </div>
     </div>

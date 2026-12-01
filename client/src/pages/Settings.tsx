@@ -70,6 +70,7 @@ import {
 } from "@shared/customSidebarPages";
 import { panelMigrationScopeLabel, type PanelMigrationScope } from "@shared/panelMigration";
 import {
+  buildManagedPanelUpgradeCommand,
   buildPanelInstallerCommand,
   normalizeGithubAcceleratorUrl,
   panelUpdateGithubAccelerator,
@@ -4507,7 +4508,7 @@ function SystemInfoSection() {
     ["Docker 部署", "docker"],
   ] as const).map(([label, deployment]) => ({
     label: translateText(label),
-    command: buildPanelInstallerCommand({
+    command: deployment === "docker" && (upgradeStatus?.labManaged || settings?.upgrade?.labManaged) ? buildManagedPanelUpgradeCommand(window.location.origin) : buildPanelInstallerCommand({
       deployment,
       action: "upgrade",
       accelerator: panelUpdateAccelerator,
@@ -4518,8 +4519,9 @@ function SystemInfoSection() {
     updateInfo?.releaseUrl,
     settings?.githubAccelerator,
   );
-  const dockerPanelUpgradeCommand =
-    upgradeStatus?.manualUpgradeCommand ||
+  const dockerPanelUpgradeCommand = (upgradeStatus?.labManaged || settings?.upgrade?.labManaged)
+    ? buildManagedPanelUpgradeCommand(window.location.origin)
+    : upgradeStatus?.manualUpgradeCommand ||
     settings?.upgrade?.manualUpgradeCommand ||
     manualPanelUpgradeCommands[1].command;
   const canShowDockerUpgradeScript =

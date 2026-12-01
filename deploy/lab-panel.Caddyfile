@@ -6,10 +6,20 @@
 }
 
 {$LAB_DOMAIN} {
+	@externalAgent {
+		not remote_ip {$LAB_ALLOWED_IPV4}
+		path /api/agent/* /api/sync /api/stream
+	}
 	@outsideSetup {
 		not remote_ip {$LAB_ALLOWED_IPV4}
+		not path /api/agent/* /api/sync /api/stream
 	}
-	respond @outsideSetup "Forwardmax lab setup is restricted" 403
+	route {
+		respond @outsideSetup "Forwardmax lab setup is restricted" 403
+		forward_auth @externalAgent panel:3000 {
+			uri /api/forwardmax/lab-agent-ready
+		}
+	}
 
 	reverse_proxy panel:3000 {
 		header_up X-Forwarded-For {http.request.remote.host}

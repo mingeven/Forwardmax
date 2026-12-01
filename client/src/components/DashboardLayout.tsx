@@ -93,13 +93,12 @@ import { UserAvatar } from "@/components/UserAvatar";
 import { getSidebarMenuLabel, isSidebarMenuVisible, normalizeSidebarMenuSettings, type SidebarMenuKey } from "@shared/sidebarMenu";
 import { DEVELOPER_ANNOUNCEMENT_INTERVAL_MS } from "@shared/developerAnnouncements";
 import { ADMIN_VISIT_CHECK_INTERVAL_MS } from "@shared/visitChecks";
-import { buildPanelInstallerCommand } from "@shared/githubAccelerator";
+import { buildManagedPanelUpgradeCommand, buildPanelInstallerCommand } from "@shared/githubAccelerator";
 import { ForwardXLogo } from "@/components/ForwardXLogo";
 import PanelStartView from "./PanelStartView";
 import { readSiteBranding } from "@/lib/siteBranding";
 import { readSidebarPresentation, saveSidebarPresentation } from "@/lib/sidebarPresentation";
 import { monitoringPages } from "@shared/monitoring";
-import { smartBalancingPages } from "@shared/smartBalancing";
 import { pendingPageTitle, SidebarPresentation } from "./SidebarPresentation";
 
 const TWO_FACTOR_SETUP_SECONDS = 5 * 60;
@@ -1178,13 +1177,8 @@ function DashboardLayoutContent({
     ...visibleMainMenuItems,
     ...(isAdmin ? [{
       icon: Activity, label: translateText("实时监控"), menuKey: "monitoring" as const,
-      path: "/monitoring/hosts",
-      children: monitoringPages.map(page => ({ path: `/monitoring/${page.key}`, label: translateText(page.label) })),
-    }] : []),
-    ...(isAdmin ? [{
-      icon: Activity, label: translateText("智能调度"), menuKey: "smartBalancing" as const,
-      path: "/smart-balancing/overview",
-      children: smartBalancingPages.map(page => ({ path: `/smart-balancing/${page.key}`, label: translateText(page.label) })),
+      path: "/monitoring/rules",
+      children: monitoringPages.filter(page => page.key !== "hosts").map(page => ({ path: `/monitoring/${page.key}`, label: translateText(page.label) })),
     }] : []),
     ...userStoreMenuItems,
     ...(!isAdmin ? [{ icon: Handshake, label: translateText(getSidebarMenuLabel("affiliates")), path: "/affiliates", menuKey: "affiliates" as const }] : []),
@@ -1258,7 +1252,7 @@ function DashboardLayoutContent({
   const normalizedUpgradeTargetVersion = normalizePanelVersion(upgradeTargetVersion);
   const isPanelUpdateNoticeDismissed = !!normalizedUpgradeTargetVersion && dismissedPanelUpgradeNoticeVersion === normalizedUpgradeTargetVersion;
   const isDockerDeployment = !!upgradeStatus?.docker;
-  const dockerUpgradeCommand = upgradeStatus?.manualUpgradeCommand || buildPanelInstallerCommand({
+  const dockerUpgradeCommand = upgradeStatus?.labManaged ? buildManagedPanelUpgradeCommand(window.location.origin) : upgradeStatus?.manualUpgradeCommand || buildPanelInstallerCommand({
     deployment: "docker",
     action: "upgrade",
     accelerator: upgradeStatus?.githubAccelerator?.panelUpdateEnabled

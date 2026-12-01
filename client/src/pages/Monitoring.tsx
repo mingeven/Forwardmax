@@ -460,6 +460,12 @@ function EventView({ data }: { data: Snapshot }) {
   </div>;
 }
 
+export function HostBandwidthDetails({ hostId }: { hostId: number }) {
+  const snapshot = trpc.monitoring.snapshot.useQuery({ view: "hosts", hostId }, { staleTime: 30_000, refetchOnWindowFocus: false });
+  if (snapshot.error) return <p role="alert">{snapshot.error.message}</p>;
+  return snapshot.data ? <HostView data={snapshot.data} hostId={hostId} /> : <p role="status">{t("加载中")}</p>;
+}
+
 export default function Monitoring() {
   const [location] = useLocation();
   const rawSearch = useSearch();
@@ -479,7 +485,7 @@ export default function Monitoring() {
       {data && <span className="text-xs text-muted-foreground">{t("面板读取时间")} {instant(data.at)}</span>}
     </header>
     <nav aria-label={t("实时监控")} className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5">
-      {monitoringPages.map(page => <Button key={page.key} variant={view === page.key ? "secondary" : "ghost"} size="sm" asChild>
+      {monitoringPages.filter(page => page.key !== "hosts").map(page => <Button key={page.key} variant={view === page.key ? "secondary" : "ghost"} size="sm" asChild>
         <Link href={monitorLink(page.key)} aria-current={view === page.key ? "page" : undefined}>{t(page.label)}</Link>
       </Button>)}
     </nav>

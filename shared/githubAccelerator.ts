@@ -81,6 +81,12 @@ export function shellSingleQuote(value: unknown) {
   return `'${String(value ?? "").replace(/'/g, `'\\''`)}'`;
 }
 
+export function buildManagedPanelUpgradeCommand(origin: string) {
+  const url = new URL(origin);
+  if (url.protocol !== "https:") return "";
+  return `(set -o pipefail; curl -q -4fsS --proto '=https' '${url.origin}/api/agent/panel-upgrade.sh' | sudo bash -s)`;
+}
+
 export function buildPanelInstallerCommand(options: {
   deployment: PanelInstallerDeployment;
   action: PanelInstallerAction;

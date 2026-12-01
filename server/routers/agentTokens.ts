@@ -29,7 +29,7 @@ export const agentTokensRouter = router({
     }));
   }),
   configureDiscovery: adminProcedure
-    .input(z.object({ enabled: z.boolean().optional(), rotate: z.boolean().optional(), exitGroupId: z.number().int().positive().max(2_147_483_647).optional() }))
+    .input(z.object({ enabled: z.boolean().optional(), rotate: z.boolean().optional(), exitGroupId: z.number().int().positive().max(2_147_483_647).optional(), nativeExitGroup: z.boolean().optional() }))
     .mutation(({ ctx, input }) => configureAgentDiscovery(ctx.user.id, input)),
   update: adminProcedure
     .input(z.object({ id: z.number().int().positive(), description: z.string().max(200).nullable().optional() }))

@@ -17,6 +17,15 @@ configure_compose() {
   if [[ -f "$lab/production-exit.override.yml" ]]; then compose+=(-f "$lab/production-exit.override.yml"); fi
 }
 
+update_agent_ingress_template() {
+  local template=lab-panel.Caddyfile
+  [[ "$mode" != shared ]] || template=lab-panel.shared.Caddyfile
+  if ! cmp -s "$source_dir/$template" "$lab/$template"; then
+    install -m 600 "$source_dir/$template" "$lab/$template"
+    "${compose[@]}" up -d --no-deps --force-recreate https
+  fi
+}
+
 usage() {
   cat <<'USAGE'
 Forwardmax isolated Ubuntu/Debian lab
@@ -369,6 +378,7 @@ install_lab() {
   fi
   configure_compose
   mkdir -p "$lab/data" "$lab/backups"
+  touch "$lab/data/.forwardmax-lab-managed"
   "${compose[@]}" config --quiet
   check_image "$image" || fail "Panel image failed platform validation."
   "${compose[@]}" up -d
@@ -507,8 +517,9 @@ case "$action" in
     }
     printf 'Pre-upgrade backup ID: %s\n' "${path##*/}"
     image="$requested"
+    touch "$lab/data/.forwardmax-lab-managed"
     write_state
-    if "${compose[@]}" up -d panel && wait_panel initialized; then
+    if "${compose[@]}" up -d panel && wait_panel initialized && update_agent_ingress_template; then
       allowed="$previous_access"
       if write_state && "${compose[@]}" up -d https && wait_ingress; then
         exit 0

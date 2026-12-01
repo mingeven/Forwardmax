@@ -707,12 +707,14 @@ async function groupHostIds(groupId: unknown) {
 async function refreshControlledTunnelRuntime(
   tunnel: any,
   reason: string,
-  options: { resetRules?: boolean; extraHostIds?: number[] } = {},
+  options: { resetRules?: boolean; preserveRunning?: boolean; extraHostIds?: number[] } = {},
 ) {
   const tunnelId = Number(tunnel?.id || 0);
   if (!Number.isFinite(tunnelId) || tunnelId <= 0) return;
-  clearTunnelRuntimeStatus(tunnelId);
-  await updateTunnel(tunnelId, { isRunning: false } as any);
+  if (!options.preserveRunning) {
+    clearTunnelRuntimeStatus(tunnelId);
+    await updateTunnel(tunnelId, { isRunning: false } as any);
+  }
   if (options.resetRules) await resetForwardRulesByTunnel(tunnelId);
 
   const hostIds = new Set<number>(options.extraHostIds || []);
@@ -741,6 +743,7 @@ async function refreshTunnelsUsingForwardGroup(
   groupMode: "entry" | "exit",
   reason: string,
   previousHostIds: number[] = [],
+  enrollment = false,
 ) {
   const id = Number(groupId);
   if (!Number.isFinite(id) || id <= 0) return;
@@ -760,13 +763,17 @@ async function refreshTunnelsUsingForwardGroup(
   const hasEnabledExitMember = exitMembers.some((member: any) => member?.memberType === "host" && dbBool(member?.isEnabled));
 
   for (const tunnel of affectedTunnels) {
+    // Existing FXP v1 entry groups can update listeners through their local
+    // additive control socket. Leave other enabled runtimes for a manual sync.
+    if (enrollment && dbBool(tunnel.isEnabled) && (tunnel.mode !== "forwardx" ||
+      (tunnel.forwardxVersion ?? "v1") !== "v1" || (tunnel.connectionDirection ?? "forward") !== "forward")) continue;
     if (exitStrategy && group && hasEnabledExitMember) {
       const synced = await syncTunnelExitGroupEndpoints(tunnel, exitMembers, exitStrategy);
       Object.assign(tunnel, synced.tunnel);
     } else if (exitStrategy && dbBool(group?.isEnabled)) {
       throw new Error("Enabled exit group must contain at least one enabled host");
     }
-    await refreshControlledTunnelRuntime(tunnel, reason, { resetRules: true, extraHostIds: referencedHostIds });
+    await refreshControlledTunnelRuntime(tunnel, reason, { resetRules: !enrollment, preserveRunning: enrollment, extraHostIds: referencedHostIds });
   }
 }
 
@@ -3689,10 +3696,29 @@ export async function syncForwardGroupTemplateRule(templateRuleId: number) {
   await syncForwardGroupRules(Number((template as any).forwardGroupId), { preserveRuntime: true, templateRuleId });
 }
 
+export async function appendEnrolledNativeExit(groupId: number, hostId: number, ownerId: number) {
+  const valid = await withKeyedTaskLock(`forward-group-sync:${groupId}`, () => withDatabaseTransaction(async () => {
+    const group = await getForwardGroupById(groupId);
+    const host = await getHostById(hostId);
+    if (!group || groupModeOf(group) !== "exit" || !dbBool(group.isEnabled) ||
+      Number(group.userId) !== ownerId || !host || Number(host.userId) !== ownerId) return false;
+    const members = sortedMembers(group);
+    if (!members.some(member => member.memberType === "host" && Number(member.hostId) === hostId)) {
+      if (members.length >= MAX_FORWARD_GROUP_MEMBERS) throw new Error("出口组已满");
+      await insertAndGetId("forward_group_members", {
+        groupId, hostId, memberType: "host", priority: Number(members.at(-1)?.priority ?? -1) + 1,
+        isEnabled: true, createdAt: nowDate(), updatedAt: nowDate(),
+      });
+    }
+    return true;
+  }));
+  if (valid) await refreshTunnelsUsingForwardGroup(groupId, "exit", "exit-group-enrolled", [], true);
+}
+
 export async function createForwardGroup(data: InsertForwardGroup, members: ForwardGroupMemberInput[]) {
-  if (members.length === 0) throw new Error("转发组至少需要一个成员");
   const groupMode = groupModeOf(data);
-  validateForwardGroupModeMembers(groupMode, String((data as any).groupType || "host"), members, {
+  if (members.length === 0 && groupMode !== "exit") throw new Error("转发组至少需要一个成员");
+  if (members.length > 0 || groupMode !== "exit") validateForwardGroupModeMembers(groupMode, String((data as any).groupType || "host"), members, {
     externalEntry: (groupMode === "chain" || groupMode === "port") && Number((data as any).entryGroupId || 0) > 0,
   });
   if (groupMode === "entry" && !String((data as any).domain || "").trim()) throw new Error("入口组需要指定入口域名");

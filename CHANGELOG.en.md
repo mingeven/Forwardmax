@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.318] - 2026-12-01
+
+- Admit authenticated node traffic after setup while preserving the administrator access policy.
+- Enroll nodes directly into native exit groups and show host throughput in Mbps.
+- Default new forwarding resources to GOST and revise the Chinese tutorials. Agent and FXP versions are unchanged.
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.317] - 2026-11-30
 
 ### Built-in Chinese help

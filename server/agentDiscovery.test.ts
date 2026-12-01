@@ -151,3 +151,42 @@ test("one exit group command stages independent Agents and leaves removed hosts 
   await register(first.token, "8".repeat(64));
   assert.deepEqual((await getHostGroupById(groupId))?.hostIds, [b.hostId]);
 });
+
+test("native exit enrollment stays distinct from a legacy group with the same ID", async () => {
+  const { forwardGroupsRouter } = await import("./routers/forwardGroups");
+  const groups = forwardGroupsRouter.createCaller(ctx());
+  const { id } = await groups.create({ name: "Native exits", groupMode: "exit", groupType: "host", members: [] });
+  const legacy = await import("./repositories/hostGroupRepository");
+  const existingLegacy = await legacy.getHostGroupById(id);
+  if (!existingLegacy) {
+    await runtime.insertAndGetId("hostGroups", { id, name: "Same ID host group", userId: 1 });
+  }
+  const nativeScope = { exitGroupId: id, nativeExitGroup: true };
+  const command = await tokens.createCaller(ctx()).configureDiscovery(nativeScope);
+  const ordinary = await tokens.createCaller(ctx()).configureDiscovery({ exitGroupId: id });
+  assert.notEqual(command.key, ordinary.key);
+  await assert.rejects(discovery.enrollDiscoveredAgent(command.key, "a".repeat(64), "wrong-kind", id), { code: "FORBIDDEN" });
+  await assert.rejects(tokens.createCaller(ctx("user")).configureDiscovery(nativeScope), { code: "FORBIDDEN" });
+  const rejected = await fetch(base + "/api/agent/discover", {
+    method: "POST", headers: { authorization: "Bearer " + command.key, "content-type": "application/json" },
+    body: JSON.stringify({ ...nativeScope, hostname: "plain-http-native", registrationId: "a".repeat(64) }),
+  });
+  assert.equal(rejected.status, 403);
+  const installations = ["a", "b", "c"].map(letter => letter.repeat(64));
+  const legacyBefore = (await legacy.getHostGroupById(id))?.hostIds;
+  const installed = [];
+  for (const installation of installations) {
+    const enrolled = await discovery.enrollDiscoveredAgent(command.key, installation, "native-exit-" + installation[0], -id);
+    const first = await register(enrolled.token, installation);
+    const recovered = await register(enrolled.token, installation);
+    assert.equal(first.hostId, recovered.hostId);
+    installed.push(first.hostId);
+  }
+  assert.equal(new Set(installed).size, 3);
+  const group = await (await import("./repositories/forwardGroupRepository")).getForwardGroupById(id);
+  assert.equal(group?.exitStrategy, "round_robin");
+  assert.deepEqual(group?.members.map(member => member.hostId), installed);
+  assert.deepEqual((await legacy.getHostGroupById(id))?.hostIds, legacyBefore);
+  await tokens.createCaller(ctx()).configureDiscovery({ ...nativeScope, enabled: false });
+  await assert.rejects(discovery.enrollDiscoveredAgent(command.key, "d".repeat(64), "late-exit", -id), { code: "FORBIDDEN" });
+});

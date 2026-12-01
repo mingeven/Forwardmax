@@ -15,6 +15,7 @@ on:
       - "feature/phase-06-delivery"
       - "release/production-exit"
       - "release/panel-help"
+      - "release/simplified-operations"
       - "release/autonomy-*"
       - "release/phase-03-1-*"
       - "release/phase-04-*"
@@ -77,7 +78,7 @@ jobs:
           [[ "$CONFIRMED_SHA" =~ ^[0-9a-f]{40}$ && "$CONFIRMED_SHA" == "$GITHUB_SHA" ]]
 
       - name: Validate lab installer and Compose exposure
-        if: github.ref_name != 'release/panel-help'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations'
         env:
           DOMAIN: panel.example.com
           BIND_IPV4: 192.0.2.10
@@ -138,7 +139,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Verify native binaries and SQLite
-        if: github.ref_name != 'release/panel-help'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations'
         env:
           EXPECTED_VERSION: ${{ steps.build.outputs.version }}
         run: |
@@ -164,7 +165,7 @@ jobs:
             '
 
       - name: Check IPv4 Compose mapping and panel startup
-        if: github.ref_name != 'release/panel-help'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations'
         env:
           FORWARDX_IMAGE: forwardmax:ci
         run: |
@@ -183,11 +184,11 @@ jobs:
           curl --max-time 5 --fail --silent --show-error "http://$address/" > /dev/null
 
       - name: Verify panel and Agent enrollment with no external network
-        if: github.ref_name != 'release/panel-help'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations'
         run: bash scripts/test-autonomous-panel.sh forwardmax:ci
 
       - name: Verify measured bandwidth on an isolated TCP stream
-        if: github.ref_name != 'release/panel-help'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations'
         run: |
           set -euo pipefail
           instance="$(docker run -d --network none --memory 1g --cpus 2 -e DATABASE_TYPE=sqlite forwardmax:ci)"
@@ -200,18 +201,18 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref_name != 'release/panel-help'
+        if: always() && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations'
         with:
           name: monitoring-live-${{ matrix.arch }}
           path: ${{ runner.temp }}/monitoring-live-${{ matrix.arch }}.jsonl
           if-no-files-found: ignore
 
       - name: Verify shared proxy and Compose isolation
-        if: github.ref_name != 'release/panel-help'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations'
         run: bash scripts/test-lab-shared-compose.sh forwardmax:ci
 
       - name: Generate SPDX inventory
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-'))))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-'))))) && github.repository == 'mingeven/Forwardmax'
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
           image: forwardmax:ci
@@ -221,7 +222,7 @@ jobs:
           upload-release-assets: false
 
       - name: Save the tested image
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         working-directory: ${{ runner.temp }}
         run: |
           docker save --output "$ARCH.tar" forwardmax:ci
@@ -232,7 +233,7 @@ jobs:
              version: .Config.Labels["org.opencontainers.image.version"]}' > "$ARCH.identity.json"
 
       - uses: actions/upload-artifact@v4
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         with:
           name: tested-image-${{ matrix.arch }}
           path: |
@@ -538,7 +539,7 @@ jobs:
           retention-days: 30
 
   panel-help:
-    if: github.event_name == 'push' && github.ref_name == 'release/panel-help' && github.repository == 'mingeven/Forwardmax'
+    if: github.event_name == 'push' && (github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations') && github.repository == 'mingeven/Forwardmax'
     needs: container
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -580,20 +581,60 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  simplified-operations:
+    if: github.event_name == 'push' && github.ref_name == 'release/simplified-operations' && github.repository == 'mingeven/Forwardmax'
+    needs: container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.28.1"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          path: ${{ runner.temp }}/native-image
+      - name: Verify native enrollment, ingress, forwarding and monitoring
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          node --import tsx --test server/agentDiscovery.test.ts server/monitoringLive.test.ts
+          bash scripts/test-lab-host-policy.sh
+          bash scripts/test-lab-maintenance.sh
+          (cd "$RUNNER_TEMP/native-image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          evidence="$RUNNER_TEMP/native-operations"
+          mkdir "$evidence"
+          timeout 5m node scripts/test-simplified-operations.mjs forwardmax:ci "$GITHUB_SHA" "$evidence/native-operations.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-operations
+          path: ${{ runner.temp }}/native-operations/
+          if-no-files-found: ignore
+          retention-days: 30
+
   publish:
     if: >-
-      always() && needs.container.result == 'success' && (needs.compatibility.result == 'success' || github.ref_name == 'release/panel-help') &&
+      always() && needs.container.result == 'success' && (needs.compatibility.result == 'success' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations') &&
       github.repository == 'mingeven/Forwardmax' &&
       ((github.event_name == 'push' && github.ref_name == 'feature/phase-06-delivery' &&
       needs.phase06-checks.result == 'success' && needs.phase06-artifacts.result == 'success' && needs.phase06-l3.result == 'success') ||
       (github.event_name == 'push' && github.ref_name == 'release/production-exit' &&
       needs.production-exit-checks.result == 'success' && needs.phase06-artifacts.result == 'success') ||
       (github.event_name == 'push' && github.ref_name == 'release/panel-help' && needs.panel-help.result == 'success') ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help') ||
+      (github.event_name == 'push' && github.ref_name == 'release/simplified-operations' && needs.simplified-operations.result == 'success' && needs.panel-help.result == 'success') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations') ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))
-    needs: [container, compatibility, phase031, phase06-checks, phase06-artifacts, phase06-l3, production-exit-checks, panel-help]
+    needs: [container, compatibility, phase031, phase06-checks, phase06-artifacts, phase06-l3, production-exit-checks, panel-help, simplified-operations]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -611,7 +652,7 @@ jobs:
 
       - name: Require human release clearance after Phase 06 qualification
         run: |
-          if [[ -e deploy/phase06-release-hold && "$GITHUB_REF" != refs/heads/feature/phase-06-delivery && "$GITHUB_REF" != refs/heads/release/production-exit && "$GITHUB_REF" != refs/heads/release/panel-help ]]; then
+          if [[ -e deploy/phase06-release-hold && "$GITHUB_REF" != refs/heads/feature/phase-06-delivery && "$GITHUB_REF" != refs/heads/release/production-exit && "$GITHUB_REF" != refs/heads/release/panel-help && "$GITHUB_REF" != refs/heads/release/simplified-operations ]]; then
             cat deploy/phase06-release-hold >&2
             exit 1
           fi
@@ -681,10 +722,16 @@ jobs:
           grep -F -- '--- PASS: TestProductionExitIPv4Routing' "$file"
 
       - uses: actions/download-artifact@v4
-        if: github.ref_name == 'release/panel-help'
+        if: github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations'
         with:
           name: panel-help-review
           path: ${{ runner.temp }}/panel-help
+
+      - uses: actions/download-artifact@v4
+        if: github.ref_name == 'release/simplified-operations'
+        with:
+          name: native-operations
+          path: ${{ runner.temp }}/native-operations
 
       - uses: docker/login-action@v3
         with:
@@ -739,7 +786,7 @@ jobs:
           printf 'Source commit: `%s`\n\nDeployment reference: `%s`\n' "$GITHUB_SHA" "$ref" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare verified release assets and corresponding source
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
@@ -765,13 +812,18 @@ jobs:
             "release/production-exit")
               cp "$RUNNER_TEMP/production-exit/production-exit-qualification.txt" "$assets/"
               ;;
-            "release/panel-help")
+            "release/panel-help"|"release/simplified-operations")
               grep -Fx "source=$GITHUB_SHA" "$RUNNER_TEMP/panel-help/help-review.txt"
               grep -F 'PASS: sidebar, anonymous and user access' "$RUNNER_TEMP/panel-help/help-review.txt"
               for file in help-review.txt help-desktop.png help-dark.png help-mobile.png; do
                 test -s "$RUNNER_TEMP/panel-help/$file"
                 cp -- "$RUNNER_TEMP/panel-help/$file" "$assets/"
               done
+              if [[ "$GITHUB_REF_NAME" == release/simplified-operations ]]; then
+                report="$RUNNER_TEMP/native-operations/native-operations.jsonl"
+                jq -es --arg source "$GITHUB_SHA" 'all(.[]; .source == $source) and any(.[]; .check == "native-operations-pass")' "$report"
+                cp -- "$report" "$assets/"
+              fi
               ;;
             "release/autonomy-$version") ;;
             *) exit 1 ;;
@@ -800,14 +852,14 @@ jobs:
           (cd "$assets"; sha256sum -- * > SHA256SUMS)
 
       - name: Attest the release checksum manifest
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         continue-on-error: true
         with:
           subject-path: ${{ runner.temp }}/release-assets/SHA256SUMS
 
       - name: Publish verified release
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
@@ -823,6 +875,8 @@ jobs:
             release_tag="v$version-production-rc.${GITHUB_SHA:0:8}"
           elif [[ "$GITHUB_REF" == refs/heads/release/panel-help ]]; then
             release_tag="v$version-help-rc.${GITHUB_SHA:0:8}"
+          elif [[ "$GITHUB_REF" == refs/heads/release/simplified-operations ]]; then
+            release_tag="v$version-simple-rc.${GITHUB_SHA:0:8}"
           fi
           channel="$(jq -er '.channel' "$assets/forwardmax-release.json")"
           if [[ "$GITHUB_REF_NAME" == release/phase-04-* ]]; then

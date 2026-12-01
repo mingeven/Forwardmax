@@ -149,8 +149,8 @@ try {
   await evaluate(`document.querySelector("#agent-offline button").click()`);
   await eventually(`document.querySelector("#agent-offline button").innerText.includes("已复制")`);
   assert.equal(await evaluate("navigator.clipboard.readText()"), await evaluate('document.querySelector("#agent-offline code").textContent'));
-  await visit("/help#public-ipv4-grant");
-  await eventually(`location.hash === "#public-ipv4-grant" && !!document.querySelector("#public-ipv4-grant")`);
+  await visit("/help#native-multi-exit");
+  await eventually(`location.hash === "#native-multi-exit" && !!document.querySelector("#native-multi-exit")`);
 
   stage = "dark theme";
   await evaluate(`document.querySelector('button[aria-label="切换主题"],button[aria-label="Toggle Theme" i]').click()`);

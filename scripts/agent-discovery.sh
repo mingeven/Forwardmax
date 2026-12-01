@@ -7,11 +7,17 @@ PANEL_URL="${PANEL_URL:-${PANEL_URL_DEFAULT:-}}"
 PANEL_URL="${PANEL_URL%/}"
 DISCOVERY_KEY="${1:-}"
 EXIT_GROUP_ID="${FORWARDMAX_EXIT_GROUP_ID:-0}"
+NATIVE_EXIT_GROUP="${FORWARDMAX_NATIVE_EXIT_GROUP:-0}"
 CONFIG_DIR="${FORWARDX_DISCOVERY_CONFIG_DIR:-/etc/forwardx/agent}"
 LEGACY_CONFIG_DIR="${FORWARDX_DISCOVERY_LEGACY_CONFIG_DIR:-/etc/forwardx-agent}"
 if [ "$(id -u)" != 0 ]; then echo '[错误] 请使用 root 执行安装命令'; exit 1; fi
 if [[ ! "$DISCOVERY_KEY" =~ ^[a-f0-9]{64}$ ]]; then echo '[错误] 自动发现密钥无效'; exit 1; fi
 if [[ ! "$EXIT_GROUP_ID" =~ ^(0|[1-9][0-9]{0,9})$ ]] || (( EXIT_GROUP_ID > 2147483647 )); then echo '[错误] 出口设备组编号无效'; exit 1; fi
+if [[ "$NATIVE_EXIT_GROUP" != 0 && ( "$NATIVE_EXIT_GROUP" != 1 || "$EXIT_GROUP_ID" == 0 ) ]]; then
+  echo '[错误] 原生出口组编号无效'; exit 1
+fi
+SCOPE="$EXIT_GROUP_ID"
+if [[ "$NATIVE_EXIT_GROUP" == 1 ]]; then SCOPE="-$EXIT_GROUP_ID"; fi
 case "$PANEL_URL" in http://*|https://*) ;; *) echo '[错误] 面板地址无效'; exit 1 ;; esac
 if [[ "$EXIT_GROUP_ID" != 0 && "$PANEL_URL" != https://* ]]; then echo '[错误] 出口设备组安装需要 HTTPS 面板地址'; exit 1; fi
 shift
@@ -33,7 +39,7 @@ cleanup() { rm -f "$WORK/auth" "$WORK/payload" "$WORK/response" "$WORK/state" "$
 trap cleanup EXIT
 STATE="$CONFIG_DIR/discovery.json"
 matching_discovery_state() {
-  [ -f "$STATE" ] && jq -e --arg panel "$PANEL_URL" --argjson group "$EXIT_GROUP_ID" \
+  [ -f "$STATE" ] && jq -e --arg panel "$PANEL_URL" --argjson group "$SCOPE" \
     '.panelUrl == $panel and (.exitGroupId // 0) == $group' "$STATE" >/dev/null
 }
 AGENT_TOKEN=''
@@ -65,21 +71,21 @@ if [ -z "$AGENT_TOKEN" ]; then
   if [[ ! "$REGISTRATION_ID" =~ ^[a-f0-9]{64}$ ]]; then
     REGISTRATION_ID="$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
     [[ "$REGISTRATION_ID" =~ ^[a-f0-9]{64}$ ]] || exit 1
-    jq -n --arg panelUrl "$PANEL_URL" --arg registrationId "$REGISTRATION_ID" --argjson group "$EXIT_GROUP_ID" \
+    jq -n --arg panelUrl "$PANEL_URL" --arg registrationId "$REGISTRATION_ID" --argjson group "$SCOPE" \
       '{panelUrl:$panelUrl,registrationId:$registrationId,exitGroupId:$group}' > "$WORK/state"
     chmod 600 "$WORK/state"
     mv -f "$WORK/state" "$STATE"
   fi
   printf 'header = "Authorization: Bearer %s"\n' "$DISCOVERY_KEY" > "$WORK/auth"
-  jq -n --arg registrationId "$REGISTRATION_ID" --arg hostname "$(hostname | cut -c1-120)" --argjson group "$EXIT_GROUP_ID" \
-    '{registrationId:$registrationId,hostname:$hostname} + (if $group == 0 then {} else {exitGroupId:$group} end)' > "$WORK/payload"
+  jq -n --arg registrationId "$REGISTRATION_ID" --arg hostname "$(hostname | cut -c1-120)" --argjson group "$SCOPE" \
+    '{registrationId:$registrationId,hostname:$hostname} + (if $group < 0 then {exitGroupId:(-$group),nativeExitGroup:true} elif $group == 0 then {} else {exitGroupId:$group} end)' > "$WORK/payload"
   if ! curl -4fsS --connect-timeout 15 --max-time 60 --config "$WORK/auth" \
     -H 'Content-Type: application/json' --data-binary "@$WORK/payload" \
     "$PANEL_URL/api/agent/discover" -o "$WORK/response"; then
     echo '[错误] 自动发现注册失败；请检查面板地址、接入开关与安装指令。可使用同一指令重试。'; exit 1
   fi
   AGENT_TOKEN="$(jq -er '.token | select(type == "string" and test("^[a-f0-9]{64}$"))' "$WORK/response")"
-  jq -n --arg panelUrl "$PANEL_URL" --arg registrationId "$REGISTRATION_ID" --arg token "$AGENT_TOKEN" --argjson group "$EXIT_GROUP_ID" \
+  jq -n --arg panelUrl "$PANEL_URL" --arg registrationId "$REGISTRATION_ID" --arg token "$AGENT_TOKEN" --argjson group "$SCOPE" \
     '{panelUrl:$panelUrl,registrationId:$registrationId,token:$token,exitGroupId:$group}' > "$WORK/state"
   chmod 600 "$WORK/state"
   mv -f "$WORK/state" "$STATE"

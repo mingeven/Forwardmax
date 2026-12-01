@@ -16,8 +16,10 @@ export function startBackgroundServices() {
   // Safe local summary work is also needed in dev mode; no probes/notifications.
   startDashboardSummaryRefresh();
   startMonitoringBackground();
-  startSmartBalancing();
-  startExitExecution();
+  if (process.env.FORWARDMAX_ADVANCED_SCHEDULING === "1") startSmartBalancing();
+  // Explicitly provisioned legacy production grants may still be carrying
+  // traffic. Keep renewal alive while the operator performs a staged exit.
+  if (process.env.FORWARDMAX_PRODUCTION_EXIT_AUTH_FILE || process.env.FORWARDMAX_ISOLATED_EXIT_EXECUTION === "1") startExitExecution();
   if (isDevPanelMode()) {
     backgroundServicesStarted = true;
     console.info("[DevPanel] Background scheduler and Telegram bot are disabled in local development panel mode");

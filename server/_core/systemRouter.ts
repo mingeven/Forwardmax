@@ -355,6 +355,7 @@ type RollbackVersionInfo = {
 type DeploymentInfo = {
   docker: boolean;
   dockerSocket: boolean;
+  labManaged: boolean;
   manualUpgradeCommand: string;
 };
 
@@ -1277,6 +1278,7 @@ function getDeploymentInfo(accelerator?: GithubAcceleratorConfig | null): Deploy
   return {
     docker,
     dockerSocket: fs.existsSync("/var/run/docker.sock"),
+    labManaged: docker && fs.existsSync("/data/.forwardmax-lab-managed"),
     manualUpgradeCommand: panelManualUpgradeCommand(docker ? "docker" : "local", accelerator),
   };
 }
@@ -1702,6 +1704,7 @@ function publicSystemSettings(all: Record<string, string | null>, activeProtocol
       enabled: false,
       docker: false,
       dockerSocket: false,
+      labManaged: false,
       commandConfigured: false,
       manualUpgradeCommand: "",
       autoCheckEnabled: isUpdateAutoCheckEnabled(all),
@@ -1890,6 +1893,7 @@ export const systemRouter = router({
         enabled: !!ENV.upgradeCommand.trim(),
         docker: deploymentInfo.docker,
         dockerSocket: deploymentInfo.dockerSocket,
+        labManaged: deploymentInfo.labManaged,
         commandConfigured: !!ENV.upgradeCommand.trim(),
         manualUpgradeCommand: deploymentInfo.manualUpgradeCommand,
         autoCheckEnabled: isUpdateAutoCheckEnabled(all),

@@ -12,7 +12,7 @@ test("the nine chapters have unique anchors and searchable Chinese tutorials", (
   assert.equal(locateHelp("#agent-offline").topic?.title, "Agent 离线");
   assert.equal(locateHelp("#missing").chapter.id, "getting-started");
   assert.ok(searchHelp("Ａｇｅｎｔ 离线").some(result => result.topic.id === "agent-offline"));
-  assert.ok(searchHelp("排空").some(result => result.topic.id === "drain"));
+  assert.ok(searchHelp("原生出口组 轮询").some(result => result.topic.id === "native-multi-exit"));
   assert.deepEqual(searchHelp("估计没有这个教程XYZ"), []);
   assert.deepEqual(searchHelp("  "), []);
 });

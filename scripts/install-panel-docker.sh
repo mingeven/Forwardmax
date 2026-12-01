@@ -1091,6 +1091,10 @@ install_panel() {
 upgrade_panel() {
   local image
   require_root
+  if [[ -f /opt/forwardmax-lab/lab.env ]]; then
+    echo '[ERROR] 已发现 /opt/forwardmax-lab。请使用面板提供的已校验 Forwardmax 升级命令。'
+    exit 1
+  fi
   load_existing_env
   resolve_github_accelerator
   install_docker

@@ -1,3 +1,4 @@
+import { APP_VERSION } from "@shared/versions";
 import { getFormatLocale } from "@/i18n";
 import { t as translateText } from "@/i18n";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -612,6 +613,7 @@ export default function AgentTokenManager({
   const getAgentScriptCommand = (args: string, targetPanelUrl = commandPanelUrl) => {
     const installPanelUrl = normalizeConfigUrl(targetPanelUrl) || panelUrl;
     const env = [
+      `FORWARDX_AGENT_RELEASE_VERSION=${shellQuote(APP_VERSION)}`,
       githubAcceleratorActive ? "GITHUB_ACCELERATOR_ENABLED=true" : "",
       githubAcceleratorActive ? `GITHUB_ACCELERATOR_URL=${shellQuote(githubAcceleratorUrl)}` : "",
     ].filter(Boolean).join(" ");
@@ -623,7 +625,7 @@ export default function AgentTokenManager({
 
   const getDiscoveryCommand = () => {
     const target = normalizeConfigUrl(defaultCommandPanelUrl);
-    const pipeline = `curl -4fsS --connect-timeout 15 --speed-limit 1024 --speed-time 60 ${shellQuote(`${target}/api/agent/discovery.sh`)} | PANEL_URL=${shellQuote(target)} bash -s -- ${shellQuote(discovery?.key || "")}`;
+    const pipeline = `curl -4fsS --connect-timeout 15 --speed-limit 1024 --speed-time 60 ${shellQuote(`${target}/api/agent/discovery.sh`)} | PANEL_URL=${shellQuote(target)} FORWARDX_AGENT_RELEASE_VERSION=${shellQuote(APP_VERSION)} bash -s -- ${shellQuote(discovery?.key || "")}`;
     return wrapAgentInstallPipelines([pipeline]);
   };
   const confirmDiscoveryRotation = () => confirm({

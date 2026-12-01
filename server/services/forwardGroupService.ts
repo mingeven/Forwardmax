@@ -172,10 +172,10 @@ async function normalizeForwardGroupInput(input: ForwardGroupInput, userId?: num
   const memberInput = groupMode === "port" && entryGroup
     ? entryGroup.members.map((member: any) => ({ memberType: "host", hostId: member.hostId, priority: member.priority, isEnabled: !!member.isEnabled }))
     : input.members;
-  const members = normalizeForwardGroupMembers(groupMode, groupType, memberInput, {
+  const members = groupMode === "exit" && memberInput.length === 0 ? [] : normalizeForwardGroupMembers(groupMode, groupType, memberInput, {
     externalEntry: !!entryGroupId,
   });
-  if (groupMode === "exit" && input.isEnabled !== false && !members.some((member) => member.isEnabled !== false)) {
+  if (groupMode === "exit" && members.length && input.isEnabled !== false && !members.some((member) => member.isEnabled !== false)) {
     throw new Error("Enabled exit group must contain at least one enabled host");
   }
   const chinaHealthCheckEnabled = (groupMode === "failover" || groupMode === "entry") && !!input.chinaHealthCheckEnabled;

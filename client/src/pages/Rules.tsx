@@ -287,7 +287,7 @@ const defaultForm: RuleFormData = {
   hostId: null,
   name: "",
   routeMode: "local",
-  forwardType: "iptables",
+  forwardType: "gost",
   protocol: "both",
   gostMode: "direct",
   gostRelayHost: "",
@@ -7383,7 +7383,7 @@ function RulesContent() {
               {!isForwardGroupRouteMode && form.routeMode === "local" && (
                 <div className="space-y-2">
                   <Label>{translateText("转发工具")}</Label>
-                  {!routeModeLocked && form.routeMode === "local" ? (
+                  {editingId !== null && !routeModeLocked && form.routeMode === "local" ? (
                     <Select
                       value={form.forwardType}
                       onValueChange={(v) => setForm({
@@ -7405,9 +7405,9 @@ function RulesContent() {
                   ) : (
                     <div className="flex h-10 items-center justify-between gap-2 rounded-md border border-border/60 bg-muted/30 px-3 text-sm">
                       <span className="truncate">{FORWARD_TYPE_LABELS[effectiveRouteForwardType] || effectiveRouteForwardType}</span>
-                      <Badge variant="outline" className="shrink-0 text-[11px]">
+                      {editingId !== null && <Badge variant="outline" className="shrink-0 text-[11px]">
                         {isForwardGroupRouteMode ? translateText("上级决定") : translateText("已锁定")}
-                      </Badge>
+                      </Badge>}
                     </div>
                   )}
                 </div>

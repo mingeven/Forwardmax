@@ -376,6 +376,7 @@ export async function getHostStatusRows(input: Omit<HostListQuery, keyof PageReq
   const rows = await db
     .select({
       id: hosts.id,
+      monitoringConfig: hosts.monitoringConfig,
       isOnline: hosts.isOnline,
       lastHeartbeat: hosts.lastHeartbeat,
       agentVersion: hosts.agentVersion,

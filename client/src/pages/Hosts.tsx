@@ -2,7 +2,7 @@ import { useSearch } from "wouter";
 import MonitoringCapacityForm from "@/components/MonitoringCapacityForm";
 import { countryFlagDataUrl } from "@/lib/linkTestNodeMeta";
 import { getFormatLocale } from "@/i18n";
-import { hostNetworkSpeed, stampHostNetworkMetrics } from "@shared/hostNetworkSpeed";
+import { stampHostNetworkMetrics } from "@shared/hostNetworkSpeed";
 import { t as translateText } from "@/i18n";
 import { HintSwitch } from "@/components/ui/hint-switch";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -21,7 +21,7 @@ import DateTimePickerInput, {
   formatDateInputValue as formatDateTimeLocal,
   parseDateInputValue as parseDateTimeLocal,
 } from "@/components/DatePickerInput";
-import HostCard, { HostActionButtons } from "@/components/hosts/HostCard";
+import HostCard, { formatLiveMbps, HostActionButtons } from "@/components/hosts/HostCard";
 import ThemeBlocks, { themeColumnStyles } from "@/components/themes/ThemeBlocks";
 import { useThemeDefinition } from "@/lib/themeRuntime";
 import { themeText } from "@shared/themeViews";
@@ -1238,6 +1238,8 @@ function HostGroupFilterBar({
   );
 }
 
+const HostBandwidthDetails = lazy(() => import("./Monitoring").then(module => ({ default: module.HostBandwidthDetails })));
+
 function HostsContent() {
   const { user } = useAuth();
   const managedTheme = useThemeDefinition();
@@ -1254,6 +1256,7 @@ function HostsContent() {
     defaultValue: "hosts",
     storageKey: HOST_MANAGE_TAB_STORAGE_KEY,
   });
+  const [bandwidthHost, setBandwidthHost] = useState<{ id: number; name: string } | null>(null);
   const [selectedHostGroupId, setSelectedHostGroupId] = useState<number | "all">("all");
   const [hostGroupCreateSignal, setHostGroupCreateSignal] = useState(0);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -2137,6 +2140,7 @@ function HostsContent() {
       onViewProbeLatency={setProbeLatencyHost}
       onStreamUnlock={setStreamUnlockHost}
       onViewCompatibility={setCompatibilityHost}
+      onViewBandwidth={setBandwidthHost}
       resetTrafficPending={resetTrafficHostId === host.id && resetHostTrafficMutation.isPending}
       traffic={hostTrafficById.get(host.id)}
       metrics={hostLatestMetricSeriesById.get(host.id) ?? null}
@@ -2304,8 +2308,14 @@ function HostsContent() {
         return <HostListFlowPair inValue={inText} outValue={outText} inTitle={translateText("累计入向：{0}", [inText])} outTitle={translateText("累计出向：{0}", [outText])} />;
       }
       case "network": {
-        const speed = hostNetworkSpeed(metric, undefined, { isOnline: !!host.isOnline });
-        return <HostListFlowPair inValue={formatOptionalBytesPerSecond(speed.in)} outValue={formatOptionalBytesPerSecond(speed.out)} inTitle={translateText("实时入向")} outTitle={translateText("实时出向")} />;
+        const bandwidth = metric?.bandwidth;
+        const status = host.isOnline ? bandwidth?.status : "offline";
+        return <button type="button" className="w-full rounded text-left hover:bg-muted/40" onClick={() => setBandwidthHost(host)}
+          aria-label={translateText("带宽详情")}>
+          <HostListFlowPair inValue={formatLiveMbps(host.isOnline ? bandwidth?.rx : null, status)}
+            outValue={formatLiveMbps(host.isOnline ? bandwidth?.tx : null, status)}
+            inTitle={translateText("实时入向")} outTitle={translateText("实时出向")} />
+        </button>;
       }
       case "system": return <HostListFlowPair inValue={formatOptionalBytes(metric?.networkIn)} outValue={formatOptionalBytes(metric?.networkOut)} inTitle={systemNetworkTotalTitle(metric)} outTitle={systemNetworkTotalTitle(metric)} />;
       case "actions": return <HostActionButtons
@@ -2864,6 +2874,16 @@ function HostsContent() {
         onDelete={(input) => deleteMutation.mutate(input)}
         pending={deleteMutation.isPending}
       />}
+      <Dialog open={!!bandwidthHost} onOpenChange={open => { if (!open) setBandwidthHost(null); }}>
+        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>{translateText("带宽详情")} · {bandwidthHost?.name}</DialogTitle>
+            <DialogDescription>{translateText("业务网卡、带宽占用及采样趋势")}</DialogDescription>
+          </DialogHeader>
+          {bandwidthHost && <Suspense fallback={<p>{translateText("加载中")}</p>}><HostBandwidthDetails hostId={bandwidthHost.id} /></Suspense>}
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={!!resetTrafficHost} onOpenChange={(open) => !open && !resetHostTrafficMutation.isPending && setResetTrafficHost(null)}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>

@@ -1,0 +1,217 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { retry } from "./phase031-workload.mjs";
+
+const [image, source, evidence] = process.argv.slice(2);
+assert.ok(image && /^[a-f0-9]{40}$/.test(source) && evidence);
+const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", timeout: 95_000 }).trim();
+const fixture = mkdtempSync(join(tmpdir(), "fmx-native-"));
+const prefix = "fmx-native-" + randomBytes(4).toString("hex");
+const nodes = [];
+const network = prefix + "-network";
+const nodeImage = prefix + "-agent";
+const subnet = "198.18.94.";
+const origin = "https://panel.fixture.invalid:4443";
+const secret = randomBytes(32).toString("hex");
+const admin = { username: "operations@fixture.invalid", password: randomBytes(24).toString("hex") };
+const version = JSON.parse(readFileSync("package.json")).version;
+let cookie = "";
+let stage = "IPv4 network setup";
+let held;
+const record = (check, details = {}) => {
+  appendFileSync(evidence, JSON.stringify({ source, check, ...details }) + "\n");
+  console.log(check);
+};
+function container(name, ip, flags, containerImage, command = []) {
+  const fullName = prefix + "-" + name;
+  nodes.push(fullName);
+  docker("run", "-d", "--name", fullName, "--hostname", name, "--network", network, "--ip", subnet + ip,
+    ...flags, containerImage, ...command);
+  return fullName;
+}
+async function rpc(route, input, mutation = false) {
+  const response = await fetch(`http://${subnet}10:3000/api/trpc/${route}` +
+    (!mutation && input ? "?input=" + encodeURIComponent(JSON.stringify({ json: input })) : ""), {
+    method: mutation ? "POST" : "GET",
+    headers: { "content-type": "application/json", ...(cookie && { cookie }) },
+    ...(mutation && { body: JSON.stringify({ json: input }) }),
+    signal: AbortSignal.timeout(3000),
+  });
+  const data = await response.json();
+  assert.ok(response.ok, route + " HTTP " + response.status + " " + (data.error?.json?.message ?? ""));
+  cookie = response.headers.get("set-cookie")?.split(";", 1)[0] ?? cookie;
+  return data.result.data.json;
+}
+const post = (route, input) => rpc(route, input, true);
+const readGroup = async id => (await rpc("forwardGroups.list")).find(group => group.id === id);
+function publicStatus(path) {
+  return Number(execFileSync("curl", ["-q", "-4sS", "--cacert", join(fixture, "cert.pem"),
+    "--resolve", "panel.fixture.invalid:4443:" + subnet + "11", "--max-time", "5",
+    "--output", "/dev/null", "--write-out", "%{http_code}", origin + path], { encoding: "utf8" }));
+}
+async function install(name, ip, key, groupId = 0) {
+  const instance = container(name, ip, ["--entrypoint", "/bin/sleep"], nodeImage, ["infinity"]);
+  docker("cp", join(fixture, "cert.pem"), instance + ":/usr/local/share/ca-certificates/panel-fixture.crt");
+  docker("exec", instance, "update-ca-certificates");
+  docker("exec", instance, "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + version,
+    "-e", "FORWARDMAX_EXIT_GROUP_ID=" + groupId, "-e", "FORWARDMAX_NATIVE_EXIT_GROUP=" + Number(groupId > 0),
+    "bash", "-euc", 'curl -q -4fsS --proto "=https" "$PANEL_URL/api/agent/discovery.sh" -o /tmp/discovery.sh; bash /tmp/discovery.sh "$1"',
+    "fixture-install", key);
+  docker("exec", instance, "/etc/init.d/forwardx-agent", "status");
+  const host = await retry(async () => {
+    const { hosts } = await rpc("monitoring.snapshot", { view: "hosts" });
+    const online = hosts.find(row => row.name === name && row.online);
+    assert.ok(online, name + " must register and report online");
+    return online;
+  }, 32, 500);
+  const address = subnet + ip;
+  await post("hosts.update", { id: host.id, entryIp: address, tunnelEntryIp: address, portRangeStart: 17800, portRangeEnd: 17999 });
+  return { name, instance, id: host.id, address };
+}
+function dial(port) {
+  const socket = connect({ host: subnet + "21", port, family: 4 });
+  return new Promise((resolve, reject) => {
+    socket.setTimeout(2500, () => socket.destroy(new Error("IPv4 TCP timed out")));
+    socket.once("error", reject);
+    socket.once("data", payload => {
+      socket.setTimeout(0);
+      resolve({ socket, peer: payload.toString().trim() });
+    });
+    socket.once("close", () => reject(new Error("IPv4 TCP closed before reply")));
+  });
+}
+async function peer(port) {
+  const { socket, peer: address } = await dial(port);
+  socket.destroy();
+  return address;
+}
+function checkHeld(active) {
+  return new Promise((resolve, reject) => {
+    active.socket.setTimeout(2500, () => active.socket.destroy(new Error("long connection timed out")));
+    active.socket.once("error", reject);
+    active.socket.once("data", payload => {
+      active.socket.setTimeout(0);
+      try { assert.equal(payload.toString(), "sentinel"); resolve(); }
+      catch (error) { reject(error); }
+    });
+    active.socket.write("sentinel");
+  });
+}
+async function samplePeers(port, expected) {
+  return retry(async () => {
+    const seen = new Set();
+    for (let index = 0; index < expected.length * 2; index++) seen.add(await peer(port));
+    assert.deepEqual([...seen].sort(), [...expected].sort());
+    return [...seen];
+  }, 15, 600);
+}
+
+try {
+  docker("network", "create", "--internal", "--subnet", subnet + "0/24", network);
+  assert.equal(docker("network", "inspect", "--format", "{{.EnableIPv6}}", network), "false");
+  const panel = container("panel", 10, ["--network-alias", "panel", "-e", "DATABASE_TYPE=sqlite",
+    "-e", "FORWARDX_TRUST_PROXY=1"], image);
+  assert.equal(docker("inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', panel), source);
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+    "-subj", "/CN=panel.fixture.invalid", "-addext", "subjectAltName=DNS:panel.fixture.invalid",
+    "-keyout", join(fixture, "key.pem"), "-out", join(fixture, "cert.pem")], { stdio: "ignore" });
+  writeFileSync(join(fixture, "Caddyfile"), readFileSync("deploy/lab-panel.shared.Caddyfile", "utf8") + `
+https://panel.fixture.invalid:4443 {
+  tls /fixture/cert.pem /fixture/key.pem
+  reverse_proxy 127.0.0.1:8080 {
+    header_up X-Forwarded-For {http.request.remote.host}
+    header_up X-Forwardmax-Proxy-Token {$LAB_PROXY_TOKEN}
+  }
+}
+`);
+  const proxyImage = readFileSync("deploy/lab-panel.shared.compose.yml", "utf8").match(/image: (docker.io\/library\/caddy@sha256:[a-f0-9]{64})/)[1];
+  container("proxy", 11, ["--network-alias", "panel.fixture.invalid",
+    "--mount", "type=bind,src=" + fixture + ",dst=/fixture,readonly",
+    "-e", "LAB_DOMAIN=panel.fixture.invalid", "-e", "LAB_ALLOWED_IPV4=192.0.2.66",
+    "-e", "LAB_PROXY_TOKEN=" + secret], proxyImage, ["caddy", "run", "--config", "/fixture/Caddyfile", "--adapter", "caddyfile"]);
+  await retry(() => assert.equal(publicStatus("/api/agent/discovery.sh"), 403), 25, 500);
+  await retry(() => rpc("setup.status"), 25, 500);
+  await post("setup.saveDatabase", { type: "sqlite", sqlite: { path: "/data/forwardx.db" } });
+  await post("setup.createAdmin", { email: admin.username, password: admin.password, name: "原生出口验收" });
+  await post("auth.login", admin);
+  assert.equal(publicStatus("/api/agent/discovery.sh"), 200);
+  assert.equal(publicStatus("/"), 403);
+  assert.equal(publicStatus("/api/trpc/auth.me"), 403);
+  record("ingress-403-before-setup-200-after-with-admin-gate");
+
+  stage = "build isolated Linux installation fixture";
+  execFileSync("docker", ["build", "-q", "-t", nodeImage, "--build-arg", "PANEL_IMAGE=" + image, "-"], {
+    input: 'ARG PANEL_IMAGE\nFROM ${PANEL_IMAGE}\nRUN apt-get -o Acquire::ForceIPv4=true update --error-on=any && apt-get install -y --no-install-recommends jq iproute2 procps && rm -rf /var/lib/apt/lists/*\n',
+    timeout: 120_000, stdio: ["pipe", "ignore", "inherit"],
+  });
+  stage = "real installer enrollment";
+  const ordinary = await post("agentTokens.configureDiscovery", {});
+  const { id: groupId } = await post("forwardGroups.create", { name: "原生出口轮询验收", groupType: "host", groupMode: "exit", members: [] });
+  const group = await post("agentTokens.configureDiscovery", { exitGroupId: groupId, nativeExitGroup: true });
+  const entry = await install("entry", 21, ordinary.key);
+  const first = await install("exit-a", 22, group.key, groupId);
+  const second = await install("exit-b", 23, group.key, groupId);
+  assert.notEqual(first.id, second.id);
+  const native = await readGroup(groupId);
+  assert.equal(native.exitStrategy, "round_robin");
+  assert.deepEqual(native.members.map(row => row.hostId), [first.id, second.id]);
+  record("isolated-linux-installers-registered", { entry: entry.id, exits: [first.id, second.id], group: groupId });
+  assert.equal((await rpc("smartBalancing.exitExecution")).available, false);
+
+  stage = "direct GOST and fixed FXP IPv4 traffic";
+  const target = subnet + "30";
+  container("target", 30, [], image, ["node", "-e",
+    `require('node:net').createServer(s => { s.write(s.remoteAddress+'\\n'); s.on('data', d => s.write(d)); }).listen(31000,'${target}')`]);
+  const rule = (name, sourcePort, tunnelId) => post("rules.create", { name, hostId: entry.id, forwardType: "gost",
+    sourcePort, targetIp: target, targetPort: 31000, protocol: "tcp", ...(tunnelId && { tunnelId }) });
+  const tunnel = (name, exitHostId, port, exitGroupId) => post("tunnels.create", {
+    name, entryHostId: entry.id, exitHostId, mode: "forwardx", forwardxVersion: "v1",
+    networkType: "private", listenPort: port, ...(exitGroupId ? { exitGroupId } : { connectHost: first.address }),
+  });
+  await rule("测试主播 · 单机直转", 20100);
+  assert.equal(await retry(() => peer(20100), 30, 500), entry.address);
+  const fixed = await tunnel("单出口固定隧道", first.id, 17800);
+  await rule("测试主播 · 双机隧道", 20101, fixed.id);
+  assert.equal(await retry(() => peer(20101), 30, 500), first.address);
+  record("ipv4-direct-gost-and-single-exit-fxp", { direct: entry.address, fixed: first.address });
+
+  stage = "native round robin and additive update";
+  const multi = await tunnel("原生出口组隧道", first.id, 17801, groupId);
+  const monitoredRule = await rule("测试主播 · 原生多出口", 20102, multi.id);
+  const initialPeers = await samplePeers(20102, [first.address, second.address]);
+  for (let index = 0; index < 4; index++) {
+    held = await dial(20102);
+    if (held.peer === first.address) break;
+    held.socket.destroy();
+  }
+  assert.equal(held.peer, first.address);
+  await checkHeld(held);
+  const third = await install("exit-c", 24, group.key, groupId);
+  assert.deepEqual((await readGroup(groupId)).members.map(row => row.hostId), [first.id, second.id, third.id]);
+  const expandedPeers = await samplePeers(20102, [first.address, second.address, third.address]);
+  await checkHeld(held);
+  record("native-round-robin-and-additive-third-member", { initialPeers, expandedPeers, retained: held.peer });
+
+  stage = "native failover with an unaffected TCP connection";
+  docker("stop", "--time", "0", second.instance);
+  const healthyPeers = await samplePeers(20102, [first.address, third.address]);
+  await checkHeld(held);
+  record("native-exit-failure-with-unaffected-tcp", { healthyPeers, retained: held.peer });
+  const monitored = await rpc("monitoring.snapshot", { view: "rules", ruleId: monitoredRule.id });
+  assert.ok(monitored.rules.some(row => row.id === monitoredRule.id), "rule monitoring without a parallel business object");
+  record("native-operations-pass");
+} catch (error) {
+  console.error(stage + ": " + String(error.message).split("\n")[0]);
+  process.exitCode = 1;
+} finally {
+  held?.socket.destroy();
+  for (const node of nodes.reverse()) { try { docker("rm", "-fv", node); } catch {} }
+  try { docker("network", "rm", network); } catch {}
+  try { execFileSync("docker", ["image", "rm", nodeImage], { stdio: "ignore" }); } catch {}
+  rmSync(fixture, { recursive: true, force: true });
+}

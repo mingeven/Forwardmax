@@ -1,3 +1,4 @@
+import { readHostBandwidth, readMonitoringCapacity } from "../repositories/monitoringRepository";
 import { protectedProcedure, adminProcedure, publicProcedure, router } from "../_core/trpc";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -1491,8 +1492,13 @@ export const hostsRouter = router({
           displayQueries.metrics("hosts.metrics", hostIds, () => db.getLatestHostMetricRows(hostIds)),
           db.getHostStatusRows({ hostIds }),
         ]);
-        const onlineHostIds = new Set(statuses.filter((host: { isOnline?: boolean }) => host.isOnline).map((host: { id: number }) => Number(host.id)));
-        return (rows as any[]).map((row) => compactHostMetricSummary(row, onlineHostIds.has(Number(row.hostId)))).filter((row) => row.hostId > 0);
+        const byHostId = new Map((rows as any[]).map(row => [Number(row.hostId), row]));
+        return (statuses as { id: number; isOnline: boolean; monitoringConfig?: string | null }[]).map(host => {
+          const row = byHostId.get(Number(host.id)) ?? { hostId: host.id };
+          const { live: _live, isOnline: _isOnline, ...bandwidth } = readHostBandwidth(
+            Number(host.id), readMonitoringCapacity(host.monitoringConfig), !!host.isOnline, row);
+          return { ...compactHostMetricSummary(row, !!host.isOnline), bandwidth };
+        });
       }),
     traffic: protectedProcedure
       .input(z.object({ hostId: z.number() }))

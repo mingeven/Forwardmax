@@ -1,3 +1,6 @@
+import { useAuth } from "@/_core/hooks/useAuth";
+import { APP_VERSION } from "@shared/versions";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { t as translateText } from "@/i18n";
 import { LinkSpeedTestButton } from "@/components/LinkSpeedTest";
 import { useMotionEnabled } from "@/components/MotionPolicy";
@@ -167,7 +170,7 @@ const makeDefaultForm = (): GroupForm => ({
   entryGroupId: null,
   groupType: "host",
   protocol: "both",
-  forwardType: "iptables",
+  forwardType: "gost",
   proxyProtocolReceive: false,
   proxyProtocolSend: false,
   proxyProtocolVersion: 1,
@@ -759,6 +762,7 @@ export function ForwardGroupsContent({
   onEditRequestConsumed,
   searchQuery = "",
 }: ForwardGroupsContentProps) {
+  const { user } = useAuth();
   const utils = trpc.useUtils();
   // Keep a same-scope fallback for older/database deployments where the
   // compact options projection can fail. An error should not masquerade as an
@@ -1079,6 +1083,20 @@ export function ForwardGroupsContent({
     }
   }, [editRequest?.id, editRequest?.requestKey, groups, onEditRequestConsumed]);
 
+  const nativeEnrollment = trpc.agentTokens.configureDiscovery.useMutation();
+  const renderNativeEnrollment = (group: any) => {
+    if (user?.role !== "admin" || normalizeGroupMode(group.groupMode) !== "exit" || !group.isEnabled) return null;
+    return <Button variant="outline" size="sm" disabled={nativeEnrollment.isPending} onClick={async () => {
+      if (window.location.protocol !== "https:") { toast.error("出口组部署需要使用 HTTPS 面板地址"); return; }
+      try {
+        const { key } = await nativeEnrollment.mutateAsync({ exitGroupId: Number(group.id), nativeExitGroup: true, enabled: true });
+        const panel = window.location.origin;
+        const command = `curl -q -4fsS --proto '=https' --connect-timeout 15 '${panel}/api/agent/discovery.sh' | sudo env PANEL_URL='${panel}' FORWARDX_AGENT_RELEASE_VERSION='${APP_VERSION}' FORWARDMAX_EXIT_GROUP_ID=${Number(group.id)} FORWARDMAX_NATIVE_EXIT_GROUP=1 bash -s -- '${key}'`;
+        if (await copyTextToClipboard(command)) toast.success("已复制出口组部署命令");
+        else window.prompt("复制出口组部署命令", command);
+      } catch (error) { toast.error(error instanceof Error ? error.message : "无法生成部署命令"); }
+    }}>复制部署命令</Button>;
+  };
   const createMutation = trpc.forwardGroups.create.useMutation({
     onSuccess: () => {
       utils.tunnels.sectionCounts.invalidate();
@@ -1398,7 +1416,7 @@ export function ForwardGroupsContent({
           : translateText("转发链需要配置 2-{0} 台主机", [MAX_FORWARD_GROUP_MEMBERS]));
       }
     } else if (isEntryGroup || isExitGroup) {
-      if (form.members.length < 1 || form.members.length > MAX_FORWARD_GROUP_MEMBERS) {
+      if ((form.members.length < 1 && (isEntryGroup || editingId)) || form.members.length > MAX_FORWARD_GROUP_MEMBERS) {
         return toast.error(isEntryGroup
           ? translateText("入口组需要配置 1-{0} 台主机", [MAX_FORWARD_GROUP_MEMBERS])
           : translateText("出口组需要配置 1-{0} 台主机", [MAX_FORWARD_GROUP_MEMBERS]));
@@ -1884,7 +1902,8 @@ export function ForwardGroupsContent({
 
                   <div className="action-card-footer flex justify-end gap-1 border-t border-border/40 pt-2">
                     {chainLatencyActions(group)}
-                    {resourceTrafficResetAction(group)}
+                    {renderNativeEnrollment(group)}
+                          {resourceTrafficResetAction(group)}
                     <Button variant="ghost" size="icon" className="h-8 w-8" title={translateText("同步规则")} aria-label={translateText("同步规则")} disabled={syncMutation.isPending} onClick={() => syncMutation.mutate({ id: group.id })}>
                       <RefreshCw className="h-3.5 w-3.5" />
                     </Button>
@@ -1964,7 +1983,8 @@ export function ForwardGroupsContent({
 
                   <div className="action-card-footer flex justify-end gap-1 border-t border-border/40 pt-2">
                     {chainLatencyActions(group)}
-                    {resourceTrafficResetAction(group)}
+                    {renderNativeEnrollment(group)}
+                          {resourceTrafficResetAction(group)}
                     <Button variant="ghost" size="icon" className="h-8 w-8" title={translateText("同步规则")} aria-label={translateText("同步规则")} disabled={syncMutation.isPending} onClick={() => syncMutation.mutate({ id: group.id })}>
                       <RefreshCw className="h-3.5 w-3.5" />
                     </Button>
@@ -2049,6 +2069,7 @@ export function ForwardGroupsContent({
                       <TableCell className="py-3 text-right">
                         <div className="flex justify-end gap-1">
                           {chainLatencyActions(group)}
+                          {renderNativeEnrollment(group)}
                           {resourceTrafficResetAction(group)}
                           <Button variant="ghost" size="icon" className="h-8 w-8" title={translateText("同步规则")} aria-label={translateText("同步规则")} disabled={syncMutation.isPending} onClick={() => syncMutation.mutate({ id: group.id })}>
                             <RefreshCw className="h-3.5 w-3.5" />

@@ -101,6 +101,24 @@ export function readMonitoringCapacity(raw: string | null | undefined) {
   catch { return defaultMonitoringCapacity; }
 }
 
+export function readHostBandwidth(
+  hostId: number, config: MonitoringCapacity, isOnline: boolean,
+  old?: Parameters<typeof hostNetworkSpeed>[0] & { recordedAt?: Date | string | number | null },
+) {
+  const live = monitoringLive.host(hostId, config.interface);
+  const previous = !config.interface && live.at === null && old ? hostNetworkSpeed(old, null, { isOnline }) : null;
+  const rx = isOnline ? live.rate?.rx ?? (previous?.in != null ? previous.in * 8 / 1_000_000 : null) : null;
+  const tx = isOnline ? live.rate?.tx ?? (previous?.out != null ? previous.out * 8 / 1_000_000 : null) : null;
+  return {
+    live, isOnline, rx, tx, capacity: evaluateMonitoringCapacity(config, rx, tx),
+    status: !isOnline ? "offline" : rx !== null || tx !== null ? "fresh"
+      : live.status !== "missing" ? live.status : old?.recordedAt ? "stale" : "missing",
+    at: live.at ?? (old?.recordedAt ? new Date(old.recordedAt).getTime() : null),
+    interface: live.interface,
+    source: live.at !== null ? "interface" : previous != null ? "legacy-nic" : null,
+  };
+}
+
 export async function getMonitoringCapacity(hostId: number) {
   const host = await db.getHostById(hostId);
   if (!host) throw new TRPCError({ code: "NOT_FOUND" });
@@ -340,20 +358,10 @@ export async function getMonitoringSnapshot(view: "overview" | "hosts" | "rules"
   const persisted = hostDetails ? await metadataCache.get("host-rate", { ttlMs: 12_000 }, () => db.getLatestHostMetricRows(data.hosts.slice(0, 256).map(host => host.id))) : [];
   const metrics = new Map(persisted.flatMap(metric => metric ? [[Number(metric.hostId), metric] as const] : []));
   const hosts = data.hosts.map(host => {
-    const live = monitoringLive.host(host.id, host.config.interface);
-    const old = metrics.get(host.id);
-    const isOnline = online.has(host.id);
-    // An explicitly selected NIC never falls back to the old aggregate boundary.
-    const previous = !host.config.interface && live.at === null && old ? hostNetworkSpeed(old, null, { isOnline }) : null;
-    const rx = isOnline ? live.rate?.rx ?? (previous?.in != null ? previous.in * 8 / 1_000_000 : null) : null;
-    const tx = isOnline ? live.rate?.tx ?? (previous?.out != null ? previous.out * 8 / 1_000_000 : null) : null;
-    const status = !isOnline ? "offline" : rx !== null || tx !== null ? "fresh"
-      : live.status !== "missing" ? live.status : old?.recordedAt ? "stale" : "missing";
-    const capacity = evaluateMonitoringCapacity(host.config, rx, tx);
+    const network = readHostBandwidth(host.id, host.config, online.has(host.id), metrics.get(host.id));
+    const { live, isOnline, ...bandwidth } = network;
     return {
-      id: host.id, name: host.name, online: isOnline, version: host.agentVersion, config: host.config, status,
-      at: live.at ?? (old?.recordedAt ? new Date(old.recordedAt).getTime() : null), rx, tx, capacity,
-      source: live.at !== null ? "interface" : previous !== null ? "legacy-nic" : null, interface: live.interface,
+      id: host.id, name: host.name, online: isOnline, version: host.agentVersion, config: host.config, ...bandwidth,
       bytesIn: isOnline ? live.latest?.rx ?? null : null, bytesOut: isOnline ? live.latest?.tx ?? null : null,
       drops: isOnline ? live.latest?.drops ?? null : null, errors: isOnline ? live.latest?.errors ?? null : null,
       tcp: isOnline ? live.tcp : null,

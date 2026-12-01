@@ -71,7 +71,7 @@ export const helpManual: Chapter[] = [
         id: "first-flow", title: "首次使用的顺序",
         purpose: "用最少的节点验证一条完整链路。",
         menu: "主机管理 → 链路管理 → 转发规则 → 实时监控",
-        steps: ["安装主控。用浏览器从批准的来源 IPv4 打开 HTTPS，选择 SQLite 并初始化管理员。", "安装入口和出口 Agent，等节点上线。先配置一条测试隧道、一条 TCP 规则及一个有权限的受控目标。", "从客户端连入口，再到「实时监控」确认流量。保留备份。需要公网灰度时，再按第 05 章审批和启用。"],
+        steps: ["安装主控。用浏览器从批准的来源 IPv4 打开 HTTPS，选择 SQLite 并初始化管理员。", "安装入口和出口 Agent，等节点上线。先配置一条测试隧道、一条 TCP 规则及一个有权限的受控目标。", "从客户端连入口，再到「实时监控」确认流量。保留备份。需要多个出口时，再按第 05 章使用原生出口组。"],
         check: "管理员可登录、节点在线、测试 TCP 可收发，规则入站和出站有新鲜样本。",
         troubleshoot: "从管理、隧道、规则、目标四段顺着查。第 07 章有对应命令。",
       },
@@ -93,19 +93,18 @@ export const helpManual: Chapter[] = [
         id: "panel-install", title: "主控一键安装",
         purpose: "在授权服务器安装自己独立的 Forwardmax 实例。",
         menu: "服务器终端 → 浏览器首次设置",
-        steps: ["确认域名有 IPv4 A 记录，准备服务器绑定 IPv4 和首次访问管理员的公网来源 IPv4。已有 Caddy 或 Nginx 就用共享模式。", "执行命令前替换示例值并完成上一节。共享模式由现有代理管理员应用安装器生成的专用站点配置。", "打开 HTTPS，选择 SQLite 默认路径并创建管理员。确认设置成功后执行 open，允许已批准节点接入。"],
+        steps: ["确认域名有 IPv4 A 记录，准备服务器绑定 IPv4 和首次访问管理员的公网来源 IPv4。已有 Caddy 或 Nginx 就用共享模式。", "执行命令前替换示例值并完成上一节。共享模式由现有代理管理员应用安装器生成的专用站点配置。", "打开 HTTPS，选择 SQLite 默认路径并创建管理员。管理员和 SQLite 初始化成功后，节点接入所需地址自动可用；面板仍保留原来的访问限制。"],
         check: "HTTPS 正常，管理员可登录，数据库健康，反代和其他站点正常。",
         troubleshoot: "先看 status 和 logs。端口冲突时确认反代模式及本机回环业务端口。",
         commands: [
           { label: "共享代理安装", text: `test -n "\${FMX_WORK:-}" && ${delivery} --candidate install "$FMX_WORK" "$FMX_SUMS" panel.example.com 192.0.2.10 198.51.100.20 --mode shared --port 9810` },
-          { label: "初始化完成后开放接入", text: `${delivery} open` },
         ],
       },
       {
         id: "panel-upgrade", title: "已有主控一键升级",
         purpose: "保留现有 SQLite、代理配置、管理员和规则，升级时自动备份旧镜像及数据。",
         menu: "主控终端 → 主机管理和实时监控",
-        steps: ["使用 /opt/forwardmax-lab 管理的实例时，先在维护窗口准备固定工件。已启用实际调度的灰度实例先停止出口执行并核对静态路径。", "执行升级命令并记下 Pre-upgrade backup ID。主控会短暂停止，升级后登录核对规则和节点。"],
+        steps: ["使用 /opt/forwardmax-lab 管理的实例时，先在维护窗口准备固定工件。使用过高级出口调度的实例先按仓库《PUBLIC_EXIT_ROLLOUT》核对安全退出和静态路径。", "执行升级命令并记下 Pre-upgrade backup ID。主控会短暂停止，升级后登录核对规则和节点。"],
         check: "面板显示批准的目标版本，原管理员、规则、隧道和节点仍在。HTTPS 健康返回成功。",
         troubleshoot: "看到升级失败时先看日志并核对是否已自动恢复旧版本。手工恢复见第 08 章。",
         commands: [{ label: "升级并核对主控", text: `test -n "\${FMX_WORK:-}" && ${delivery} --candidate upgrade "$FMX_WORK" "$FMX_SUMS" && ${delivery} status` }],
@@ -114,7 +113,7 @@ export const helpManual: Chapter[] = [
         id: "entry-enroll", title: "入口安装和已有节点升级",
         purpose: "让一个入口按独立身份上线，已有节点保留原凭据和绑定。",
         menu: "主机管理 → 添加主机 → 允许新机器自动注册",
-        steps: ["在已审核的 HTTPS 主控上核对安装脚本哈希。新入口临时打开自动发现，使用面板命令末尾的接入密钥。节点上线后关闭自动发现。", "把两个脚本的已审核 SHA-256、面板 HTTPS 地址和版本号带到节点。下例使用已审核的 discovery.sh，二阶段会再次校验 install.sh。节点升级和出口组命令需要在该节点终端运行本章的「准备固定版本工件」。", "已有节点先做备份并逐台排空，在维护窗口使用升级命令。Agent 或运行时更换可能影响该节点的已有连接。"],
+        steps: ["在已审核的 HTTPS 主控上核对安装脚本哈希。新入口临时打开自动发现，使用面板命令末尾的接入密钥。节点上线后关闭自动发现。", "把两个脚本的已审核 SHA-256、面板 HTTPS 地址和版本号带到节点。下例使用已审核的 discovery.sh，二阶段会再次校验 install.sh。节点升级需要在该节点终端运行本章的「准备固定版本工件」。", "已有节点先做备份并逐台排空，在维护窗口使用升级命令。Agent 或运行时更换可能影响该节点的已有连接。"],
         check: `主机管理出现独立节点，Agent 显示 ${AGENT_VERSION}。启用隧道后再确认实际运行的 FXP 版本和静态转发。`,
         troubleshoot: "确认 HTTPS、节点登记开关、安装脚本哈希和 systemd 状态。已有节点升级时使用其原配置的面板地址。",
         commands: [
@@ -140,14 +139,10 @@ export const helpManual: Chapter[] = [
       {
         id: "exit-enroll", title: "出口设备组统一安装",
         purpose: "两台或多台出口用同一个组接入配置，各自获得独立节点身份。",
-        menu: "智能调度 → 入口出口组管理 → 出口组统一安装",
-        steps: ["先在「主机管理 → 分组」新建并启用出口组。回到统一安装卡片选组并点击「生成安装命令」，记录组 ID 和接入密钥。", "在每台出口保留已校验的脚本副本和两段审核哈希。用静默输入把组密钥保存在 root 所有、权限 0600 的文件，然后执行组接入脚本。", "全部节点注册完成后关闭统一安装或更换接入密钥。已注册节点正常使用各自凭据。"],
-        check: "同一出口组出现不同主机 ID，所有成员均在线并完成隧道配置同步。",
-        troubleshoot: "若节点已接入另一个组，核对现有配置并在面板中调整组成员。",
-        commands: [
-          { label: "保存组密钥，终端不回显", text: `sudo bash -c 'umask 077; read -rsp "出口组接入密钥 " key; printf "\\n"; [[ "$key" =~ ^[a-f0-9]{64}$ ]] && printf "%s\\n" "$key" > /root/forwardmax-exit-group.key'` },
-          { label: "出口组统一接入，替换地址及审核变量", text: `${nodeDelivery} enroll https://panel.example.com ${APP_VERSION} "$INSTALLER_SHA" "$DISCOVERY_SHA" "$EXIT_GROUP_ID" /root/forwardmax-exit-group.key\nsudo fwxm agent status` },
-        ],
+        menu: "链路管理 → 出口组 → 复制部署命令",
+        steps: ["新建一个出口组。可以先留空，保留默认轮询。", "用管理员账号从 HTTPS 面板打开出口组，在该组的操作区点击「复制部署命令」，在每台新出口的终端执行同一条命令。只把命令交给有权限的节点管理员。", "等每台节点在主机管理里上线，再检查这个出口组的成员。已有主机仍可从组的编辑界面添加。"],
+        check: "每台机器以不同主机身份上线，并出现在同一个原生出口组里。没有组成员时先等节点注册完成。",
+        troubleshoot: "安装返回 403 时先检查主控是否完成 SQLite 和管理员初始化，再核对 HTTPS 地址和设备组是否启用。已经接入的机器用编辑组成员来调整归属。",
       },
     ],
   },
@@ -155,29 +150,22 @@ export const helpManual: Chapter[] = [
     id: "forwarding", title: "转发规则配置", intro: "一台固定入口、一组出口、一条规则对应一个主播或业务。",
     topics: [
       {
-        id: "exit-group", title: "整理入口、出口和出口设备组",
-        purpose: "把角色分清，给隧道提供明确的主出口和备用出口。",
-        menu: "主机管理 → 分组",
-        steps: ["先完成第 02 章。用容易辨认的主机名区分入口、主出口和备用出口。", "新建并启用出口分组，按 A、B 顺序排列成员。灰度静态回退建议选「主备模式 - 自上而下」。在成员连接地址中填写出口公网 IPv4。", "记下入口、出口、组的 ID，检查节点均在线。"],
-        check: "出口组首个成员是预期主出口，每个成员连接地址和实际端点一致。",
-        troubleshoot: "节点位置或连接地址不对时，先改组成员，再核对绑定该组的隧道。",
+        id: "direct-gost", title: "案例一 · 单机直接转发",
+        purpose: "让客户端通过一台入口服务器的端口直达目标，适合先验证一条最简单的规则。",
+        menu: "主机管理 → 链路管理 → 端口转发 → 转发规则",
+        steps: ["按第 02 章安装一台入口 Agent，等待主机上线。准备一个有权限使用的 IPv4 目标和端口。", "在「链路管理 → 端口转发」新增资源，选择这台入口。保留 GOST、限速 0 和倍率 1 的默认设置。", "在「转发规则」新增规则，选这项端口转发资源，填写入口端口与目标 IP:端口，保存并启用。用测试客户端连接入口的 IPv4 和规则端口。", "在「实时监控 → 转发监控」按规则名称查看入向、出向和历史。每位主播分别建一条规则，使用不同监听端口。"],
+        check: "入口 TCP 端口能够收发业务，主机管理和转发监控分别显示真实的主机及规则 Mbps。",
+        troubleshoot: "先查目标服务是否监听、入口端口是否被占用。用下面的命令查看本机 IPv4 监听和连接。",
+        commands: [{ label: "查看 IPv4 监听和连接", text: sockets }],
       },
       {
-        id: "fxp-tunnel", title: "创建 FXP v1 隧道",
-        purpose: "用一个固定入口连接主备出口组。",
-        menu: "链路管理 → 新建隧道",
-        steps: ["选择一台入口和已保存的出口组。隧道类型选择 ForwardX，版本选 V1。", "保持正向、入口主动连出口、无中转的两跳拓扑。使用 IPv4 连接地址，记录实际监听及拨号端口。", "保存并等待配置同步。准备公网授权时先保留一条空载专用隧道。"],
-        check: "实际隧道中能看到固定入口、主出口、备用出口，探测和同步正常。",
-        troubleshoot: "探测失败时从入口对各出口的隧道端口逐个检查；在出口确认对应 TCP 监听。",
+        id: "fxp-tunnel", title: "案例二 · 两台服务器通过隧道转发",
+        purpose: "让客户端固定接入一台入口，再经隧道由指定出口连接最终目标。",
+        menu: "链路管理 → 隧道；转发规则 → 新增",
+        steps: ["分别安装入口与出口 Agent，确认两个独立主机均在线。", "新建隧道，选择固定入口和一台出口。隧道类型选 ForwardX，版本选 V1。用正向直连和 IPv4 端点。", "保存，等待隧道同步。新增一条 TCP 转发规则，选这条隧道，填入口端口和最终目标 IP:端口，保存并启用。", "从测试客户端连接入口 IPv4 和规则端口。到「实时监控 → 转发监控」核对规则流量，通过「链路监控」查看隧道探测。"],
+        check: "客户端收发正常，隧道和规则在线，规则有新鲜的计量样本。",
+        troubleshoot: "依次检查入口监听、出口的隧道监听及出口到最终目标的连通性。探测路径与实际出口分别查看。",
         commands: [{ label: "查看 IPv4 TCP 监听", text: "sudo ss -4lntp" }],
-      },
-      {
-        id: "tcp-rules", title: "创建 TCP 规则和多个主播独立转发",
-        purpose: "给每个主播独立入口端口和监控记录。",
-        menu: "转发规则 → 新增",
-        steps: ["以主播或业务命名，选择 TCP、GOST 类型并绑定唯一的 FXP v1 隧道。实际隧道选路发生在 FXP。", "填写入口业务端口，再填最终目标的 IPv4 和端口。启用前核对端口占用及目标归属。", "其他主播分别建规则，入口业务端口不冲突。只用测试客户端先验证一个端口。"],
-        check: "规则显示运行，客户端进入对应目标。规则监控按指定主播或规则显示数据。",
-        troubleshoot: "目标端口写错或规则绑错隧道时，先纠正单条规则。监控归属见第 04 章。",
       },
       {
         id: "passwall", title: "与 PassWall 对接",
@@ -195,8 +183,8 @@ export const helpManual: Chapter[] = [
       {
         id: "traffic", title: "看实时 Mbps、历史带宽和规则归属",
         purpose: "分清整台主机流量和单条主播规则的流量。",
-        menu: "实时监控 → 主机监控 / 转发监控",
-        steps: ["在「主机监控」选主机和业务网卡，看入站和出站 Mbps。点主机详情看接口历史趋势。", "在「转发监控」按主播、规则、入口或出口筛选，打开规则详情看实时上下行和历史趋势。", "配置出口是计划路径。实际出口来自规则的实测连接证据，缺失时界面显示未知、缺失或过期。"],
+        menu: "主机管理 / 实时监控 → 转发监控",
+        steps: ["在「主机管理」看卡片或列表里的实时入向、出向 Mbps。点「带宽详情」看业务网卡和历史趋势。", "在「转发监控」按主播、规则、入口或出口筛选，打开规则详情看实时上下行和历史趋势。", "配置出口是计划路径。实际出口来自规则的实测连接证据，缺失时界面显示未知、缺失或过期。"],
         check: "有业务时采样时间持续更新，规则 Mbps 与业务负载相符，实际出口可沿详情跳转。",
         troubleshoot: "采样过期先查节点在线及上报；固定零值和缺失值的含义不同。无法归属的引擎指标保留未知。",
       },
@@ -212,128 +200,53 @@ export const helpManual: Chapter[] = [
       {
         id: "capacity", title: "设置服务器容量和预警阈值",
         purpose: "让面板按实际可用带宽预警并给新连接留余量。",
-        menu: "实时监控 → 主机监控 → 主机设置 → 带宽容量；智能调度 → 容量管理",
-        steps: ["选择业务网卡，填额定上下行和保守可用容量。共享带宽填实际限制，避免按独享总量高估。", "填业务固定预留、容量预警或突增阈值等当前表单提供的字段；首次使用可保留默认值。", "所有共用一段上游的出口放入一个真实容量分组。安全预留默认 25%，保存时保留其他分组。"],
+        menu: "主机管理 → 主机设置 → 带宽容量",
+        steps: ["选择业务网卡，填额定上下行和保守可用容量。共享带宽填实际限制，避免按独享总量高估。", "填业务固定预留、容量预警或突增阈值等当前表单提供的字段；首次使用可保留默认值。", "若多个出口共用一段上游线路，核对运营商实际限额。原生轮询按连接分配，后续复核每个出口的实际流量。"],
         check: "面板采样新鲜并显示可用容量。预警阈值与业务峰值相符。",
         troubleshoot: "容量未知先检查网卡、上下行数值和采样。没有可靠数据时先保留未知。",
       },
     ],
   },
   {
-    id: "balancing", title: "出口智能负载均衡", intro: "以新连接为单位调度。公网启用需要运营审批和管理员确认。", diagram: "balancing",
+    id: "balancing", title: "出口组与负载均衡", intro: "固定入口，多台出口共享新连接。默认使用原生轮询。", diagram: "balancing",
     topics: [
       {
-        id: "primary-backup", title: "主备、智能分配和安全预留",
-        purpose: "让新建 TCP 优先使用符合健康和容量要求的出口。",
-        menu: "智能调度 → 入口出口组管理 / 容量管理 / 调度策略",
-        steps: ["先建有两个成员的出口组和 FXP v1 正向直连隧道。已有隧道静态主备选主出口在前。", "为出口填实际上下行和共享上游容量。峰值和安全预留一起决定可接纳的新连接数。", "在获批的生产策略里把两成员设为 eligible，主出口 priority 为 0，备用为 10。数值越小优先级越高。相同优先级按剩余容量及权重选择。"],
-        check: "主、备的探测、容量和状态有效且能在策略卡片看见。",
-        troubleshoot: "容量未知、已排空、探测失败、拥塞或配额不足时，节点的新连接名额可能为零。",
+        id: "native-multi-exit", title: "案例三 · 原生出口组负载均衡",
+        purpose: "用同一条部署命令接入多台出口，再由现有 ForwardX 隧道为新连接分配出口。",
+        menu: "链路管理 → 出口组 / 隧道；转发规则",
+        steps: ["安装入口 Agent。在「链路管理 → 出口组」新增一组，保留默认「轮询」，保存后点击「复制部署命令」。", "在两台出口上分别执行这条命令。等两台独立节点上线，再回到出口组核对组成员。原有出口也可以在组内手动添加。", "创建 ForwardX V1 隧道，选择固定入口。在出口组一栏选刚保存的组。新增 TCP 转发规则，绑定这条隧道，填写入口端口和最终目标 IPv4:端口。", "从测试客户端建立多条独立 TCP 连接。核对目标端所见源 IPv4 和规则监控中的实际出口。单条持续连接会沿用已选出口。"],
+        check: "主机管理可见每台独立节点，隧道关联正确出口组，新测试连接按组策略分配。",
+        troubleshoot: "只有一个出口时只用该成员。全部不可用时查看隧道探测和目标端。扩容前先在测试隧道确认运行时是否支持不中断地更新。GOST 下一跳或 UDP 会话缺证时显示未知。",
       },
       {
-        id: "public-ipv4-grant", title: "公网 IPv4 授权、启用与关闭",
-        purpose: "只让被批准的隧道、节点、规则和目标参与公网调度。",
-        menu: "智能调度 → 调度策略 → 生产出口执行",
-        steps: ["批准一条空载专用隧道、一台固定入口、至少两台出口及全部 TCP 规则。记录审批号、隧道和节点 ID、出口组 ID、各出口 IPv4:端口、每条规则目标 IPv4:端口。", "创建授权 JSON。把同一份 0600 文件安装到主控和相关节点。主控使用已核对工件里的 production-exit.override.yml 只读挂载。节点以 systemd drop-in 指定 FORWARDMAX_PRODUCTION_EXIT_AUTH_FILE，需经维护窗口重启 Agent；旧进程保留启动时环境。", "先保持 off 并验证静态路径。管理员再在「生产出口执行」粘贴审批相同的 JSON 并保存。首次可使用 autonomySeconds: 0。普通「调度模式」的影子选项只用于评估。", "停止时点击「关闭出口执行」，查看入站状态并用一个新连接验证静态路径。其他隧道或目标变更走新的批准流程。"],
-        check: "策略和授权编号一致，故障页可见健康探测、实际出口与规则，测试新连接可收发。",
-        troubleshoot: "生产卡片缺失先核对文件权限、进程环境、HTTPS 和版本。出口不可用时继续使用已批准的静态回退路径。",
-        commands: [
-          { label: "授权 JSON 结构，全部端点为文档占位符，替换后再使用", text: `{
-  "authorizationId": "APPROVAL-ID",
-  "tunnels": [{
-    "tunnelId": 1, "entryHostId": 2, "deviceGroupId": 3,
-    "exits": [{"hostId":4,"endpoint":"192.0.2.20:443"},{"hostId":5,"endpoint":"198.51.100.30:443"}],
-    "rules": [{"id":6,"target":"203.0.113.40:443"}]
-  }]
-}` },
-          { label: "主控安装只读授权，经审批后只重建面板", text: `(
-  set -euo pipefail
-  lab=/opt/forwardmax-lab
-  test -n "\${FMX_WORK:-}"
-  mode=$(sudo awk -F= '$1=="DEPLOY_MODE" {print $2}' "$lab/lab.env")
-  case "\${mode:-standalone}" in
-    shared) manifest=lab-panel.shared.compose.yml ;;
-    standalone) manifest=lab-panel.compose.yml ;;
-    *) exit 2 ;;
-  esac
-  sudo install -o root -g root -m 0600 production-exit.json "$lab/production-exit.json"
-  sudo install -o root -g root -m 0600 "$FMX_WORK/deploy/production-exit.override.yml" "$lab/production-exit.override.yml"
-  sudo docker --host unix:///var/run/docker.sock compose --project-name forwardmax-lab \\
-    --project-directory "$lab" --env-file "$lab/lab.env" \\
-    -f "$lab/$manifest" -f "$lab/production-exit.override.yml" up -d --no-deps panel
-)` },
-          { label: "入口和出口安装相同授权，维护窗口操作", text: `(
-  set -euo pipefail
-  sudo install -D -o root -g root -m 0600 production-exit.json /etc/forwardx-agent/production-exit.json
-  sudo install -d -m 0755 /etc/systemd/system/forwardx-agent.service.d
-  printf '%s\\n' '[Service]' 'Environment=FORWARDMAX_PRODUCTION_EXIT_AUTH_FILE=/etc/forwardx-agent/production-exit.json' |
-    sudo tee /etc/systemd/system/forwardx-agent.service.d/60-production-exit.conf >/dev/null
-  sudo systemctl daemon-reload
-  sudo systemctl restart forwardx-agent.service
-)` },
-          { label: "从审批文件生成面板策略", text: `jq --argjson peak "$APPROVED_PEAK_MBPS" '
-  {mode:"production",authorizationId,peakMbps:$peak,resilience:{autonomySeconds:0},
-   tunnels:[.tunnels[] | {tunnelId,entryHostId,deviceGroupId,rules:[.rules[] | {id}],
-    members:[.exits | to_entries[] | {hostId:.value.hostId,state:"eligible",weight:50,priority:(10*.key)}]}]}
-' production-exit.json` },
-        ],
-      },
-      {
-        id: "drain", title: "出口排空、恢复和长连接保护",
-        purpose: "维护前先暂停该出口接入新连接，让已有连接自然结束。",
-        menu: "智能调度 → 调度策略 / 故障管理",
-        steps: ["先建立一条健康测试 TCP，记录实际出口。在生产策略中把指定出口的 state 改为 drain 并保存。", "用另外一条新连接观察备用出口。通过实时监控确认原连接继续收发。", "维护完成后改回 eligible 并等待探测通过与权重渐进恢复。"],
-        check: "健康长连接保留原出口，新连接到可用备用出口。恢复节点经过探测后重新接入。",
-        troubleshoot: "无健康备用、容量不足或目标不可达时，新连接会被拒绝。普通 TCP 长连接跨服务器故障后需要客户端重连。",
-      },
-      {
-        id: "supported-protocols", title: "当前支持的协议和限制",
-        purpose: "判断一条规则是否适合加入实际调度。",
-        menu: "链路管理 → 隧道详情；转发规则 → 规则详情",
-        steps: ["选前向直连、固定单入口、带出口组的 FXP v1 隧道。公网端点使用精确 IPv4 字面量与端口。", "实际智能执行仅覆盖 FXP v1 的 TCP 新连接。普通 UDP、独立 GOST 和 Guard 继续按各自规则转发。", "试运行从一条已授权规则开始，逐步验证后再扩大。"],
-        check: "规则、隧道和审批里记录的端点完全一致。",
-        troubleshoot: "不符合条件的规则留在原有转发模式。未知路径以监控观测为准。",
+        id: "primary-backup", title: "选择轮询或主备",
+        purpose: "按业务需要选择分摊新连接，或让备用出口在主出口故障时接入。",
+        menu: "链路管理 → 出口组 → 编辑",
+        steps: ["新组默认轮询。如果需要主备，选「主备模式 - 自上而下」，把主出口排在备用前面。已有组保留现有策略。", "保存后核对隧道引用该组。只用无业务的测试规则核对新连接出口及故障避让。"],
+        check: "轮询的多条新连接可从不同健康出口到达目标，主备的正常新连接优先使用前序出口。",
+        troubleshoot: "检查出口是否同步、隧道版本、正反向和监听地址。现有普通 TCP 连接在自身路径断开后需要客户端重连。",
       },
     ],
   },
   {
-    id: "resilience", title: "智能容灾", intro: "先保护健康连接，再恢复新连接。区分控制链路和业务链路。",
-    topics: [
+    id: "resilience", title: "故障处理", intro: "先检查业务通路，再处理离线节点。", topics: [
       {
-        id: "failover", title: "故障摘除、备用接入与节点恢复",
-        purpose: "故障出口暂停接收新连接，符合条件的备用出口才能接替。",
-        menu: "智能调度 → 故障管理；实时监控 → 异常事件",
-        steps: ["看出口数据路径、控制链路、目标和容量。标记离线的 Agent 仍可能有正常的业务连接。", "业务出口失败时，看入口是否摘除了该出口，再用新客户端连接核对备用出口。原来健康的长连接应继续收发。", "节点恢复后观察连续成功样本、冷却和渐进恢复。节点频繁异常时先保留排空或维护状态。"],
-        check: "故障页有对应时间和规则，备用出口接收通过的新连接，健康连接维持。",
-        troubleshoot: "备用也异常时先停止扩量，确认目标可达及共享容量。全部出口不可用时新连接拒绝。",
+        id: "failover", title: "出口故障和恢复",
+        purpose: "确认故障的是业务链路还是 Agent，再用新连接核对候选出口。",
+        menu: "链路管理 → 隧道 / 出口组；实时监控 → 异常事件",
+        steps: ["查看出口组成员和隧道探测。Agent 离线时，用测试客户端确认业务是否仍可收发。", "检查同一组其他出口的隧道端口及目标地址是否可达。用一条新连接核对原生故障避让，持续观察原来走健康出口的连接。", "故障修复后从测试端重连，确认这个节点重新可用。测不出实际下一跳时，看目标端接收的 IPv4 来源。"],
+        check: "健康出口能接收新的测试连接，未碰到故障的原连接持续收发。",
+        troubleshoot: "没有可用出口时先修复链路或目标。涉及切换运行时、重启和节点升级时，安排维护窗口。",
       },
       {
         id: "panel-offline", title: "主控失联怎么处理",
-        purpose: "控制面失联期间维持健康连接，限制新增分配。",
-        menu: "故障管理；入口终端",
-        steps: ["先检查面板 IPv4 HTTPS 和 Agent 状态，再从客户端验证实际业务。", "已有 TCP 保持原路径。受管新连接受最后租约、获批自治时长和容量限制。自治为 0 时，租约到期后拒绝新增。", "主控恢复后检查策略重新同步及当前容量，旧策略不得覆盖新租约。"],
-        check: "控制链路恢复后故障页重新显示有效策略，容量和节点状态回到正常。",
-        troubleshoot: "无法恢复时，使用已审批的紧急停用和静态回退。",
-        commands: [{ label: "检查控制面 IPv4 HTTPS 与 Agent", text: `${health}\n${service}` }],
-      },
-      {
-        id: "emergency-stop", title: "紧急停止和静态路径回退",
-        purpose: "停止给新连接分配智能出口，恢复预先批准的静态路径。",
-        menu: "智能调度 → 调度策略 → 关闭出口执行；必要时授权入口终端",
-        steps: ["先核对静态路径容量和目标。主控在线时关闭出口执行并等待入口收到清除态。", "主控失联时在授权入口输入隧道 ID，创建持久停用标记，再调用本地 Unix socket 清除当前策略。标记拦截该入口后续公网租约。", "验证健康连接继续收发、新连接回到静态路径。审批通过并检查面板仍关闭后，再处理停用标记及恢复。"],
-        check: "故障页或本地接口为关闭，测试新连接使用允许的静态出口。",
-        troubleshoot: "若找不到 socket，检查当前隧道 ID、实际 FXP 进程和 Agent 日志。涉及版本回滚见第 08 章。",
-        commands: [{ label: "授权入口的紧急停用", text: `(
-  set -euo pipefail
-  read -rp '已授权的灰度隧道 ID ' id
-  [[ "$id" =~ ^[1-9][0-9]*$ ]]
-  socket="/run/forwardx-agent/fxp-entry-group-v1-$id.json.sock"
-  sudo test -S "$socket"
-  sudo install -m 0600 /dev/null /etc/forwardx-agent/production-exit.json.stop
-  sudo curl -q -fsS --max-time 5 --unix-socket "$socket" -H 'Content-Type: application/json' \\
-    --data '{}' http://localhost/tcp-exit-policy
-  sudo curl -q -fsS --max-time 5 --unix-socket "$socket" http://localhost/tcp-exit-faults
-)` }],
+        purpose: "区分主控访问故障和业务转发故障。",
+        menu: "主机管理；入口终端；实时监控 → 异常事件",
+        steps: ["先检查面板 IPv4 HTTPS 和 Agent 状态，再验证实际业务。", "主控恢复后检查节点、隧道和规则的同步及最新采样。业务仍在转发时先保留正在工作的进程。"],
+        check: "控制链路恢复后节点重新在线，规则有最新采样。",
+        troubleshoot: "用下方命令记录状态，再按第 07 章定位反代、数据库或 Agent 问题。",
+        commands: [{ label: "检查面板 IPv4 HTTPS 与 Agent", text: `${health}
+${service}` }],
       },
     ],
   },
@@ -344,7 +257,7 @@ export const helpManual: Chapter[] = [
         menu: "主控终端；既有 Caddy 或 Nginx 的 Forwardmax 站点",
         steps: ["把例子中的域名换成面板域名，从授权 IPv4 检查 A 记录及 HTTPS。", "如果握手成功但面板错误，查看面板容器健康和日志。共享模式核对原回环端口。"],
         check: "curl 返回预期主控 IPv4 和成功状态，浏览器能打开登录页。",
-        troubleshoot: "初始化或回滚后确认自己的 IPv4 在允许范围，再按 SQLite 和管理员步骤开放。",
+        troubleshoot: "初始化或回滚后确认自己的 IPv4 在允许范围，再核对 SQLite 和管理员初始化状态。",
         commands: [{ label: "DNS、HTTPS 和主控日志", text: `getent ahostsv4 panel.example.com\n${health}\n${panelLogs}` }],
       },
       {
@@ -373,7 +286,7 @@ export const helpManual: Chapter[] = [
       },
       {
         id: "bandwidth-wrong", title: "带宽显示异常", purpose: "辨别方向、网卡、计量范围和数据缺失。",
-        menu: "实时监控 → 主机监控 / 转发监控",
+        menu: "主机管理 / 实时监控 → 转发监控",
         steps: ["核对面板读取时间、主机所选业务网卡以及规则上下行。", "对照系统网卡计数器与同一窗口，检查已知缺失、过期或不可观测提示。"],
         check: "正确网卡与规则数据方向和采样时间能对上。",
         troubleshoot: "指标缺失时先恢复上报，不手工把未知当作 0。",
@@ -381,26 +294,26 @@ export const helpManual: Chapter[] = [
       },
       {
         id: "exit-no-switch", title: "出口无法切换", purpose: "找到备用出口没有入选的原因。",
-        menu: "智能调度 → 调度策略 / 故障管理",
-        steps: ["确认是新连接，检查模式、授权范围、主备优先级和成员状态。", "对照隧道探测、FXP 版本、备机配额与共享上游。"],
+        menu: "链路管理 → 出口组 / 隧道",
+        steps: ["确认是新连接，检查隧道绑定的原生出口组、策略和成员状态。", "对照各成员隧道探测、FXP 版本及最终目标的连通性。"],
         check: "备用出口就绪，新的测试 TCP 能选中它，原健康连接仍保持。",
-        troubleshoot: "不要用断开健康业务来验证切换。先在专用规则观察排空效果。",
+        troubleshoot: "不要用断开健康业务来验证切换。先在专用规则观察切换效果。",
         commands: [{ label: "查看入口 Agent 日志", text: service }],
       },
       {
-        id: "new-connection-rejected", title: "新连接被拒绝", purpose: "判断是容量、探测、租约还是授权拒绝。",
-        menu: "智能调度 → 故障管理 / 容量管理；链路管理",
-        steps: ["看出口是否全部不可用，目标是否可达，候选是否被排空或已无剩余容量。", "核对实际规则端点和授权。主控失联时看最后租约、自治时间和停用状态。"],
+        id: "new-connection-rejected", title: "新连接被拒绝", purpose: "检查入口、隧道、目标和端口。",
+        menu: "链路管理；转发规则",
+        steps: ["看出口是否全部不可用，目标是否可达，入口是否监听。", "核对规则是否启用，以及隧道关联的是哪一个出口组。"],
         check: "定位到拒收原因后，批准的健康路径可接收一条测试新连接。",
-        troubleshoot: "情况不明时停止增加流量，核对已批准的静态回退。",
+        troubleshoot: "情况不明时停止增加流量，先恢复一条经过验证的转发路径。",
         commands: [{ label: "查看节点与 TCP 状态", text: `${service}\n${sockets}` }],
       },
       {
         id: "resources", title: "CPU 或内存占用异常", purpose: "分清面板、Agent 和转发进程的资源开销。",
-        menu: "实时监控 → 主机监控；主控或节点终端",
+        menu: "主机管理；主控或节点终端",
         steps: ["先记时间、主机负载、连接数和实际业务。使用系统状态查看 Agent、FXP 或 GOST 的进程。", "核对容器资源和系统内存限制，保留 OOM、重启或错误日志。"],
         check: "能说清是哪类进程在何时变化，并与业务流量或事件对应。",
-        troubleshoot: "保留监控证据，先停止扩量。需要重启时逐台排空并安排维护窗口。",
+        troubleshoot: "保留监控证据，先停止扩量。需要重启时逐台安排维护窗口。",
         commands: [
           { label: "节点资源与进程", text: "free -m\nps -C forwardx-agent,forwardx-fxp,forwardx-runtime -o pid,comm,%cpu,rss\nsudo systemctl status forwardx-agent.service --no-pager" },
           { label: "主控容器用量", text: "sudo docker stats --no-stream" },
@@ -409,13 +322,13 @@ export const helpManual: Chapter[] = [
     ],
   },
   {
-    id: "maintenance", title: "系统维护", intro: "先保留校验过的备份，再修改服务。直播期间先排空或另约窗口。",
+    id: "maintenance", title: "系统维护", intro: "先保留校验过的备份，再修改服务。直播期间安排独立维护窗口。",
     topics: [
       {
         id: "panel-backup", title: "主控备份、恢复和版本回滚",
         purpose: "保存 SQLite、部署元数据、旧镜像和校验清单。",
         menu: "主控终端",
-        steps: ["使用第 02 章的已校验工具。在维护窗口备份并保留输出编号，存放在仅管理员可访问的位置。", "回滚前关闭实际调度并核验静态路径。若使用了公网授权，先按维护审批移走授权覆盖文件。选择同一实例的备份编号。", "恢复后先从管理员 IPv4 登录并确认数据，再使用 open 恢复节点接入。"],
+        steps: ["使用第 02 章的已校验工具。在维护窗口备份并保留输出编号，存放在仅管理员可访问的位置。", "回滚前核验现用路径，选择同一实例的备份编号。", "恢复后先从管理员 IPv4 登录并确认数据，再核对节点能否重新上线。"],
         check: "版本、管理员、规则、监控和节点恢复到预期状态。",
         troubleshoot: "保存校验失败或恢复报错时保留原目录和日志，避免重复覆盖数据库。",
         commands: [
@@ -427,9 +340,9 @@ export const helpManual: Chapter[] = [
         id: "node-backup", title: "节点备份、恢复和版本回滚",
         purpose: "保留同一节点的身份、配置、持久状态与三个二进制。",
         menu: "授权 Linux 节点终端",
-        steps: ["维护窗口内排空专用节点，暂停 Agent 以备份 /etc/forwardx/agent、/etc/forwardx-agent 及 /var/lib/forwardx-agent 中实际存在的路径。", "把 Agent、GOST、FXP 二进制和配置存入受限目录并生成 SHA256SUMS。节点升级或重启前记下备份路径。", "回滚先关闭实际调度，使用同一节点自己的备份。优先恢复二进制；身份或状态损坏时按审批恢复状态归档，确认公网环境覆盖文件已退出。"],
+        steps: ["维护窗口内暂停专用节点的 Agent 以备份 /etc/forwardx/agent、/etc/forwardx-agent 及 /var/lib/forwardx-agent 中实际存在的路径。", "把 Agent、GOST、FXP 二进制和配置存入受限目录并生成 SHA256SUMS。节点升级或重启前记下备份路径。", "回滚使用同一节点自己的备份。优先恢复二进制，身份或状态损坏时按审批恢复状态归档。"],
         check: "Agent 在线，实际运行的 FXP、规则、独立节点身份和静态 IPv4 转发正常。",
-        troubleshoot: "旧进程可能仍在运行。需要更换时在授权窗口排空并重启相应专用隧道。",
+        troubleshoot: "旧进程可能仍在运行。需要更换时在授权窗口重启相应专用隧道。",
         commands: [
           { label: "节点备份，维护窗口执行", text: `sudo bash -euc '
   umask 077
@@ -448,7 +361,7 @@ export const helpManual: Chapter[] = [
   (cd "$backup" && sha256sum forwardx-agent forwardx-runtime forwardx-fxp node-state.tar.gz > SHA256SUMS)
   printf "%s\\n" "$backup"
 '` },
-          { label: "校验并回滚节点二进制，已退出公网执行后运行", text: `read -rp '同一节点的备份绝对路径 ' NODE_BACKUP
+          { label: "校验并回滚节点二进制，维护窗口内运行", text: `read -rp '同一节点的备份绝对路径 ' NODE_BACKUP
 sudo bash -euc '
   cd "$1"; sha256sum -c --strict SHA256SUMS
   systemctl stop forwardx-agent.service
@@ -465,9 +378,9 @@ sudo bash -euc '
         id: "status-uninstall", title: "查看状态、日志与安全卸载",
         purpose: "在维护窗口处理单个服务，避免影响其他项目或直播。",
         menu: "主控及节点终端",
-        steps: ["日常先看状态和日志，定位受影响的实例。直播期间避免更改承载现有连接的运行时。", "卸载前保存备份、停止调度并清除该站点的共享代理路由。只卸载已经批准的实例。", "节点卸载会移除 Agent 及其本地配置，先核对独立节点备份和关联入口、出口与规则。"],
+        steps: ["日常先看状态和日志，定位受影响的实例。直播期间避免更改承载现有连接的运行时。", "卸载前保存备份并清除该站点的共享代理路由。只卸载已经批准的实例。", "节点卸载会移除 Agent 及其本地配置，先核对独立节点备份和关联入口、出口与规则。"],
         check: "其他应用仍可访问，必要备份可校验，相关节点或实例按运维计划下线。",
-        troubleshoot: "发现未排空的业务或备份缺失时先停止维护。",
+        troubleshoot: "仍有业务或备份缺失时先停止维护。",
         commands: [
           { label: "主控和节点日志", text: `${panelLogs}\n${service}` },
           { label: "共享部署移除反代站点后卸载专属实例", text: `${delivery} uninstall --proxy-detached` },
@@ -481,9 +394,9 @@ sudo bash -euc '
     topics: [
       {
         id: "current-release", title: "这次更新了什么",
-        purpose: "在后台直接查中文帮助、搜索步骤和复制命令。",
+        purpose: "查看本版简化后的安装、出口组和监控操作。",
         menu: "帮助文档；GitHub Release",
-        steps: ["v2.3.317 加入本地中文帮助中心、章节定位、命令复制及双主题和移动端布局。使用教程从旧外链切到面板内。", "v2.3.316 增加经授权的公网 IPv4 出口执行、端口级白名单和静态回退。", "实际调度默认关闭，已验证的智能执行范围是 FXP v1 TCP 新连接。历史 IPv4 快速验收和工件校验记录随发布附带。"],
+        steps: ["原生出口组可复制同一条部署命令，主机管理集中显示实时 Mbps。", "普通端口转发默认 GOST，旧规则保留原工具。转发监控继续按单条规则展示数据。", "中文帮助包含直转、双机隧道和多出口三套操作步骤。旧版本的技术资料保留在仓库。"],
         check: "帮助中心显示面板版本。升级使用已审核的候选标签、镜像摘要及工件清单。",
         troubleshoot: "升级尚未完成时核对面板版本和 HTTPS。已公开的工件及更早修复参见发布记录。",
       },
