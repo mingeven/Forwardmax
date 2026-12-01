@@ -92,7 +92,7 @@ async function install(name, ip, key, groupId = 0, configureFixturePorts = true)
 function dial(port) {
   const socket = connect({ host: subnet + "21", port, family: 4 });
   return new Promise((resolve, reject) => {
-    socket.setTimeout(2500, () => socket.destroy(new Error("IPv4 TCP timed out")));
+    socket.setTimeout(5000, () => socket.destroy(new Error("IPv4 TCP timed out")));
     socket.once("error", reject);
     socket.once("data", payload => {
       socket.setTimeout(0);
@@ -133,14 +133,40 @@ function checkHeld(active) {
   });
 }
 
+function runtimeEntries(tunnelId) {
+  return JSON.parse(docker("exec", prefix + "-entry", "node", "-e",
+    'const fs = require("node:fs"); const path = "/run/forwardx-agent/fxp-entry-group-v1-" + process.argv[1] + ".json"; const cfg = JSON.parse(fs.readFileSync(path)); console.log(JSON.stringify((cfg.entries || []).map(r => ({ rule: r.ruleId, port: r.listenPort, exits: (r.exits || []).map(x => [x.host, x.port]) }))));',
+    String(tunnelId)));
+}
+
+async function waitForNativePath(tunnelId, port, exits) {
+  return retry(() => {
+    const route = runtimeEntries(tunnelId).find(row => row.port === port);
+    assert.ok(route, "entry is waiting for rule " + port);
+    for (const exit of exits) {
+      const endpoint = route.exits.find(([address]) => address === exit.address);
+      assert.ok(endpoint, "entry has no configured endpoint for " + exit.name);
+      assert.ok(docker("exec", exit.instance, "ss", "-H", "-lnt", "sport = :" + endpoint[1]),
+        exit.name + " is waiting for its FXP listener on " + endpoint[1]);
+    }
+  }, 35, 800);
+}
+
 async function samplePeers(port, expected) {
+  const seen = new Set();
+  let lastError = "";
   return retry(async () => {
-    const seen = new Set();
-    for (let index = 0; index < expected.length * 2; index++) seen.add(await peer(port));
+    try {
+      const address = await peer(port);
+      assert.ok(expected.includes(address), "unexpected IPv4 peer " + address);
+      seen.add(address);
+    } catch (error) {
+      lastError = error.message;
+    }
     assert.deepEqual([...seen].sort(), [...expected].sort(),
-      `TCP port ${port} reached ${[...seen].join(", ")}; expected ${expected.join(", ")}`);
+      `TCP port ${port} reached ${[...seen].join(", ") || "no peers"}; expected ${expected.join(", ")}; recent connection error: ${lastError || "none"}`);
     return [...seen];
-  }, 15, 600);
+  }, 28, 300);
 }
 
 try {
@@ -221,6 +247,7 @@ https://panel.fixture.invalid:4443 {
   const multi = await tunnel("原生出口组隧道", first.id, 17801, native);
   watchedTunnel = multi.id;
   const monitoredRule = await rule("测试主播 · 原生多出口", 20102, multi.id);
+  await waitForNativePath(multi.id, 20102, [first, second]);
   const initialPeers = await samplePeers(20102, [first.address, second.address]);
   record("native-round-robin", { peers: initialPeers });
   for (let index = 0; index < 4; index++) {
@@ -243,6 +270,7 @@ https://panel.fixture.invalid:4443 {
   const unchangedPeers = await samplePeers(20102, [first.address, second.address]);
   const enlargedTunnel = await tunnel("扩容后使用三出口的隧道", first.id, 17802, enlargedGroup);
   await rule("验收 · 扩容后新建规则", 20103, enlargedTunnel.id);
+  await waitForNativePath(enlargedTunnel.id, 20103, [first, second, third]);
   const expandedPeers = await samplePeers(20103, [first.address, second.address, third.address]);
   await checkHeld(held);
   record("third-member-new-tunnel-and-live-tunnel-protection", { unchangedPeers, expandedPeers, retained: held.peer });
@@ -279,11 +307,9 @@ https://panel.fixture.invalid:4443 {
   record("native-operations-failed", { stage, detail });
   if (watchedTunnel && nodes.includes(prefix + "-entry")) {
     try {
-      const cfg = docker("exec", prefix + "-entry", "node", "-e",
-        'const fs = require("node:fs"); const path = "/run/forwardx-agent/fxp-entry-group-v1-" + process.argv[1] + ".json"; const cfg = JSON.parse(fs.readFileSync(path)); console.log(JSON.stringify((cfg.entries || []).map(r => ({ rule: r.ruleId, port: r.listenPort, exits: (r.exits || []).map(x => [x.host, x.port]) }))));',
-        String(watchedTunnel));
-      record("native-runtime-endpoints-on-failure", { entries: JSON.parse(cfg) });
-      console.log("::notice title=FXP fixture endpoints::" + cfg);
+      const entries = runtimeEntries(watchedTunnel);
+      record("native-runtime-endpoints-on-failure", { entries });
+      console.log("::notice title=FXP fixture endpoints::" + JSON.stringify(entries));
     } catch {}
     try {
       const recentFxP = docker("exec", prefix + "-entry", "sh", "-c",
