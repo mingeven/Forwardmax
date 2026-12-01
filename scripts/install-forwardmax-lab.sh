@@ -18,12 +18,22 @@ configure_compose() {
 }
 
 update_agent_ingress_template() {
-  local template=lab-panel.Caddyfile
+  local template=lab-panel.Caddyfile previous
   [[ "$mode" != shared ]] || template=lab-panel.shared.Caddyfile
-  if ! cmp -s "$source_dir/$template" "$lab/$template"; then
-    install -m 600 "$source_dir/$template" "$lab/$template"
-    "${compose[@]}" up -d --no-deps --force-recreate https
+  if cmp -s "$source_dir/$template" "$lab/$template"; then return 0; fi
+  previous="$(mktemp "$lab/.ingress-template.XXXXXX")" || return 1
+  if ! cp -- "$lab/$template" "$previous"; then
+    rm -f -- "$previous"
+    return 1
   fi
+  if install -m 600 "$source_dir/$template" "$lab/$template" &&
+    "${compose[@]}" up -d --no-deps --force-recreate https && wait_ingress; then
+    rm -f -- "$previous"
+    return 0
+  fi
+  mv -fT -- "$previous" "$lab/$template"
+  "${compose[@]}" up -d --no-deps --force-recreate https || true
+  return 1
 }
 
 usage() {

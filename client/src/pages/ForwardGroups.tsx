@@ -1087,15 +1087,15 @@ export function ForwardGroupsContent({
   const renderNativeEnrollment = (group: any) => {
     if (user?.role !== "admin" || normalizeGroupMode(group.groupMode) !== "exit" || !group.isEnabled) return null;
     return <Button variant="outline" size="sm" disabled={nativeEnrollment.isPending} onClick={async () => {
-      if (window.location.protocol !== "https:") { toast.error("出口组部署需要使用 HTTPS 面板地址"); return; }
+      if (window.location.protocol !== "https:") { toast.error(translateText("出口组部署需要使用 HTTPS 面板地址")); return; }
       try {
         const { key } = await nativeEnrollment.mutateAsync({ exitGroupId: Number(group.id), nativeExitGroup: true, enabled: true });
         const panel = window.location.origin;
         const command = `(set -o pipefail; curl -q -4fsS --proto '=https' --connect-timeout 15 '${panel}/api/agent/discovery.sh' | sudo env PANEL_URL='${panel}' FORWARDX_AGENT_RELEASE_VERSION='${APP_VERSION}' FORWARDMAX_EXIT_GROUP_ID=${Number(group.id)} FORWARDMAX_NATIVE_EXIT_GROUP=1 bash -s -- '${key}')`;
-        if (await copyTextToClipboard(command)) toast.success("已复制出口组部署命令");
-        else window.prompt("复制出口组部署命令", command);
-      } catch (error) { toast.error(error instanceof Error ? error.message : "无法生成部署命令"); }
-    }}>复制部署命令</Button>;
+        if (await copyTextToClipboard(command)) toast.success(translateText("已复制出口组部署命令"));
+        else window.prompt(translateText("复制出口组部署命令"), command);
+      } catch (error) { toast.error(error instanceof Error ? error.message : translateText("无法生成部署命令")); }
+    }}>{translateText("复制部署命令")}</Button>;
   };
   const createMutation = trpc.forwardGroups.create.useMutation({
     onSuccess: () => {

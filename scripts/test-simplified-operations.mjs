@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -39,10 +39,10 @@ async function rpc(route, input, mutation = false) {
   const response = await fetch(`http://${subnet}10:3000/api/trpc/${route}` +
     (!mutation && input ? "?input=" + encodeURIComponent(JSON.stringify({ json: input })) : ""), {
     method: mutation ? "POST" : "GET",
-    headers: { "content-type": "application/json", ...(cookie && { cookie }) },
+    headers: { "content-type": "application/json", connection: "close", ...(cookie && { cookie }) },
     ...(mutation && { body: JSON.stringify({ json: input }) }),
-    signal: AbortSignal.timeout(3000),
-  });
+    signal: AbortSignal.timeout(8000),
+  }).catch(error => { throw new Error(route + ": " + error.message + " (" + (error.cause?.code ?? error.cause?.message ?? error.name) + ")"); });
   const data = await response.json();
   assert.ok(response.ok, route + " HTTP " + response.status + " " + (data.error?.json?.message ?? ""));
   cookie = response.headers.get("set-cookie")?.split(";", 1)[0] ?? cookie;
@@ -56,13 +56,19 @@ function publicStatus(path) {
     "--output", "/dev/null", "--write-out", "%{http_code}", origin + path], { encoding: "utf8" }));
 }
 async function install(name, ip, key, groupId = 0) {
+  stage = "install " + name + " over IPv4 HTTPS";
   const instance = container(name, ip, ["--entrypoint", "/bin/sleep"], nodeImage, ["infinity"]);
   docker("cp", join(fixture, "cert.pem"), instance + ":/usr/local/share/ca-certificates/panel-fixture.crt");
   docker("exec", instance, "update-ca-certificates");
-  execFileSync("docker", ["exec", "-i", instance, "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + version,
+  const installed = spawnSync("docker", ["exec", "-i", instance, "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + version,
     "-e", "FORWARDMAX_EXIT_GROUP_ID=" + groupId, "-e", "FORWARDMAX_NATIVE_EXIT_GROUP=" + Number(groupId > 0),
     "bash", "-euc", 'IFS= read -r key; curl -q -4fsS --proto "=https" "$PANEL_URL/api/agent/discovery.sh" -o /tmp/discovery.sh; bash /tmp/discovery.sh "$key"'],
-    { input: key + "\n", timeout: 45_000, stdio: ["pipe", "inherit", "inherit"] });
+    { input: key + "\n", encoding: "utf8", timeout: 45_000 });
+  if (installed.status !== 0) {
+    const diagnostics = (installed.stderr + "\n" + installed.stdout).replaceAll(/[a-f0-9]{64}/g, "[redacted]").trim();
+    console.error(diagnostics);
+    throw new Error(installed.error?.message || diagnostics.split("\n").slice(-6).join(" / ") || "Agent installer failed");
+  }
   docker("exec", instance, "/etc/init.d/forwardx-agent", "status");
   const host = await retry(async () => {
     const { hosts } = await rpc("monitoring.snapshot", { view: "hosts" });
@@ -71,7 +77,8 @@ async function install(name, ip, key, groupId = 0) {
     return online;
   }, 32, 500);
   const address = subnet + ip;
-  await post("hosts.update", { id: host.id, entryIp: address, tunnelEntryIp: address, portRangeStart: 17800, portRangeEnd: 17999 });
+  await post("hosts.update", { id: host.id, entryIp: address, tunnelEntryIp: address,
+    ...(groupId && { portRangeStart: 17800, portRangeEnd: 17999 }) });
   return { name, instance, id: host.id, address };
 }
 function dial(port) {
@@ -150,7 +157,7 @@ https://panel.fixture.invalid:4443 {
     input: 'ARG PANEL_IMAGE\nFROM ${PANEL_IMAGE}\nRUN apt-get -o Acquire::ForceIPv4=true update --error-on=any && apt-get install -y --no-install-recommends jq iproute2 procps && rm -rf /var/lib/apt/lists/*\n',
     timeout: 120_000, stdio: ["pipe", "ignore", "inherit"],
   });
-  stage = "real installer enrollment";
+  stage = "configure ordinary and native enrollment";
   const ordinary = await post("agentTokens.configureDiscovery", {});
   const { id: groupId } = await post("forwardGroups.create", { name: "原生出口轮询验收", groupType: "host", groupMode: "exit", members: [] });
   const group = await post("agentTokens.configureDiscovery", { exitGroupId: groupId, nativeExitGroup: true });
@@ -224,7 +231,7 @@ https://panel.fixture.invalid:4443 {
     { env: { ...process.env, FORWARDMAX_BROWSER_FIXTURE_ADMIN: JSON.stringify(admin) }, timeout: 45_000 });
   record("native-operations-pass");
 } catch (error) {
-  const detail = String(error.stderr ?? error.message).trim().split("\n").at(-1).slice(0, 350);
+  const detail = String(error.stderr ?? error.message).replaceAll(/[a-f0-9]{64}/g, "[redacted]").trim().split("\n").at(-1).slice(0, 350);
   console.error("::error title=Native operations fixture::" + (stage + " — " + detail).replaceAll("%", "%25"));
   record("native-operations-failed", { stage, detail });
   process.exitCode = 1;

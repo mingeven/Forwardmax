@@ -46,3 +46,23 @@ if verify_backup "$backup"; then
   exit 1
 fi
 printf 'Verified lab backup, image archive, data restoration and checksum rejection.\n'
+
+source <(sed -n '/^update_agent_ingress_template() {/,/^usage() {/p' "$repo/scripts/install-forwardmax-lab.sh" | sed '$d')
+mode=shared
+template=lab-panel.shared.Caddyfile
+source_dir="$lab/release"
+mkdir "$source_dir"
+printf 'previous proxy\n' > "$lab/$template"
+printf 'updated proxy\n' > "$source_dir/$template"
+proxy_fixture() { [[ "$*" == 'up -d --no-deps --force-recreate https' ]]; }
+compose=(proxy_fixture)
+wait_ingress() { return 1; }
+if update_agent_ingress_template; then
+  echo 'A failed proxy upgrade was accepted.' >&2
+  exit 1
+fi
+grep -Fxq 'previous proxy' "$lab/$template"
+wait_ingress() { return 0; }
+update_agent_ingress_template
+grep -Fxq 'updated proxy' "$lab/$template"
+printf 'Verified failed upgrades restore the previous proxy configuration.\n'

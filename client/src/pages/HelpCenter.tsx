@@ -35,7 +35,7 @@ function HelpDiagram({ kind }: { kind: NonNullable<Chapter["diagram"]> }) {
         <figcaption className="mb-3 text-sm font-medium">面板位置示意</figcaption>
         <div className="grid gap-2 sm:grid-cols-2">
           {[
-            ["主机监控", "网卡入站 / 出站 Mbps · 采样时间"],
+            ["主机管理", "网卡入站 / 出站 Mbps · 采样时间"],
             ["转发监控", "主播和规则 · 实际出口 · TCP 质量"],
             ["链路监控", "隧道探测 · RTT · 入口和出口"],
             ["异常事件", "流量突增 · TCP 拥塞 · 恢复"],
@@ -53,7 +53,7 @@ function HelpDiagram({ kind }: { kind: NonNullable<Chapter["diagram"]> }) {
   const topology = kind === "topology";
   const nodes = topology
     ? ["主播电脑 / PassWall", "固定入口", "FXP 隧道", "出口组", "最终目标（落地）"]
-    : ["新建 TCP", "授权与健康探测", "容量和优先级", "可用出口"];
+    : ["新建 TCP", "FXP 隧道", "出口组原生策略", "可用出口"];
   return (
     <figure className="space-y-3 rounded-xl border border-border bg-card p-4 sm:p-5">
       <figcaption className="text-sm font-medium">{topology ? "业务链路与主控" : "新连接如何选择出口"}</figcaption>
@@ -72,7 +72,7 @@ function HelpDiagram({ kind }: { kind: NonNullable<Chapter["diagram"]> }) {
       </ol>
       <p className="border-t border-dashed border-border pt-3 text-xs leading-relaxed text-muted-foreground">
         {topology ? "主控通过 IPv4 HTTPS 与入口、出口的 Agent 交换配置和监控数据。实际业务走上述 IPv4 路径。"
-          : "已有 TCP 在原出口继续收发。主出口不可用或排空时，符合条件的新连接可走备用出口。"}
+          : "健康的已有 TCP 沿用原出口。故障避让针对重连和新连接。"}
       </p>
     </figure>
   );
@@ -145,7 +145,7 @@ export default function HelpCenter() {
         <div className="relative mt-4 max-w-xl">
           <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={query} onChange={event => setQuery(event.target.value)} type="search" aria-label="搜索帮助"
-            placeholder="搜索规则、排空、Agent 离线…" className="bg-background pl-9 pr-11 [&::-webkit-search-cancel-button]:hidden" />
+            placeholder="搜索规则、轮询、Agent 离线…" className="bg-background pl-9 pr-11 [&::-webkit-search-cancel-button]:hidden" />
           {query && <Button size="icon" variant="ghost" className="absolute right-1 top-1 h-7 w-7" aria-label="清除搜索" onClick={() => setQuery("")}><X className="size-4" /></Button>}
         </div>
       </header>
