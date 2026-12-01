@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -63,15 +63,19 @@ async function install(name, ip, key, groupId = 0, configureFixturePorts = true)
   const instance = container(name, ip, ["--entrypoint", "/bin/sleep"], nodeImage, ["infinity"]);
   docker("cp", join(fixture, "cert.pem"), instance + ":/usr/local/share/ca-certificates/panel-fixture.crt");
   docker("exec", instance, "update-ca-certificates");
-  const installed = spawnSync("docker", ["exec", "-i", "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + version,
-    "-e", "FORWARDMAX_EXIT_GROUP_ID=" + groupId, "-e", "FORWARDMAX_NATIVE_EXIT_GROUP=" + Number(groupId > 0),
-    instance, "bash", "-euc", 'IFS= read -r key; curl -q -4fsS --proto "=https" "$PANEL_URL/api/agent/discovery.sh" -o /tmp/discovery.sh; bash /tmp/discovery.sh "$key"'],
-    { input: key + "\n", encoding: "utf8", timeout: 45_000 });
-  if (installed.status !== 0) {
-    const diagnostics = (installed.stderr + "\n" + installed.stdout).replaceAll(/[a-f0-9]{64}/g, "[redacted]").trim();
-    console.error(diagnostics);
-    throw new Error(installed.error?.message || diagnostics.split("\n").slice(-6).join(" / ") || "Agent installer failed");
-  }
+  await new Promise((resolve, reject) => {
+    const child = execFile("docker", ["exec", "-i", "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + version,
+      "-e", "FORWARDMAX_EXIT_GROUP_ID=" + groupId, "-e", "FORWARDMAX_NATIVE_EXIT_GROUP=" + Number(groupId > 0),
+      instance, "bash", "-euc", 'IFS= read -r key; curl -q -4fsS --proto "=https" "$PANEL_URL/api/agent/discovery.sh" -o /tmp/discovery.sh; bash /tmp/discovery.sh "$key"'],
+    { encoding: "utf8", timeout: 45_000 }, (error, stdout, stderr) => {
+      if (!error) return resolve();
+      const output = (stdout + "\n" + stderr).replaceAll(/[a-f0-9]{64}/g, "[redacted]").trim();
+      console.error(output);
+      reject(new Error(output.split("\n").slice(-6).join(" / ") || error.message));
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(key + "\n");
+  });
   docker("exec", instance, "/etc/init.d/forwardx-agent", "status");
   const address = subnet + ip;
   const host = await retry(async () => {
@@ -103,17 +107,32 @@ async function peer(port) {
   return address;
 }
 function checkHeld(active) {
+  const socket = active.socket;
+  assert.ok(!socket.destroyed && !socket.readableEnded, "retained TCP closed before the health check");
+  const marker = Buffer.from("sentinel");
   return new Promise((resolve, reject) => {
-    active.socket.setTimeout(2500, () => active.socket.destroy(new Error("long connection timed out")));
-    active.socket.once("error", reject);
-    active.socket.once("data", payload => {
-      active.socket.setTimeout(0);
-      try { assert.equal(payload.toString(), "sentinel"); resolve(); }
-      catch (error) { reject(error); }
-    });
-    active.socket.write("sentinel");
+    let tail = Buffer.alloc(0);
+    function finish(error) {
+      clearTimeout(timer);
+      socket.off("data", received);
+      socket.off("close", closed);
+      socket.off("error", finish);
+      if (error) reject(error); else resolve();
+    }
+    function closed() { finish(new Error("retained TCP closed before the response")); }
+    function received(chunk) {
+      const combined = Buffer.concat([tail, chunk]);
+      if (combined.includes(marker)) return finish();
+      tail = combined.subarray(-marker.length);
+    }
+    const timer = setTimeout(() => finish(new Error("retained TCP response timed out")), 3000);
+    socket.on("data", received);
+    socket.once("close", closed);
+    socket.once("error", finish);
+    socket.write(marker);
   });
 }
+
 async function samplePeers(port, expected) {
   return retry(async () => {
     const seen = new Set();
@@ -211,6 +230,11 @@ https://panel.fixture.invalid:4443 {
   }
   assert.equal(held.peer, first.address);
   await checkHeld(held);
+  const keepAlivePayload = Buffer.alloc(16_384, 1);
+  held.socket.on("data", () => {});
+  traffic = setInterval(() => {
+    if (!held.socket.destroyed && !held.socket.writableNeedDrain) held.socket.write(keepAlivePayload);
+  }, 200);
   const third = await install("exit-c", 24, group.key, groupId, false);
   stage = "additive third native member and retained TCP";
   assert.deepEqual((await readGroup(groupId)).members.map(row => row.hostId), [first.id, second.id, third.id]);
@@ -225,8 +249,8 @@ https://panel.fixture.invalid:4443 {
   await checkHeld(held);
   record("native-exit-failure-with-unaffected-tcp", { healthyPeers, retained: held.peer });
   stage = "native monitoring and browser capture";
+  clearInterval(traffic);
   const burst = Buffer.alloc(120_000, 1);
-  held.socket.on("data", () => {});
   traffic = setInterval(() => {
     if (!held.socket.destroyed && !held.socket.writableNeedDrain) held.socket.write(burst);
   }, 150);
@@ -255,6 +279,13 @@ https://panel.fixture.invalid:4443 {
         String(watchedTunnel));
       record("native-runtime-endpoints-on-failure", { entries: JSON.parse(cfg) });
       console.log("::notice title=FXP fixture endpoints::" + cfg);
+    } catch {}
+    try {
+      const recentFxP = docker("exec", prefix + "-entry", "sh", "-c",
+        'grep -Ei "incremental|restart|forced|[Ff][Xx][Pp].*(listen|apply|drain|failed)" /var/log/forwardx-agent/agent-go.log | tail -6')
+        .replaceAll(/[a-f0-9]{64}/g, "[redacted]").split("\n");
+      record("entry-reconciliation-on-failure", { rows: recentFxP });
+      for (const row of recentFxP) console.log("::notice title=Entry runtime::" + row.slice(0, 330).replaceAll("%", "%25"));
     } catch {}
   }
   process.exitCode = 1;
