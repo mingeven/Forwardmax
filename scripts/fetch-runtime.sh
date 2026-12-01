@@ -26,15 +26,24 @@ trap 'rm -rf -- "$DOWNLOAD_TMP"' EXIT
 BASE_URL="https://github.com/mingeven/Forwardmax/releases/download/$RELEASE_TAG"
 ARTIFACTS=()
 fetch_verified() {
-  local file="$1" hash="$2" limit="$3"
+  local file="$1" hash="$2" limit="$3" attempt status
   [[ "$hash" =~ ^[a-f0-9]{64}$ ]]
   if [[ -n "${FORWARDMAX_RUNTIME_LOCAL_DIR:-}" ]]; then
     echo "[runtime] checking local archive $file"
     cp -- "$FORWARDMAX_RUNTIME_LOCAL_DIR/$file" "$DOWNLOAD_TMP/$file"
   else
     echo "[runtime] downloading pinned $RELEASE_TAG/$file"
-    curl -4fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 180 \
-      --max-filesize "$limit" "$BASE_URL/$file" -o "$DOWNLOAD_TMP/$file"
+    for attempt in 1 2; do
+      if curl -4fsSL --proto '=https' --proto-redir '=https' --retry 3 --connect-timeout 15 --max-time 180 \
+        --max-filesize "$limit" "$BASE_URL/$file" -o "$DOWNLOAD_TMP/$file"; then
+        break
+      else
+        status=$?
+      fi
+      # Refresh the release URL if a cached asset redirect returned an HTTP error.
+      (( status == 22 && attempt == 1 )) || return "$status"
+      sleep 2
+    done
   fi
   printf '%s  %s\n' "$hash" "$DOWNLOAD_TMP/$file" | sha256sum -c -
   ARTIFACTS+=("$file")
