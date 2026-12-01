@@ -547,3 +547,36 @@ rollback_agent_upgrade "$TEST_DIR/backup" yes
   assert.equal(fs.readFileSync(path.join(directory, "agent"), "utf8"), "original");
   assert.equal(fs.existsSync(path.join(directory, "installation.json")), false);
 });
+
+test("generated SysV service uses its own arguments and starts, reports and stops the Agent", t => {
+  if (process.platform !== "linux") { t.skip("the SysV service runs on Linux"); return; }
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "forwardmax-sysv-"));
+  const service = path.join(directory, "init.d", "forwardx-agent");
+  const agent = path.join(directory, "agent");
+  const env = { ...process.env, TEST_DIR: directory, SERVICE_NAME: "forwardx-agent",
+    GO_AGENT_BIN: agent, CONFIG_DIR: directory };
+  const invoke = (...args: string[]) => spawnSync("sh", [service, ...args], { env, encoding: "utf8", timeout: 5000 });
+  t.after(() => {
+    if (fs.existsSync(service)) invoke("stop");
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  fs.mkdirSync(path.dirname(service));
+  fs.writeFileSync(agent, "#!/bin/sh\nexec sleep 45\n", { mode: 0o700 });
+  const script = generateInstallScript("https://panel.example.com");
+  const quote = scriptSection(script, "shell_quote() {", "is_systemd_host() {");
+  const writeService = scriptSection(script, "write_agent_sysv_service() {", "write_agent_service() {")
+    .replaceAll("/etc/init.d", "$TEST_DIR/init.d")
+    .replaceAll("/run", "$TEST_DIR/run")
+    .replaceAll("/var/log/forwardx-agent", "$TEST_DIR/log");
+  const generated = spawnSync("bash", ["-eus", "--", "install"], {
+    env, input: quote + writeService + "\nwrite_agent_sysv_service\n",
+    encoding: "utf8", timeout: 5000,
+  });
+  assert.equal(generated.status, 0, generated.stderr);
+  assert.match(fs.readFileSync(service, "utf8"), /Required-Start:\s+\$network/);
+  const start = invoke("start");
+  assert.equal(start.status, 0, start.stderr + start.stdout);
+  assert.equal(invoke("status").status, 0);
+  assert.equal(invoke("stop").status, 0);
+  assert.equal(invoke("status").status, 1);
+});

@@ -605,7 +605,7 @@ jobs:
         run: |
           set -euo pipefail
           pnpm install --frozen-lockfile
-          node --import tsx --test server/agentDiscovery.test.ts server/monitoringLive.test.ts
+          node --import tsx --test server/agentInstallScripts.test.ts server/agentDiscovery.test.ts server/monitoringLive.test.ts
           bash scripts/test-lab-host-policy.sh
           bash scripts/test-lab-maintenance.sh
           (cd "$RUNNER_TEMP/native-image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
