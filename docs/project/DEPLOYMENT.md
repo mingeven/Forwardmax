@@ -380,3 +380,7 @@ sudo scripts/forwardmax-delivery.sh rollback "$BACKUP_ID"
 ## 公网 IPv4 出口灰度
 
 面板、Agent 和 FXP 的授权配置、固定工件安装、节点接入、紧急停止和回滚统一见灰度指南。新装或升级后，实际出口调度仍默认关闭。[公网 IPv4 灰度操作指南](PUBLIC_EXIT_ROLLOUT.md)
+
+## v2.3.319 收尾候选版
+
+[固定版本升级、备份与回滚](FINISHING_RELEASE.md) · [国内入口与 Po0](PO0_ENTRY.md) · [离线归档与恢复](OFFLINE_RECOVERY.md)
