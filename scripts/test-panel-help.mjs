@@ -161,7 +161,7 @@ try {
     await nameResource("验收 · 浏览器新增端口转发");
     await choose("所属主机", "exit-a");
     await choose("所属主机", "entry");
-    await eventually(`!![...${dialog}.querySelectorAll('label')].find(label => label.textContent === '转发工具' && label.parentElement.textContent.includes('GOST') && !label.parentElement.querySelector('[role="combobox"]'))`);
+    await eventually(`!![...${dialog}.querySelectorAll('label')].find(label => label.textContent === '转发工具' && label.parentElement.textContent.toLowerCase().includes('gost') && !label.parentElement.querySelector('[role="combobox"]'))`);
     assert.equal(await evaluate(`${field("资源限速", "input")}.value`), "0");
     assert.equal(await evaluate(`${field("流量倍率", "input")}.value`), "1");
     await click(`[...${dialog}.querySelectorAll('button')].find(button => button.textContent.includes('高级设置'))`);
@@ -172,8 +172,10 @@ try {
     await eventually(`!${dialog} && document.body.innerText.includes("验收 · 浏览器新增端口转发")`);
 
     stage = "edit legacy Realm using the browser without changing the tool or PROXY";
-    await click(`document.querySelector('button[aria-label="列表视图"]')`);
-    await click(`[...document.querySelectorAll('tr')].find(row => row.checkVisibility() && row.textContent.includes("验收旧 Realm 资源"))?.querySelector('button[aria-label="编辑"]')`);
+    const editLegacy = `[...document.querySelectorAll('tr,.action-card')].find(row => row.checkVisibility() && row.textContent.includes("验收旧 Realm 资源") && row.querySelector('button[aria-label="编辑"]'))?.querySelector('button[aria-label="编辑"]')`;
+    await eventually(`!!(${editLegacy})?.checkVisibility() && document.body.style.pointerEvents !== 'none'`);
+    await evaluate(`(${editLegacy}).click()`);
+    await eventually(`!!${dialog}?.checkVisibility()`);
     assert.equal(await evaluate(`${field("资源限速", "input")}.value`), "13");
     assert.equal(await evaluate(`${field("流量倍率", "input")}.value`), "1.25");
     await nameResource("验收旧 Realm 资源（已编辑）");

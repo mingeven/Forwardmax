@@ -191,7 +191,7 @@ try {
   writeFileSync(join(fixture, "Caddyfile"), readFileSync("deploy/lab-panel.shared.Caddyfile", "utf8") + `
 https://panel.fixture.invalid:4443 {
   tls /fixture/cert.pem /fixture/key.pem
-  ${previousImage ? "@direct_entry remote_ip 203.0.113.21\n  respond @direct_entry 403" : ""}
+  ${previousImage ? "log {\n    output stdout\n  }\n  @direct_entry remote_ip 203.0.113.21\n  respond @direct_entry 403" : ""}
   reverse_proxy 127.0.0.1:8080 {
     header_up X-Forwarded-For {http.request.remote.host}
     header_up X-Forwardmax-Proxy-Token {$LAB_PROXY_TOKEN}
@@ -254,14 +254,24 @@ https://panel.fixture.invalid:4443 {
     const conf = "/etc/forwardx/agent/config.json";
     const installed = shell("sha256sum", "/usr/local/bin/forwardx-agent", "/usr/local/bin/forwardx-fxp",
       "/usr/local/bin/forwardx-runtime", "/etc/forwardx/agent/installation.json");
-    docker("exec", entry.instance, "bash", "-euc", `! curl -q -4fsS --noproxy '*' --max-time 3 https://github.com/ -o /dev/null
+    docker("exec", entry.instance, "bash", "-euc", `if curl -q -4fsS --noproxy '*' --max-time 3 https://github.com/ -o /dev/null; then exit 1; fi
       test "$(curl -q -4sS --noproxy '*' --max-time 3 -o /dev/null -w '%{http_code}' ${origin}/api/agent/install.sh)" = 403
-      ! command -v realm
+      if command -v realm; then exit 1; fi
       test ! -e /usr/local/bin/forwardx-nginx
       test ! -e /usr/local/bin/mimic`);
     assert.equal(shell("jq", "-er", ".proxyUrl", conf), managementProxy);
     assert.equal(shell("stat", "-c", "%a", conf), "600");
     record("entry-install-without-github-and-with-required-management-proxy", { panelVersion: previousVersion, node: entry.id });
+    const member = hostId => ({ memberType: "host", hostId });
+    await post("forwardGroups.create", { name: "验收主备组", groupType: "host", groupMode: "exit", exitStrategy: "fallback",
+      members: [member(first.id)] });
+    const legacy = await post("forwardGroups.create", { name: "验收旧 Realm 资源", groupType: "host", groupMode: "port",
+      protocol: "tcp", forwardType: "realm", isEnabled: false, rateLimitMbps: 13, trafficMultiplier: 125,
+      proxyProtocolReceive: true, proxyProtocolSend: true, members: [member(entry.id)] });
+    const oldRule = await post("rules.create", { name: "验收 · 旧规则", hostId: entry.id, forwardType: "gost",
+      protocol: "tcp", sourcePort: 20110, targetIp: subnet + "30", targetPort: 31000, isEnabled: false });
+    await post("monitoring.saveBusiness", { name: "验收 · 旧业务绑定", code: "ARCHIVED", studio: "", notes: "",
+      normalMbps: 7, peakMbps: 12, enabled: true, priority: 30, ruleIds: [oldRule.id] });
     stage = "upgrade the disposable SQLite panel using the verified revision";
     docker("stop", panel);
     docker("rm", panel);
@@ -276,6 +286,9 @@ https://panel.fixture.invalid:4443 {
         assert.equal(publicStatus(`/api/agent/assets/v${version}/forwardx-${component}-linux-${arch}.sha256`), 200);
       }
     }
+    const retained = (await rpc("monitoring.snapshot", { view: "rules", ruleId: oldRule.id })).rules.find(row => row.id === oldRule.id);
+    assert.ok(retained?.name === "验收 · 旧规则" && retained.business?.name === "验收 · 旧业务绑定");
+    record("previous-sqlite-rule-and-monitoring-binding-retained");
     stage = "required FXP missing during node upgrade";
     const installerText = execFileSync("curl", ["-q", "-4fsS", "--cacert", join(fixture, "cert.pem"),
       "--resolve", "panel.fixture.invalid:4443:" + subnet + "11", origin + "/api/agent/install.sh"]);
@@ -308,9 +321,17 @@ https://panel.fixture.invalid:4443 {
     shell("/etc/init.d/forwardx-agent", "status");
     const nextHeartbeat = async (previous) => retry(async () => {
       const node = (await rpc("hosts.list")).find(host => host.id === entry.id);
-      const receivedAt = node?.connectionStats?.receivedAt;
-      assert.ok(node?.isOnline && receivedAt > previous);
-      return receivedAt;
+      assert.ok(node?.isOnline);
+      const { stdout } = await promisify(execFile)("docker", ["logs", "--since", new Date(previous).toISOString(), prefix + "-proxy"]);
+      const healthyPresence = stdout.trim().split("\n").flatMap(line => {
+        try {
+          const { request, status, ts } = JSON.parse(line);
+          return status === 200 && request?.remote_ip === subnet + "12" && request.method === "POST"
+            && request.uri === "/api/agent/presence" && ts * 1000 > previous ? [ts * 1000] : [];
+        } catch { return []; }
+      });
+      assert.ok(healthyPresence.length > 0, "awaiting an authenticated IPv4 presence report through the persisted proxy");
+      return Math.min(...healthyPresence);
     }, 42, 1000);
     const reconnect = await nextHeartbeat(beforeUpgrade);
     const ongoing = await nextHeartbeat(reconnect);
@@ -318,18 +339,13 @@ https://panel.fixture.invalid:4443 {
     record("panel-and-node-upgrade-with-persisted-proxy-and-heartbeats", { previousVersion, version, reconnect, ongoing, node: entry.id });
 
     stage = "prepare focused browser and private IPv4 forwarding fixtures";
-    const member = hostId => ({ memberType: "host", hostId });
-    await post("forwardGroups.create", { name: "验收主备组", groupType: "host", groupMode: "exit", exitStrategy: "fallback",
-      members: [member(first.id)] });
-    const legacy = await post("forwardGroups.create", { name: "验收旧 Realm 资源", groupType: "host", groupMode: "port",
-      protocol: "tcp", forwardType: "realm", isEnabled: false, rateLimitMbps: 13, trafficMultiplier: 125,
-      proxyProtocolReceive: true, proxyProtocolSend: true, members: [member(entry.id)] });
     const capture = async mode => {
       await promisify(execFile)(process.execPath, ["scripts/test-panel-help.mjs", image, dirname(evidence), `http://${subnet}10:3000`],
         { env: { ...process.env, FORWARDMAX_BROWSER_FIXTURE_ADMIN: JSON.stringify(admin), FORWARDMAX_BROWSER_FINISH: mode },
           timeout: 50_000 });
     };
     await capture("create");
+    await post("auth.login", admin);
     const saved = (await rpc("forwardGroups.list")).find(resource => resource.name === "验收 · 浏览器新增端口转发");
     assert.ok(saved);
     const settings = ({ forwardType, rateLimitMbps, trafficMultiplier, proxyProtocolReceive, proxyProtocolSend }) =>
