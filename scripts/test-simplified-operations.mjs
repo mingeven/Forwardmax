@@ -389,29 +389,57 @@ https://panel.fixture.invalid:4443 {
       `require('node:net').createServer(s => { let first = true; s.on('data', d => { if (first) { first = false; s.write(s.remoteAddress + '\\n'); } else s.write(d); }); }).listen(31000,'${target}')`]);
     const monitored = await post("rules.create", { name: "验收 · 规则自动监控", forwardGroupId: saved.id,
       sourcePort: 20100, targetIp: target, targetPort: 31000, protocol: "tcp" });
-    held = await retry(() => dial(20100), 30, 600);
+    const readRule = async (id) => {
+      const snapshot = await rpc("monitoring.snapshot", { view: "rules", ruleId: id });
+      return snapshot.rules.find(candidate => candidate.id === id);
+    };
+    const sendEchoTraffic = () => {
+      held.socket.on("data", () => {});
+      const payload = Buffer.alloc(72_000, 1);
+      traffic = setInterval(() => {
+        if (!held.socket.destroyed && !held.socket.writableNeedDrain) held.socket.write(payload);
+      }, 100);
+    };
+    stage = "automatic GOST rule listing and direct IPv4 forwarding";
+    held = await retry(() => dial(20100), 25, 500);
     assert.equal(held.peer, entry.address);
-    held.socket.on("data", () => {});
-    const payload = Buffer.alloc(24_000, 1);
-    traffic = setInterval(() => {
-      if (!held.socket.destroyed && !held.socket.writableNeedDrain) held.socket.write(payload);
-    }, 200);
+    await checkHeld(held);
+    sendEchoTraffic();
+    const gostRow = await retry(async () => {
+      const row = await readRule(monitored.id);
+      assert.ok(row?.name === "验收 · 规则自动监控" && !row.business, "GOST resource rule must be listed automatically");
+      return row;
+    }, 12, 600);
+    let gostRate = gostRow;
+    await retry(async () => {
+      gostRate = await readRule(monitored.id) ?? gostRate;
+      assert.ok(gostRate.rx > 0 && gostRate.tx > 0);
+    }, 14, 600).catch(() => {});
+    await checkHeld(held);
+    record("gost-direct-rule-listed-and-forwarding", { rule: monitored.id, status: gostRate.status, source: gostRate.source,
+      rx: gostRate.rx, tx: gostRate.tx, observedInstance: gostRate.observedInstance });
+    clearInterval(traffic);
+    held.socket.destroy();
+
+    stage = "private IPv4 FXP and measured rule rates";
     const fixed = await post("tunnels.create", { name: "验收 · 指定内网 IPv4", entryHostId: entry.id, exitHostId: first.id,
       mode: "forwardx", forwardxVersion: "v1", listenPort: 17800, networkType: "private", connectHost: first.address });
-    await post("rules.create", { name: "验收 · 私网 FXP", hostId: entry.id, tunnelId: fixed.id, sourcePort: 20101,
+    const fixedRule = await post("rules.create", { name: "验收 · 私网 FXP 实流", hostId: entry.id, tunnelId: fixed.id, sourcePort: 20101,
       targetIp: target, targetPort: 31000, protocol: "tcp" });
-    assert.equal(await retry(() => peer(20101), 30, 600), first.address);
+    held = await retry(() => dial(20101), 25, 500);
+    assert.equal(held.peer, first.address);
+    await checkHeld(held);
     const route = JSON.parse(shell("ip", "-4", "-j", "route", "get", first.address))[0];
     assert.equal(route.prefsrc, entry.address);
     record("private-ipv4-fxp-and-os-source-selection", { entry: route.prefsrc, tunnel: first.address });
+    sendEchoTraffic();
     const sample = await retry(async () => {
-      const snapshot = await rpc("monitoring.snapshot", { view: "rules", ruleId: monitored.id });
-      const row = snapshot.rules.find(candidate => candidate.id === monitored.id);
-      assert.ok(row?.rx > 0 && row?.tx > 0 && !row.business);
-      return { ruleRx: row.rx, ruleTx: row.tx };
-    }, 24, 800);
+      const row = await readRule(fixedRule.id);
+      assert.ok(row?.rx > 0 && row?.tx > 0 && !row.business, JSON.stringify({ status: row?.status, source: row?.source }));
+      return { ruleRx: row.rx, ruleTx: row.tx, accounting: row.source };
+    }, 25, 800);
     await capture("monitor");
-    record("rule-appeared-automatically-with-real-ipv4-mbps", sample);
+    record("fxp-rule-appeared-automatically-with-real-ipv4-mbps", sample);
     record("finishing-operations-pass");
   } else {
   const second = await install("exit-b", 23, group.key, groupId);

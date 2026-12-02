@@ -209,7 +209,7 @@ try {
   } else if (finishing === "monitor") {
     stage = "verify automatic rule visibility and hidden manual business actions";
     await visit("/monitoring/rules");
-    await eventually(`document.body.innerText.includes("验收 · 规则自动监控") && document.body.innerText.includes("Mbps")`);
+    await eventually(`document.body.innerText.includes("验收 · 规则自动监控") && document.body.innerText.includes("验收 · 私网 FXP 实流") && document.body.innerText.includes("Mbps")`);
     assert.equal(await evaluate(`[...document.querySelectorAll('button')].some(item => item.checkVisibility() && /新增主播业务|绑定业务|编辑业务|业务优先级/.test(item.textContent + ' ' + (item.title || '')))`), false);
     await screenshot("rule-live-monitoring.png");
   } else if (nativeOrigin) {
