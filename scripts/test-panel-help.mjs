@@ -133,8 +133,9 @@ try {
     await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.includes(${JSON.stringify(value)}))`);
     await eventually(`!document.querySelector('[role="listbox"]')`);
   }
-  async function nameResource(value) {
-    await evaluate(`${field("端口转发名称", "input")}.focus(); ${field("端口转发名称", "input")}.select()`);
+  async function fillField(caption, value) {
+    const input = field(caption, "input");
+    await evaluate(`${input}.focus(); ${input}.select()`);
     await send("Input.insertText", { text: value });
   }
 
@@ -158,7 +159,7 @@ try {
     stage = "create GOST using the actual port forwarding form";
     await visit("/tunnels?tab=ports");
     await click(button("新增"));
-    await nameResource("验收 · 浏览器新增端口转发");
+    await fillField("端口转发名称", "验收 · 浏览器新增端口转发");
     await choose("所属主机", "exit-a");
     await choose("所属主机", "entry");
     await eventually(`!![...${dialog}.querySelectorAll('label')].find(label => label.textContent === '转发工具' && label.parentElement.textContent.toLowerCase().includes('gost') && !label.parentElement.querySelector('[role="combobox"]'))`);
@@ -178,7 +179,7 @@ try {
     await eventually(`!!${dialog}?.checkVisibility()`);
     assert.equal(await evaluate(`${field("资源限速", "input")}.value`), "13");
     assert.equal(await evaluate(`${field("流量倍率", "input")}.value`), "1.25");
-    await nameResource("验收旧 Realm 资源（已编辑）");
+    await fillField("端口转发名称", "验收旧 Realm 资源（已编辑）");
     await click(button("保存", dialog));
     await eventually(`!${dialog} && document.body.innerText.includes("验收旧 Realm 资源（已编辑）")`);
 
@@ -193,6 +194,16 @@ try {
     await screenshot("tunnel-strategy.png");
     await choose("出口组", "验收主备组");
     await eventually(hasGuidance("优先使用首选出口，故障时使用其他可用成员"));
+
+    stage = "save a legacy direct rule without selecting a port resource";
+    await visit("/rules");
+    const editRule = `[...document.querySelectorAll('tr,.action-card')].find(row => row.checkVisibility() && row.textContent.includes("验收 · 旧规则") && row.querySelector('button[aria-label="编辑"]'))?.querySelector('button[aria-label="编辑"]')`;
+    await eventually(`!!(${editRule})?.checkVisibility()`);
+    await evaluate(`(${editRule}).click()`);
+    await eventually(`${dialog}?.innerText.includes('直接保存会保留当前主机和转发工具。') === true`);
+    await fillField("规则名称", "验收 · 旧规则（已编辑）");
+    await click(button("保存", dialog));
+    await eventually(`!${dialog} && document.body.innerText.includes("验收 · 旧规则（已编辑）")`);
   } else if (finishing === "monitor") {
     stage = "verify automatic rule visibility and hidden manual business actions";
     await visit("/monitoring/rules");

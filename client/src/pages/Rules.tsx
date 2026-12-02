@@ -2752,13 +2752,14 @@ function RulesContent() {
   };
 
   const isLegacyLocalRuleEdit = editingId !== null && legacyLocalRuleEditId === editingId;
+  const keepLegacyLocalRoute = isLegacyLocalRuleEdit && form.routeMode === "local" && !form.forwardGroupId;
 
   // 获取当前选中主机的端口区间
   const selectedHost = useMemo(() => {
-    if (isForwardGroupBackedRouteModeValue(form.routeMode, form.forwardGroupId) || (isLegacyLocalRuleEdit && form.routeMode === "local")) return null;
+    if (isForwardGroupBackedRouteModeValue(form.routeMode, form.forwardGroupId)) return null;
     if (!form.hostId || !hosts) return null;
     return hosts.find((h: any) => h.id === form.hostId) || null;
-  }, [form.forwardGroupId, form.hostId, form.routeMode, hosts, isLegacyLocalRuleEdit]);
+  }, [form.forwardGroupId, form.hostId, form.routeMode, hosts]);
   const forwardProtocolSettings = useMemo(
     () => normalizeForwardProtocolSettings(systemSettings?.forwardProtocols),
     [systemSettings?.forwardProtocols]
@@ -2976,8 +2977,7 @@ function RulesContent() {
     return forwardGroupById.get(Number(form.forwardGroupId)) || null;
   }, [form.forwardGroupId, forwardGroupById]);
   const routeModeLocked = false;
-  const isForwardGroupRouteMode = isForwardGroupBackedRouteModeValue(form.routeMode, form.forwardGroupId)
-    || (isLegacyLocalRuleEdit && form.routeMode === "local");
+  const isForwardGroupRouteMode = isForwardGroupBackedRouteModeValue(form.routeMode, form.forwardGroupId);
   const effectiveRouteForwardType = useMemo<ForwardType>(() => {
     if (form.routeMode === "tunnel") return "gost";
     if (isForwardGroupRouteMode) {
@@ -3083,6 +3083,7 @@ function RulesContent() {
     && mainBackupForwardType !== "gost"
     && usableForwardTypes.includes("gost")
     && !routeModeLocked
+    && !keepLegacyLocalRoute
     && user?.role === "admin"
     && form.routeMode === "local"
     && !selectedForwardGroupIsPort;
@@ -3175,7 +3176,6 @@ function RulesContent() {
     if (!isForwardGroupRouteMode) return;
     const candidates = form.routeMode === "local" ? availablePortForwardGroups : form.routeMode === "chain" ? availableForwardChainGroups : availableFailoverForwardGroups;
     if (!selectedForwardGroup && candidates.length > 0) {
-      if (isLegacyLocalRuleEdit && form.routeMode === "local" && !form.forwardGroupId) return;
       setForm((prev) => ({ ...prev, forwardGroupId: Number(candidates[0].id) }));
       return;
     }
@@ -3192,7 +3192,7 @@ function RulesContent() {
     if (selectedForwardGroup && form.forwardType !== groupForwardType) {
       setForm((prev) => ({ ...prev, forwardType: groupForwardType }));
     }
-  }, [availablePortForwardGroups, availableFailoverForwardGroups, availableForwardChainGroups, form.forwardGroupId, form.forwardType, form.routeMode, isForwardGroupRouteMode, isLegacyLocalRuleEdit, selectedForwardGroup]);
+  }, [availablePortForwardGroups, availableFailoverForwardGroups, availableForwardChainGroups, form.forwardGroupId, form.forwardType, form.routeMode, isForwardGroupRouteMode, selectedForwardGroup]);
 
   useEffect(() => {
     if (!form.failoverEnabled || canUseMainBackup) return;
@@ -3594,7 +3594,7 @@ function RulesContent() {
       toast.error(form.routeMode === "local" ? translateText("请选择端口转发") : form.routeMode === "chain" ? translateText("请选择转发链") : translateText("请选择转发组"));
       return;
     }
-    if (form.routeMode === "local" && !canUseLocalForward) {
+    if (form.routeMode === "local" && !canUseLocalForward && !keepLegacyLocalRoute) {
       toast.error(translateText("暂无可用端口转发或按量计费资源"));
       return;
     }
@@ -3703,19 +3703,23 @@ function RulesContent() {
         ...(editingRuleOwnerId === Number(user?.id) ? { personalGroupIds: formGroupIds } : {}),
         hostId: isForwardGroupRouteMode ? undefined : form.hostId!,
         name: form.name,
-        forwardType: submitForwardType,
-        protocol: form.protocol,
-        gostMode: "direct" as const,
-        gostRelayHost: null,
-        gostRelayPort: null,
-        tunnelId: form.routeMode === "tunnel" ? form.tunnelId : null,
-        forwardGroupId: isForwardGroupRouteMode ? form.forwardGroupId : null,
+        ...(keepLegacyLocalRoute
+          ? { protocol: form.protocol === editingOriginalProtocol ? undefined : form.protocol }
+          : {
+            forwardType: submitForwardType,
+            protocol: form.protocol,
+            gostMode: "direct" as const,
+            gostRelayHost: null,
+            gostRelayPort: null,
+            tunnelId: form.routeMode === "tunnel" ? form.tunnelId : null,
+            forwardGroupId: isForwardGroupRouteMode ? form.forwardGroupId : null,
+            isEnabled: portStatus === "available" ? true : undefined,
+          }),
         sourcePort: form.sourcePort,
-        isEnabled: portStatus === "available" ? true : undefined,
         targetIp: form.targetIp,
         targetPort: form.targetPort,
         telegramErrorNotifyEnabled: form.telegramErrorNotifyEnabled,
-        ...failoverPayload,
+        ...(keepLegacyLocalRoute && !canUseMainBackup ? {} : failoverPayload),
         ...limitPayload,
       });
     } else {
@@ -6263,6 +6267,7 @@ function RulesContent() {
           variant="ghost"
           size="icon"
           className="h-8 w-8"
+          aria-label={translateText("编辑")}
           onClick={() => openEdit(rule)}
         >
           <Pencil className="h-3.5 w-3.5" />
@@ -7243,11 +7248,11 @@ function RulesContent() {
                 </div>
               )}
 
-              {isForwardGroupRouteMode && (
+              {(isForwardGroupRouteMode || keepLegacyLocalRoute) && (
                 <div className="space-y-2 rounded-md border border-emerald-500/20 bg-emerald-500/5 p-2.5">
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
                     <div className="space-y-2">
-                      <Label>{form.routeMode === "local" ? (isLegacyLocalRuleEdit ? translateText("迁移到新版端口转发") : translateText("使用端口转发")) : form.routeMode === "chain" ? translateText("使用转发链") : translateText("使用转发组")}</Label>
+                      <Label>{form.routeMode === "local" ? (isLegacyLocalRuleEdit ? translateText("迁移到新版端口转发（可选）") : translateText("使用端口转发")) : form.routeMode === "chain" ? translateText("使用转发链") : translateText("使用转发组")}</Label>
                       <Select
                         value={form.forwardGroupId ? String(form.forwardGroupId) : undefined}
                         disabled={(form.routeMode === "local" ? availablePortForwardGroups : form.routeMode === "chain" ? availableForwardChainGroups : availableFailoverForwardGroups).length === 0}
@@ -7276,13 +7281,13 @@ function RulesContent() {
                     </div>
                     <Badge variant="outline" className="h-9 justify-center gap-1.5 border-emerald-500/30 px-3 text-emerald-600">
                       {form.routeMode === "local" ? <ArrowRightLeft className="h-3.5 w-3.5" /> : form.routeMode === "chain" ? <GitBranch className="h-3.5 w-3.5" /> : <Layers3 className="h-3.5 w-3.5" />}
-                      {isLegacyLocalRuleEdit && !selectedForwardGroup ? translateText("待选择") : FORWARD_TYPE_LABELS[effectiveRouteForwardType] || effectiveRouteForwardType}
+                      {FORWARD_TYPE_LABELS[effectiveRouteForwardType] || effectiveRouteForwardType}
                     </Badge>
                   </div>
-                  {isLegacyLocalRuleEdit && form.routeMode === "local" && (
-                    <p className="text-xs text-amber-600">{translateText("旧版端口转发规则需要选择新版端口转发，保存后会保留当前目标地址和端口配置。")}</p>
+                  {keepLegacyLocalRoute && (
+                    <p className="text-xs text-muted-foreground">{translateText("直接保存会保留当前主机和转发工具。")}</p>
                   )}
-                  {form.routeMode === "local" && availablePortForwardGroups.length === 0 && (
+                  {form.routeMode === "local" && !keepLegacyLocalRoute && availablePortForwardGroups.length === 0 && (
                     <p className="text-xs text-amber-600">{translateText("暂无可用端口转发，请先在链路管理中创建并启用。")}</p>
                   )}
                   {selectedForwardGroup && (
@@ -7298,7 +7303,7 @@ function RulesContent() {
                 </div>
               )}
 
-              {form.routeMode === "local" && !isForwardGroupRouteMode && (
+              {form.routeMode === "local" && !isForwardGroupRouteMode && !keepLegacyLocalRoute && (
                 <div className="space-y-2 rounded-md border border-emerald-500/20 bg-emerald-500/5 p-2.5">
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
                     <div className="space-y-2">
@@ -7374,7 +7379,7 @@ function RulesContent() {
               {!isForwardGroupRouteMode && form.routeMode === "local" && (
                 <div className="space-y-2">
                   <Label>{translateText("转发工具")}</Label>
-                  {editingId !== null && !routeModeLocked && form.routeMode === "local" ? (
+                  {editingId !== null && !routeModeLocked && !keepLegacyLocalRoute && form.routeMode === "local" ? (
                     <Select
                       value={form.forwardType}
                       onValueChange={(v) => setForm({
@@ -7595,7 +7600,7 @@ function RulesContent() {
             <Button variant="outline" onClick={() => setShowDialog(false)}>{translateText("取消")}</Button>
             <Button
               onClick={handleSubmit}
-              disabled={isPending || !form.name || (!isForwardGroupRouteMode && !form.hostId) || !form.targetIp || !form.targetPort || portStatus === "used" || (form.routeMode === "local" && !canUseLocalForward) || (form.routeMode === "tunnel" && !form.tunnelId) || (isForwardGroupRouteMode && !form.forwardGroupId) || (form.failoverEnabled && form.protocol !== "tcp")}
+              disabled={isPending || !form.name || (!isForwardGroupRouteMode && !form.hostId) || !form.targetIp || !form.targetPort || portStatus === "used" || (form.routeMode === "local" && !canUseLocalForward && !keepLegacyLocalRoute) || (form.routeMode === "tunnel" && !form.tunnelId) || (isForwardGroupRouteMode && !form.forwardGroupId) || (form.failoverEnabled && form.protocol !== "tcp")}
             >
               {isPending ? translateText("处理中...") : editingId ? translateText("保存") : translateText("创建")}
             </Button>

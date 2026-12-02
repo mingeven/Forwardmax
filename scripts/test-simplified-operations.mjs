@@ -32,9 +32,14 @@ let stage = "IPv4 network setup";
 let held, traffic;
 let watchedTunnel;
 const record = (check, details = {}) => {
-  appendFileSync(evidence, JSON.stringify({ source, check, ...details }) + "\n");
+  appendFileSync(evidence, JSON.stringify({ source, check, at: new Date().toISOString(), ...details }) + "\n");
   console.log(check);
 };
+process.once("SIGTERM", () => {
+  record("native-operations-timeout", { stage });
+  console.error("::error title=Native operations fixture::Timed out at " + stage);
+  process.exit(1);
+});
 function container(name, ip, flags, containerImage, command = []) {
   const fullName = prefix + "-" + name;
   nodes.push(fullName);
@@ -62,13 +67,13 @@ function publicStatus(path) {
     "--resolve", "panel.fixture.invalid:4443:" + subnet + "11", "--max-time", "5",
     "--output", "/dev/null", "--write-out", "%{http_code}", origin + path], { encoding: "utf8" }));
 }
-async function install(name, ip, key, groupId = 0, configureFixturePorts = true, viaProxy = false) {
+async function install(name, ip, key, groupId = 0, configureFixturePorts = true, viaProxy = false, panelVersion = version) {
   stage = "install " + name + " over IPv4 HTTPS";
   const instance = container(name, ip, ["--entrypoint", "/bin/sleep"], nodeImage, ["infinity"]);
   docker("cp", join(fixture, "cert.pem"), instance + ":/usr/local/share/ca-certificates/panel-fixture.crt");
   docker("exec", instance, "update-ca-certificates");
   await new Promise((resolve, reject) => {
-    const child = execFile("docker", ["exec", "-i", "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + (previousImage ? previousVersion : version),
+    const child = execFile("docker", ["exec", "-i", "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + panelVersion,
       ...(viaProxy ? ["-e", "FORWARDX_AGENT_PROXY=" + managementProxy, "-e", "https_proxy=" + managementProxy] : []),
       "-e", "FORWARDMAX_EXIT_GROUP_ID=" + groupId, "-e", "FORWARDMAX_NATIVE_EXIT_GROUP=" + Number(groupId > 0),
       instance, "bash", "-euc", 'IFS= read -r key; curl -q -4fsS --proto "=https" "$PANEL_URL/api/agent/discovery.sh" -o /tmp/discovery.sh; bash /tmp/discovery.sh "$key"'],
@@ -191,7 +196,7 @@ try {
   writeFileSync(join(fixture, "Caddyfile"), readFileSync("deploy/lab-panel.shared.Caddyfile", "utf8") + `
 https://panel.fixture.invalid:4443 {
   tls /fixture/cert.pem /fixture/key.pem
-  ${previousImage ? "log {\n    output stdout\n  }\n  @direct_entry remote_ip 203.0.113.21\n  respond @direct_entry 403" : ""}
+  ${previousImage ? "log {\n    output stdout\n  }\n  @direct_entry remote_ip 203.0.113.21 203.0.113.24\n  respond @direct_entry 403" : ""}
   reverse_proxy 127.0.0.1:8080 {
     header_up X-Forwarded-For {http.request.remote.host}
     header_up X-Forwardmax-Proxy-Token {$LAB_PROXY_TOKEN}
@@ -240,14 +245,14 @@ https://panel.fixture.invalid:4443 {
       });
       proxy.listen(3128, '${subnet}12');`]);
   }
-  const entry = await install("entry", 21, ordinary.key, 0, true, !!previousImage);
+  const entry = await install("entry", 21, ordinary.key, 0, true, !!previousImage, previousImage ? previousVersion : version);
   // An internal bridge deliberately has no default route for the Agent to
   // use as a NIC hint. Select the real interface carrying the fixture IPv4.
   const interfaces = JSON.parse(docker("exec", entry.instance, "ip", "-4", "-j", "addr"));
   const businessNIC = interfaces.find(link => link.addr_info.some(address => address.local === entry.address))?.ifname;
   assert.ok(businessNIC, "the fixture entry must own a concrete IPv4 interface");
   await post("monitoring.capacity", { hostId: entry.id, config: { interface: businessNIC } });
-  const first = await install("exit-a", 22, group.key, groupId);
+  const first = await install("exit-a", 22, group.key, groupId, true, false, previousImage ? previousVersion : version);
   if (previousImage) {
     stage = "prove no direct GitHub or direct management and inspect installed components";
     const shell = (...args) => docker("exec", entry.instance, ...args);
@@ -268,7 +273,7 @@ https://panel.fixture.invalid:4443 {
     const legacy = await post("forwardGroups.create", { name: "验收旧 Realm 资源", groupType: "host", groupMode: "port",
       protocol: "tcp", forwardType: "realm", isEnabled: false, rateLimitMbps: 13, trafficMultiplier: 125,
       proxyProtocolReceive: true, proxyProtocolSend: true, members: [member(entry.id)] });
-    const oldRule = await post("rules.create", { name: "验收 · 旧规则", hostId: entry.id, forwardType: "gost",
+    const oldRule = await post("rules.create", { name: "验收 · 旧规则", hostId: entry.id, forwardType: "iptables",
       protocol: "tcp", sourcePort: 20110, targetIp: subnet + "30", targetPort: 31000, isEnabled: false });
     await post("monitoring.saveBusiness", { name: "验收 · 旧业务绑定", code: "ARCHIVED", studio: "", notes: "",
       normalMbps: 7, peakMbps: 12, enabled: true, priority: 30, ruleIds: [oldRule.id] });
@@ -338,6 +343,10 @@ https://panel.fixture.invalid:4443 {
     assert.ok(docker("logs", prefix + "-management").split("\n").filter(line => line === "panel CONNECT").length >= 6);
     record("panel-and-node-upgrade-with-persisted-proxy-and-heartbeats", { previousVersion, version, reconnect, ongoing, node: entry.id });
 
+    const fresh = await install("entry-new", 24, ordinary.key, 0, true, true);
+    assert.notEqual(fresh.id, entry.id);
+    assert.equal(docker("exec", fresh.instance, "jq", "-er", ".proxyUrl", conf), managementProxy);
+    record("candidate-fresh-entry-install-without-github", { version, node: fresh.id });
     stage = "prepare focused browser and private IPv4 forwarding fixtures";
     const capture = async mode => {
       await promisify(execFile)(process.execPath, ["scripts/test-panel-help.mjs", image, dirname(evidence), `http://${subnet}10:3000`],
@@ -345,6 +354,7 @@ https://panel.fixture.invalid:4443 {
           timeout: 50_000 });
     };
     await capture("create");
+    cookie = "";
     await post("auth.login", admin);
     const saved = (await rpc("forwardGroups.list")).find(resource => resource.name === "验收 · 浏览器新增端口转发");
     assert.ok(saved);
@@ -355,7 +365,13 @@ https://panel.fixture.invalid:4443 {
     const edited = await readGroup(legacy.id);
     assert.equal(edited.name, "验收旧 Realm 资源（已编辑）");
     assert.deepEqual(settings(edited), ["realm", 13, 125, true, true]);
-    record("browser-created-gost-with-defaults-and-preserved-legacy-realm", { created: saved.id, retained: legacy.id });
+    const originalRule = (await rpc("rules.list")).find(row => row.id === oldRule.id);
+    assert.ok(originalRule);
+    assert.equal(originalRule.name, "验收 · 旧规则（已编辑）");
+    assert.equal(originalRule.forwardType, "iptables");
+    assert.equal(originalRule.hostId, entry.id);
+    assert.ok(!originalRule.forwardGroupId && !originalRule.isEnabled);
+    record("browser-created-gost-and-edited-legacy-routes-in-place", { created: saved.id, retainedResource: legacy.id, retainedRule: oldRule.id });
 
     const target = subnet + "30";
     container("target", 30, [], image, ["node", "-e",

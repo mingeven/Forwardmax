@@ -5839,5 +5839,7 @@
   "新连接在可用出口之间轮流分配。": "Rotate new connections among available exits.",
   "新连接在可用出口之间随机分配。": "Assign new connections randomly among available exits.",
   "按客户端来源 IP 为新连接选择可用出口。": "Choose an available exit for new connections by client source IP.",
-  "优先使用近期隧道建连耗时较低的可用出口。": "Prefer available exits with lower recent tunnel connection times."
+  "优先使用近期隧道建连耗时较低的可用出口。": "Prefer available exits with lower recent tunnel connection times.",
+  "迁移到新版端口转发（可选）": "Move to a port-forwarding resource (optional)",
+  "直接保存会保留当前主机和转发工具。": "Saving keeps the current host and forwarding tool."
 }
