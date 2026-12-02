@@ -128,9 +128,11 @@ try {
     await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
     await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
   }
-  async function choose(caption, value) {
+  async function choose(caption, value, exact = false) {
     await click(field(caption, 'button[role="combobox"]'));
-    await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.includes(${JSON.stringify(value)}))`);
+    const label = JSON.stringify(value);
+    const matches = exact ? `item.textContent.trim() === ${label}` : `item.textContent.includes(${label})`;
+    await click(`[...document.querySelectorAll('[role="option"]')].find(item => ${matches})`);
     await eventually(`!document.querySelector('[role="listbox"]')`);
   }
   async function fillField(caption, value) {
@@ -160,8 +162,8 @@ try {
     await visit("/tunnels?tab=ports");
     await click(button("新增"));
     await fillField("端口转发名称", "验收 · 浏览器新增端口转发");
-    await choose("所属主机", "exit-a");
-    await choose("所属主机", "entry");
+    await choose("所属主机", "exit-a", true);
+    await choose("所属主机", "entry", true);
     await eventually(`!![...${dialog}.querySelectorAll('label')].find(label => label.textContent === '转发工具' && label.parentElement.textContent.toLowerCase().includes('gost') && !label.parentElement.querySelector('[role="combobox"]'))`);
     assert.equal(await evaluate(`${field("资源限速", "input")}.value`), "0");
     assert.equal(await evaluate(`${field("流量倍率", "input")}.value`), "1");
