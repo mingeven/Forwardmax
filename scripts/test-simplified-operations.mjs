@@ -32,7 +32,7 @@ let stage = "IPv4 network setup";
 let held, traffic;
 let watchedTunnel;
 const record = (check, details = {}) => {
-  appendFileSync(evidence, JSON.stringify({ source, check, at: new Date().toISOString(), ...details }) + "\n");
+  appendFileSync(evidence, JSON.stringify({ ...details, source, check, at: new Date().toISOString() }) + "\n");
   console.log(check);
 };
 process.once("SIGTERM", () => {
@@ -416,7 +416,7 @@ https://panel.fixture.invalid:4443 {
       assert.ok(gostRate.rx > 0 && gostRate.tx > 0);
     }, 14, 600).catch(() => {});
     await checkHeld(held);
-    record("gost-direct-rule-listed-and-forwarding", { rule: monitored.id, status: gostRate.status, source: gostRate.source,
+    record("gost-direct-rule-listed-and-forwarding", { rule: monitored.id, status: gostRate.status, counterSource: gostRate.source,
       rx: gostRate.rx, tx: gostRate.tx, observedInstance: gostRate.observedInstance });
     clearInterval(traffic);
     held.socket.destroy();
