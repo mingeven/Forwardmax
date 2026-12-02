@@ -316,7 +316,6 @@ https://panel.fixture.invalid:4443 {
     }
     record("missing-core-fxp-upgrade-preserved-installed-node");
     stage = "upgrade node through persisted proxy and observe fresh authenticated heartbeats";
-    const beforeUpgrade = Date.now();
     const identity = shell("sha256sum", "/etc/forwardx/agent/installation.json");
     const refreshed = await upgradeNode();
     assert.ok(refreshed.stdout.includes("Release v" + version) && refreshed.stdout.includes("升级完成"));
@@ -324,22 +323,34 @@ https://panel.fixture.invalid:4443 {
     assert.equal(shell("jq", "-er", ".proxyUrl", conf), managementProxy);
     assert.equal(shell("stat", "-c", "%a", conf), "600");
     shell("/etc/init.d/forwardx-agent", "status");
-    const nextHeartbeat = async (previous) => retry(async () => {
+    const upgradedAt = Date.now();
+    let recentSync = [];
+    // The Agent transports both heartbeats and presence inside authenticated /api/sync.
+    const nextSync = async (previous) => retry(async () => {
       const node = (await rpc("hosts.list")).find(host => host.id === entry.id);
       assert.ok(node?.isOnline);
-      const { stdout } = await promisify(execFile)("docker", ["logs", "--since", new Date(previous).toISOString(), prefix + "-proxy"]);
-      const healthyPresence = stdout.trim().split("\n").flatMap(line => {
+      const { stdout, stderr } = await promisify(execFile)("docker", ["logs", "--since", new Date(upgradedAt).toISOString(), prefix + "-proxy"]);
+      recentSync = (stdout + "\n" + stderr).trim().split("\n").flatMap(line => {
         try {
-          const { request, status, ts } = JSON.parse(line);
-          return status === 200 && request?.remote_ip === subnet + "12" && request.method === "POST"
-            && request.uri === "/api/agent/presence" && ts * 1000 > previous ? [ts * 1000] : [];
+          const { request, status, ts, resp_headers } = JSON.parse(line);
+          if (request?.method !== "POST" || request.uri !== "/api/sync") return [];
+          const accepted = Object.entries(resp_headers ?? {}).some(([name, values]) =>
+            name.toLowerCase() === "x-forwardx-agent-auth-result" && values.includes("accepted"));
+          return [{ at: ts * 1000, viaProxy: request.remote_ip === subnet + "12", status, accepted }];
         } catch { return []; }
       });
-      assert.ok(healthyPresence.length > 0, "awaiting an authenticated IPv4 presence report through the persisted proxy");
-      return Math.min(...healthyPresence);
-    }, 42, 1000);
-    const reconnect = await nextHeartbeat(beforeUpgrade);
-    const ongoing = await nextHeartbeat(reconnect);
+      const accepted = recentSync.filter(row => row.at > previous && row.viaProxy && row.status === 200 && row.accepted);
+      assert.ok(accepted.length, "awaiting authenticated IPv4 control activity through the stored proxy");
+      return Math.min(...accepted.map(row => row.at));
+    }, 25, 1000);
+    let reconnect, ongoing;
+    try {
+      reconnect = await nextSync(upgradedAt);
+      ongoing = await nextSync(reconnect + 1500);
+    } catch (error) {
+      record("authenticated-control-diagnostic", { requests: recentSync.slice(-8) });
+      throw new Error(error.message + " " + JSON.stringify(recentSync.slice(-4)));
+    }
     assert.ok(docker("logs", prefix + "-management").split("\n").filter(line => line === "panel CONNECT").length >= 6);
     record("panel-and-node-upgrade-with-persisted-proxy-and-heartbeats", { previousVersion, version, reconnect, ongoing, node: entry.id });
 
