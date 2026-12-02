@@ -183,7 +183,7 @@ export const helpManual: Chapter[] = [
         steps: ["入口组是可选项，用来共享入口配置和域名，不按实时带宽选入口。出口组为隧道提供出口，固定出口直接放在隧道主机链路中。转发组用于管理转发资源及其成员。", "Po0 新测试节点使用服务商分配的内网 IPv4。先向服务商核对两端私网、允许端口和源地址要求。新建 ForwardX V1 正向隧道，填写香港侧允许连接的内网 IPv4。", "在入口用 ip -4 route get 核对实际网卡和源地址。单独验证 Agent 到主控的 IPv4 HTTPS；管理代理只传管理通信。", "通过测试规则让香港出口连接受控目标。核对目标端来源、实际出口和 Agent 在授权重启后的恢复。"],
         check: "出口端监听正确的测试端口，入口走服务商批准的网卡和源 IPv4，目标看到香港出口的来源 IPv4。",
         troubleshoot: "若系统选错源地址或服务商限制端口，先暂停。ForwardX V1 使用系统 IPv4 出口路由。现有租用线路现场参数及真实 Po0 路径仍需单独验收。",
-        commands: [{ label: "查看路由和 IPv4 套接字", text: "ip -4 address show\nread -rp '香港内网 IPv4 ' HK_IPV4; ip -4 route get "$HK_IPV4"\nsudo ss -4lntp\nsudo ss -4tn" }],
+        commands: [{ label: "查看路由和 IPv4 套接字", text: "ip -4 address show\nread -rp '香港内网 IPv4 ' HK_IPV4; ip -4 route get \"$HK_IPV4\"\nsudo ss -4lntp\nsudo ss -4tn" }],
       },
       {
         id: "passwall", title: "与 PassWall 对接",
