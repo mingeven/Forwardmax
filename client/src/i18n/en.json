@@ -5829,5 +5829,15 @@
   "配置规则": "Configured rules",
   "操作审计": "Operation audit",
   "实际出口": "Observed exit",
-  "当前连接": "Current connections"
+  "当前连接": "Current connections",
+  "入口组（可选）": "Entry group (optional)",
+  "入口组共享配置和域名，不按实时带宽分配入口。": "Entry groups share configuration and domains. Entry selection does not use live bandwidth.",
+  "请先启用 GOST，再新建端口转发": "Enable GOST before creating a port-forwarding resource",
+  "使用主机链路中的固定出口。": "Use the fixed exit in the host path.",
+  "仅使用出口组的首个可用成员，不分配到其他成员。": "Use the first available member of the exit group only.",
+  "优先使用首选出口，故障时使用其他可用成员。": "Prefer the primary exit and use other available members on failure.",
+  "新连接在可用出口之间轮流分配。": "Rotate new connections among available exits.",
+  "新连接在可用出口之间随机分配。": "Assign new connections randomly among available exits.",
+  "按客户端来源 IP 为新连接选择可用出口。": "Choose an available exit for new connections by client source IP.",
+  "优先使用近期隧道建连耗时较低的可用出口。": "Prefer available exits with lower recent tunnel connection times."
 }

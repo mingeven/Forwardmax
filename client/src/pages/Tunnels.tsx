@@ -117,7 +117,6 @@ import {
   type TunnelRelayMode,
 } from "@shared/tunnelRelay";
 import {
-  EXIT_GROUP_STRATEGY_LABELS,
   normalizeExitGroupStrategy,
 } from "@shared/exitStrategy";
 import { ContentTransition } from "@/components/ui/content-transition";
@@ -3966,7 +3965,7 @@ function TunnelsContent() {
   const canCreateTunnel = !!hosts?.length
     && hosts.length >= 2
     && (forwardProtocolSettings.forwardx !== false || enabledGostTunnelModes.length > 0 || enabledNginxTunnelModes.length > 0);
-  const canCreatePort = !!hosts?.length && allowedForwardTypes.some((type) => forwardProtocolSettings[type] !== false);
+  const canCreatePort = !!hosts?.length && allowedForwardTypes.includes("gost") && forwardProtocolSettings.gost !== false;
   const canCreateChain = !!hosts?.length && hosts.length >= 2 && availableChainForwardTypes.length > 0;
   const canCreateGroup = !!hosts?.length && hosts.length >= 1;
   const activeSectionCreatesGroup = activeSection === "ports" || activeSection === "groups" || activeSection === "entries" || activeSection === "exits";
@@ -3984,12 +3983,26 @@ function TunnelsContent() {
     : hostsQueryLoading
       ? translateText("正在加载主机列表")
       : !canCreateActive
-        ? (activeSection === "ports" ? (!hosts?.length ? translateText("至少需要 1 台主机") : translateText("暂无可用端口转发协议")) : activeSectionCreatesGroup ? translateText("至少需要 1 台主机") : translateText("当前页签缺少可用主机或转发协议"))
+        ? (activeSection === "ports" ? (!hosts?.length ? translateText("至少需要 1 台主机") : translateText("请先启用 GOST，再新建端口转发")) : activeSectionCreatesGroup ? translateText("至少需要 1 台主机") : translateText("当前页签缺少可用主机或转发协议"))
     : !canCreateTunnel && activeSection === "tunnels"
       ? translateText("暂无可用隧道协议")
       : !canCreateChain && activeSection === "chains"
         ? (availableChainForwardTypes.length === 0 ? translateText("暂无可用转发工具") : translateText("当前主机或转发工具不支持转发链"))
         : undefined;
+
+  const exitStrategy = form.exitGroupId
+    ? normalizeExitGroupStrategy(exitGroupById.get(Number(form.exitGroupId))?.exitStrategy)
+    : form.loadBalanceEnabled && form.loadBalanceExits.length > 0 ? normalizeExitGroupStrategy(form.loadBalanceStrategy) : null;
+  const exitStrategyHelp = exitStrategy === null
+    ? "使用主机链路中的固定出口。"
+    : {
+      none: "仅使用出口组的首个可用成员，不分配到其他成员。",
+      fallback: "优先使用首选出口，故障时使用其他可用成员。",
+      round_robin: "新连接在可用出口之间轮流分配。",
+      random: "新连接在可用出口之间随机分配。",
+      ip_hash: "按客户端来源 IP 为新连接选择可用出口。",
+      latency: "优先使用近期隧道建连耗时较低的可用出口。",
+    }[exitStrategy];
 
   const openCreateTypeDialog = () => {
     if (activeSectionCreatesGroup) {
@@ -4683,7 +4696,7 @@ function TunnelsContent() {
                       <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={translateText("例如: 华东-香港隧道")} />
                     </div>
                     <div className="space-y-2">
-                      <Label>{translateText("入口组")}</Label>
+                      <Label>{translateText("入口组（可选）")}</Label>
                       <Select
                         value={form.entryGroupId ? String(form.entryGroupId) : "none"}
                         disabled={isReverseTunnel(form)}
@@ -4709,6 +4722,7 @@ function TunnelsContent() {
                       <p className="text-xs text-muted-foreground">
                         {form.entryGroupId ? translateText("入口组提供入口，下方主机从中转或出口开始配置。") : translateText("未使用入口组时，下方第一台主机作为入口。")}
                       </p>
+                      <p className="text-xs text-muted-foreground">{translateText("入口组共享配置和域名，不按实时带宽分配入口。")}</p>
                     </div>
                     <div className="space-y-2">
                       <MultiHopEditor
@@ -4783,12 +4797,7 @@ function TunnelsContent() {
                           ))}
                         </SelectContent>
                       </Select>
-                      {form.exitGroupId ? (
-                        <p className="text-xs text-muted-foreground">{translateText("出口组固定为隧道出口；策略：")}{EXIT_GROUP_STRATEGY_LABELS[normalizeExitGroupStrategy(exitGroupById.get(Number(form.exitGroupId))?.exitStrategy)]}。
-                        </p>
-                      ) : (
-                        <p className="text-xs text-muted-foreground">{translateText("按出口组顺序使用成员，首个成员为主出口。")}</p>
-                      )}
+                      <p className="text-xs text-muted-foreground" data-testid="tunnel-exit-strategy-help">{translateText(exitStrategyHelp)}</p>
                     </div>
                     <div className="space-y-2">
                       <Label>{translateText("隧道类型")}</Label>
@@ -4908,7 +4917,7 @@ function TunnelsContent() {
                     </div>
                     {renderChainRuntimeOptions()}
                     <div className="space-y-2">
-                      <Label>{translateText("入口组")}</Label>
+                      <Label>{translateText("入口组（可选）")}</Label>
                       <Select
                         value={chainCreateForm.entryGroupId ? String(chainCreateForm.entryGroupId) : "none"}
                         onValueChange={(value) => setChainCreateForm((prev) => applyEntryGroupToChainCreateForm(prev, value === "none" ? null : Number(value)))}
@@ -4933,6 +4942,7 @@ function TunnelsContent() {
                       <p className="text-xs text-muted-foreground">
                         {chainCreateForm.entryGroupId ? translateText("入口组提供入口，下方主机从中转或出口开始配置。") : translateText("未使用入口组时，下方第一台主机作为入口。")}
                       </p>
+                      <p className="text-xs text-muted-foreground">{translateText("入口组共享配置和域名，不按实时带宽分配入口。")}</p>
                     </div>
                     <div className="space-y-2">
                       <Label>{translateText("链路主机顺序")}</Label>
@@ -4994,7 +5004,7 @@ function TunnelsContent() {
               <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={translateText("例如: 华东-香港隧道")} />
             </div>
             <div className="space-y-2">
-              <Label>{translateText("入口组")}</Label>
+              <Label>{translateText("入口组（可选）")}</Label>
               <Select
                 value={form.entryGroupId ? String(form.entryGroupId) : "none"}
                 disabled={isReverseTunnel(form)}
@@ -5020,6 +5030,7 @@ function TunnelsContent() {
               <p className="text-xs text-muted-foreground">
                 {form.entryGroupId ? translateText("入口组提供入口，下方主机从中转或出口开始配置。") : translateText("未使用入口组时，下方第一台主机作为入口。")}
               </p>
+              <p className="text-xs text-muted-foreground">{translateText("入口组共享配置和域名，不按实时带宽分配入口。")}</p>
             </div>
             <div className="space-y-2">
               <MultiHopEditor
@@ -5094,12 +5105,7 @@ function TunnelsContent() {
                   ))}
                 </SelectContent>
               </Select>
-              {form.exitGroupId ? (
-                <p className="text-xs text-muted-foreground">{translateText("出口组固定为隧道出口；策略：")}{EXIT_GROUP_STRATEGY_LABELS[normalizeExitGroupStrategy(exitGroupById.get(Number(form.exitGroupId))?.exitStrategy)]}。
-                </p>
-              ) : (
-                <p className="text-xs text-muted-foreground">{translateText("按出口组顺序使用成员，首个成员为主出口。")}</p>
-              )}
+              <p className="text-xs text-muted-foreground" data-testid="tunnel-exit-strategy-help">{translateText(exitStrategyHelp)}</p>
             </div>
             <div className="space-y-2">
               <Label>{translateText("隧道类型")}</Label>

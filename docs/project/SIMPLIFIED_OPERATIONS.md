@@ -100,3 +100,7 @@ GitHub Actions 使用同一源码提交的 Linux 原生 AMD64、ARM64 工件。�
 | 安装器及回滚 | 本地验证共享 Caddy 准入、SysV 启停、备份校验、恢复和代理模板失败回退。实际 VPS 的就地升级和重连时间待现场验证。 |
 
 [原始记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.318-simple-rc.e8ae3fba/native-operations.jsonl) · [原生出口组截图](https://github.com/mingeven/Forwardmax/releases/download/v2.3.318-simple-rc.e8ae3fba/native-exit-group.png) · [主机 Mbps 截图](https://github.com/mingeven/Forwardmax/releases/download/v2.3.318-simple-rc.e8ae3fba/host-live-mbps.png) · [转发监控截图](https://github.com/mingeven/Forwardmax/releases/download/v2.3.318-simple-rc.e8ae3fba/rule-live-monitoring.png)
+
+## 收尾版本操作入口
+
+v2.3.319 的主控和节点按已审核的候选发布标签升级。上文命令继续对应历史 v2.3.318 候选版。国内入口的安装、管理代理和 Po0 配置见 [国内入口与 Po0 接入](PO0_ENTRY.md)。迁移下载源、离线导入和同实例回滚见 [长期归档与离线恢复](OFFLINE_RECOVERY.md)。

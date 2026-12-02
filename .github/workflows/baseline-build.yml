@@ -601,7 +601,9 @@ jobs:
         with:
           name: tested-image-amd64
           path: ${{ runner.temp }}/native-image
-      - name: Verify native enrollment, ingress, forwarding and monitoring
+      - name: Verify finishing fixes in Chromium and in an IPv4 isolated network
+        env:
+          FORWARDMAX_PREVIOUS_IMAGE: ghcr.io/mingeven/forwardmax@sha256:31ee2c7c16849f2b3afd1a46c4eca1f4b8e63809afe65258ae90f8f7767b8e12
         run: |
           set -euo pipefail
           pnpm install --frozen-lockfile
@@ -615,6 +617,7 @@ jobs:
           fi
           evidence="$RUNNER_TEMP/native-operations"
           mkdir "$evidence"
+          docker pull "$FORWARDMAX_PREVIOUS_IMAGE"
           timeout 5m node scripts/test-simplified-operations.mjs forwardmax:ci "$GITHUB_SHA" "$evidence/native-operations.jsonl"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -825,9 +828,9 @@ jobs:
               done
               if [[ "$GITHUB_REF_NAME" == release/simplified-operations ]]; then
                 report="$RUNNER_TEMP/native-operations/native-operations.jsonl"
-                jq -es --arg source "$GITHUB_SHA" 'all(.[]; .source == $source) and any(.[]; .check == "native-operations-pass")' "$report"
+                jq -es --arg source "$GITHUB_SHA" 'all(.[]; .source == $source) and any(.[]; .check == "finishing-operations-pass")' "$report"
                 cp -- "$report" "$assets/"
-                for file in native-exit-group.png host-live-mbps.png rule-live-monitoring.png; do
+                for file in port-forward-default.png tunnel-strategy.png rule-live-monitoring.png; do
                   test -s "$RUNNER_TEMP/native-operations/$file"
                   cp -- "$RUNNER_TEMP/native-operations/$file" "$assets/"
                 done

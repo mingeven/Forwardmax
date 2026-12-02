@@ -983,7 +983,7 @@ export function ForwardGroupsContent({
       ...initial,
       groupMode: activeGroupMode,
       groupType: "host" as const,
-      forwardType: availableForwardTypes[0] || initial.forwardType,
+      forwardType: activeGroupMode === "port" ? initial.forwardType : availableForwardTypes[0] || initial.forwardType,
       domain: activeGroupMode === "failover" || activeGroupMode === "entry" ? initial.domain : "",
       recordType: activeGroupMode === "chain" || activeGroupMode === "exit" ? "A" : initial.recordType,
     });
@@ -1396,6 +1396,9 @@ export function ForwardGroupsContent({
 
   const handleSubmit = () => {
     const isPortMode = form.groupMode === "port";
+    if (isPortMode && editingId === null && forwardProtocolSettings.gost === false) {
+      return toast.error(translateText("请先启用 GOST，再新建端口转发"));
+    }
     if (isPortMode && form.isEnabled && toolPreflight.data?.some((host) => host.status === "missing")) {
       return toast.error(translateText("部分入口缺少所选转发工具，请先安装或更换工具"));
     }
@@ -1907,7 +1910,7 @@ export function ForwardGroupsContent({
                     <Button variant="ghost" size="icon" className="h-8 w-8" title={translateText("同步规则")} aria-label={translateText("同步规则")} disabled={syncMutation.isPending} onClick={() => syncMutation.mutate({ id: group.id })}>
                       <RefreshCw className="h-3.5 w-3.5" />
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(group)}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={translateText("编辑")} onClick={() => openEdit(group)}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
                     <Button
@@ -1988,7 +1991,7 @@ export function ForwardGroupsContent({
                     <Button variant="ghost" size="icon" className="h-8 w-8" title={translateText("同步规则")} aria-label={translateText("同步规则")} disabled={syncMutation.isPending} onClick={() => syncMutation.mutate({ id: group.id })}>
                       <RefreshCw className="h-3.5 w-3.5" />
                     </Button>
-                    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(group)}>
+                    <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={translateText("编辑")} onClick={() => openEdit(group)}>
                       <Pencil className="h-3.5 w-3.5" />
                     </Button>
                     <Button
@@ -2074,7 +2077,7 @@ export function ForwardGroupsContent({
                           <Button variant="ghost" size="icon" className="h-8 w-8" title={translateText("同步规则")} aria-label={translateText("同步规则")} disabled={syncMutation.isPending} onClick={() => syncMutation.mutate({ id: group.id })}>
                             <RefreshCw className="h-3.5 w-3.5" />
                           </Button>
-                          <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(group)}>
+                          <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={translateText("编辑")} onClick={() => openEdit(group)}>
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
                           <Button
@@ -2370,31 +2373,36 @@ export function ForwardGroupsContent({
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(132px,160px)_112px] sm:items-end">
                   <div className="space-y-2">
                     <Label>{translateText("转发工具")}</Label>
-                    <Select
-                      value={form.forwardType}
-                      disabled={availableForwardTypes.length === 0}
-                      onValueChange={(value) => {
-                        const forwardType = value as ForwardType;
-                        const tcpSupported = form.protocol !== "udp";
-                        setForm({
-                          ...form,
-                          forwardType,
-                          proxyProtocolReceive: tcpSupported && (forwardType === "gost" || forwardType === "realm") && form.proxyProtocolReceive,
-                          proxyProtocolSend: tcpSupported && (forwardType === "gost" || forwardType === "realm") && form.proxyProtocolSend,
-                          tcpFastOpen: false,
-                          zeroCopy: false,
-                        });
-                      }}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder={translateText("选择转发工具")} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {availableForwardTypes.map((type) => (
-                          <SelectItem key={type} value={type}>{FORWARD_TYPE_LABELS[type]}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    {isPortMode && editingId === null
+                      ? <div className="flex h-10 items-center rounded-md border border-input px-3 text-sm">{FORWARD_TYPE_LABELS.gost}</div>
+                      : (
+                        <Select
+                          value={form.forwardType}
+                          disabled={availableForwardTypes.length === 0}
+                          onValueChange={(value) => {
+                            const forwardType = value as ForwardType;
+                            const tcpSupported = form.protocol !== "udp";
+                            setForm({
+                              ...form,
+                              forwardType,
+                              proxyProtocolReceive: tcpSupported && (forwardType === "gost" || forwardType === "realm") && form.proxyProtocolReceive,
+                              proxyProtocolSend: tcpSupported && (forwardType === "gost" || forwardType === "realm") && form.proxyProtocolSend,
+                              tcpFastOpen: false,
+                              zeroCopy: false,
+                            });
+                          }}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder={translateText("选择转发工具")} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(isPortMode && !availableForwardTypes.includes(form.forwardType)
+                              ? [form.forwardType, ...availableForwardTypes] : availableForwardTypes).map((type) => (
+                              <SelectItem key={type} value={type}>{FORWARD_TYPE_LABELS[type]}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="forward-group-rate-limit">{translateText("资源限速")}</Label>

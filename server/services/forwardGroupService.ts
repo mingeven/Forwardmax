@@ -190,7 +190,7 @@ async function normalizeForwardGroupInput(input: ForwardGroupInput, userId?: num
   const runtimeConfigSupported = groupMode === "port" || groupMode === "chain" || groupMode === "failover";
   const protocol = runtimeConfigSupported ? normalizeForwardRuleProtocol(input.protocol, "both") : "both";
   const runtimeTcpOptionsSupported = runtimeConfigSupported && protocol !== "udp";
-  const forwardType = runtimeConfigSupported ? (input.forwardType || "iptables") : groupType === "tunnel" ? "gost" : "iptables";
+  const forwardType = runtimeConfigSupported ? (input.forwardType || (groupMode === "port" ? "gost" : "iptables")) : groupType === "tunnel" ? "gost" : "iptables";
   if (groupMode === "port" && input.isEnabled !== false) {
     const hosts = (await Promise.all(members.filter((member) => member.isEnabled !== false).map((member) => db.getHostById(Number(member.hostId))))).filter(Boolean);
     const message = missingPortForwardToolMessage(portForwardToolPreflight(hosts, forwardType), forwardType);
@@ -264,7 +264,7 @@ export async function createForwardGroupFromInput(input: ForwardGroupInput, user
 export async function updateForwardGroupFromInput(id: number, input: ForwardGroupInput) {
   const existing = await db.getForwardGroupById(id) as any;
   if (!existing) throw new Error("转发资源不存在");
-  const normalized = await normalizeForwardGroupInput(input, Number(existing.userId));
+  const normalized = await normalizeForwardGroupInput({ ...input, forwardType: input.forwardType ?? existing.forwardType }, Number(existing.userId));
   const desiredEnabled = !!normalized.data.isEnabled;
   const enabledChanged = !!existing.isEnabled !== desiredEnabled;
   const memberPriorityChanged = memberPrioritySignature((existing?.members || []) as ForwardGroupMemberRequest[])

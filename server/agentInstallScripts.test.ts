@@ -325,16 +325,15 @@ test("Agent upgrade config normalization preserves unknown fields and applies mi
   assert.match(normalizer, /if ! mv -f "\$TMP" "\$CONFIG_DIR\/config\.json"; then/);
 });
 
-test("Agent upgrade keeps a usable existing FXP when its asset is unavailable", () => {
+test("agent install and upgrade cannot succeed without the panel's pinned FXP", () => {
   const script = generateInstallScript("https://panel.example.com");
+  const install = scriptSection(script, "install_go_agent() {", "register_agent_once() {");
   const upgrade = scriptSection(script, "do_upgrade() {", "# ============ 入口 ============");
-
-  assert.match(
-    upgrade,
-    /if ! RELEASE_VERSION="\$FXP_RELEASE_VERSION" download_release_binary "forwardx-fxp-linux-\$\{GO_ARCH\}" "\$FXP_BIN" "ForwardX FXP" "0"; then/,
-  );
-  assert.match(upgrade, /保留可用的旧 FXP/);
-  assert.doesNotMatch(upgrade, /download_release_binary "forwardx-fxp-linux-\$\{GO_ARCH\}" "\$FXP_BIN" "ForwardX FXP" "0" \|\| true/);
+  const stagedDownload = upgrade.indexOf('"$FXP_CANDIDATE" "ForwardX FXP"');
+  assert.match(install, /download_release_binary "forwardx-fxp-linux-\$\{GO_ARCH\}" "\$FXP_BIN" "ForwardX FXP" "0"; then\n.*安装中止.*\n    return 1/);
+  assert.ok(stagedDownload >= 0 && stagedDownload < upgrade.indexOf("save_agent_upgrade"));
+  assert.match(upgrade, /"\$FXP_CANDIDATE" "ForwardX FXP" "0"; then\n.*\n.*升级中止.*\n    return 1/);
+  assert.match(upgrade, /mv -f "\$FXP_CANDIDATE" "\$FXP_BIN"/);
 });
 
 test("gost runtime upgrades validate a same-directory candidate before replacement", () => {

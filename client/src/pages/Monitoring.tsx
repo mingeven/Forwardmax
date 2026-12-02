@@ -7,19 +7,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { trpc } from "@/lib/trpc";
 import { downloadTextFile } from "@/lib/fileDownload";
 import { getFormatLocale, t } from "@/i18n";
-import { monitoringMarks, monitoringMbps, monitoringPages, type MonitoringPage } from "@shared/monitoring";
+import { monitoringMbps, monitoringPages, type MonitoringPage } from "@shared/monitoring";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 
 type Snapshot = inferRouterOutputs<AppRouter>["monitoring"]["snapshot"];
 type Host = Snapshot["overviewHosts"][number];
 type Rule = Snapshot["rules"][number];
-type Business = Snapshot["businesses"][number];
 const statusLabels: Record<string, string> = {
   fresh: "已测量", stale: "数据过期", baseline: "等候第二个样本", missing: "数据不足",
   disabled: "已停用", offline: "离线", ambiguous: "计量归属待确认", unsupported: "暂不支持",
@@ -168,61 +165,6 @@ function Empty() {
   return <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{t("没有匹配的数据")}</div>;
 }
 
-function BusinessEditor({ business, rules, onClose }: { business?: Business; rules: Rule[]; onClose: () => void }) {
-  const [name, setName] = useState(business?.name ?? "");
-  const [code, setCode] = useState(business?.code ?? "");
-  const [studio, setStudio] = useState(business?.studio ?? "");
-  const [notes, setNotes] = useState(business?.notes ?? "");
-  const [normal, setNormal] = useState(business?.normalMbps?.toString() ?? "");
-  const [peak, setPeak] = useState(business?.peakMbps?.toString() ?? "");
-  const [priority, setPriority] = useState(business?.priority ?? 0);
-  const [enabled, setEnabled] = useState(business?.enabled ?? true);
-  const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState(() => new Set(business ? rules.filter(row => row.business?.id === business.id).map(row => row.id) : []));
-  const utils = trpc.useUtils();
-  const save = trpc.monitoring.saveBusiness.useMutation({ onSuccess: () => { void utils.monitoring.snapshot.invalidate(); onClose(); } });
-  const pickable = rules.filter(rule => (!rule.business || rule.business.id === business?.id)
-    && rule.name.toLowerCase().includes(query.trim().toLowerCase()));
-  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-    <DialogContent className="max-h-[82dvh] overflow-y-auto sm:max-w-xl">
-      <DialogHeader><DialogTitle>{t(business ? "编辑主播业务" : "新增主播业务")}</DialogTitle>
-        <DialogDescription>{t("每条逻辑规则只绑定一个业务。未绑定规则仍可监控。")}</DialogDescription></DialogHeader>
-      <form className="space-y-3" onSubmit={event => {
-        event.preventDefault();
-        save.mutate({ id: business?.id, name, code, studio, notes, normalMbps: normal ? Number(normal) : null,
-          peakMbps: peak ? Number(peak) : null, priority, enabled, ruleIds: [...selected] });
-      }}>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Label className="space-y-1">{t("主播或业务名称")}<Input required value={name} maxLength={128} onChange={e => setName(e.target.value)} /></Label>
-          <Label className="space-y-1">{t("业务编号")}<Input required value={code} maxLength={64} onChange={e => setCode(e.target.value)} /></Label>
-          <Label className="space-y-1">{t("工作室")}<Input value={studio} maxLength={128} onChange={e => setStudio(e.target.value)} /></Label>
-          <Label className="space-y-1">{t("备注")}<Input value={notes} maxLength={1024} onChange={e => setNotes(e.target.value)} /></Label>
-          <Label className="space-y-1">{t("正常参考带宽")}<Input type="number" min="0.01" step="any" value={normal} onChange={e => setNormal(e.target.value)} /></Label>
-          <Label className="space-y-1">{t("高峰参考带宽")}<Input type="number" min="0.01" step="any" value={peak} onChange={e => setPeak(e.target.value)} /></Label>
-          <Label className="space-y-1">{t("优先级")}<Input type="number" min={0} max={100} value={priority} onChange={e => setPriority(Number(e.target.value))} /></Label>
-          <Label className="flex items-center gap-2"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />{t("业务启用")}</Label>
-        </div>
-        <Input placeholder={t("搜索关联规则")} aria-label={t("搜索关联规则")} value={query} onChange={e => setQuery(e.target.value)} />
-        <div className="max-h-36 space-y-2 overflow-y-auto rounded-lg border p-2.5">
-          {pickable.slice(0, 150).map(rule => <Label className="flex items-center gap-2" key={rule.id}>
-            <input type="checkbox" checked={selected.has(rule.id)} onChange={event => {
-              setSelected(current => {
-                const next = new Set(current);
-                if (event.target.checked) next.add(rule.id);
-                else next.delete(rule.id);
-                return next;
-              });
-            }} />{rule.name}
-          </Label>)}
-          {!pickable.length && <p className="text-xs text-muted-foreground">{t("没有匹配的数据")}</p>}
-        </div>
-        {save.error && <p role="alert" className="text-sm text-destructive">{save.error.message}</p>}
-        <Button type="submit" size="sm" disabled={save.isPending || selected.size > 100}>{t("保存业务")}</Button>
-      </form>
-    </DialogContent>
-  </Dialog>;
-}
-
 const hourOptions = [[0, "60 秒"], [1 / 6, "10 分钟"], [1, "1 小时"], [24, "24 小时"], [168, "7 天"], [720, "30 天"]] as const;
 function RuleDetail({ rule, hostName, linkName }: { rule: Rule; hostName: (id: number) => string; linkName: (id: number) => string }) {
   const [hours, setHours] = useState<typeof hourOptions[number][0]>(0);
@@ -291,14 +233,9 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
   const [observedExitsOnly, setObservedExitsOnly] = useState(false);
   const [link, setLink] = useState("");
   const [page, setPage] = useState(0);
-  const [editing, setEditing] = useState<Business | "new" | null>(null);
-  const [message, setMessage] = useState("");
-  const broadcast = trpc.monitoring.markBusiness.useMutation({ onSuccess: () => setMessage(t("已记录业务标记")), onError: e => setMessage(e.message) });
   const hostName = (id: number) => data.hosts.find(host => host.id === id)?.name ?? `#${id}`;
   const linkName = (id: number) => data.links.find(row => row.id === id)?.name ?? `#${id}`;
   const business = data.businesses.find(row => row.id === focus.businessId);
-  // Fetch unfiltered logical rule candidates only while editing a business.
-  const editorRules = trpc.monitoring.snapshot.useQuery({ view: "rules" }, { enabled: editing !== null, staleTime: 10_000 });
   const rank = (row: Rule) => sort === "upload" ? row.rx ?? -1 : sort === "download" ? row.tx ?? -1
     : row.rx === null ? -1 : row.rx + (row.tx ?? 0);
   const needle = search.trim().toLowerCase();
@@ -314,15 +251,6 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
     {business && <Card><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
       <div><h2 className="font-semibold">{business.name} · {business.code}</h2>
         <p className="mt-1 text-xs text-muted-foreground">{business.studio || "—"} · {t("正常参考带宽")} {mbps(business.normalMbps)} · {t("高峰参考带宽")} {mbps(business.peakMbps)}</p></div>
-      <div className="flex flex-wrap gap-2">
-        <select className={control} aria-label={t("人工业务标记")} value="" disabled={broadcast.isPending} onChange={event => {
-          if (event.target.value) broadcast.mutate({ businessId: business.id, type: event.target.value as keyof typeof marks });
-        }}>
-          <option value="">{t("人工业务标记")}</option>{monitoringMarks.map(mark => <option key={mark} value={mark}>{t(marks[mark])}</option>)}
-        </select>
-        <Button variant="outline" size="sm" onClick={() => setEditing(business)}>{t("编辑主播业务")}</Button>
-      </div>
-      {message && <span role="status" className="text-xs text-muted-foreground">{message}</span>}
     </CardContent></Card>}
     {detail && <RuleDetail key={detail.id} rule={detail} hostName={hostName} linkName={linkName} />}
     <div className="flex flex-wrap gap-2.5">
@@ -340,7 +268,6 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
         </select>)}
       {exit && <label className="flex items-center gap-2 px-2 text-sm"><input type="checkbox" checked={observedExitsOnly}
         onChange={event => { setObservedExitsOnly(event.target.checked); setPage(0); }} />{t("仅实测 TCP 出口")}</label>}
-      <Button size="sm" className="ml-auto" onClick={() => setEditing("new")}>{t("新增主播业务")}</Button>
     </div>
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       {focus.hostId && <Badge variant="outline">{hostName(focus.hostId)}</Badge>}
@@ -355,8 +282,8 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
         <tbody>
           {rows.slice(currentPage * 24, currentPage * 24 + 24).map(rule => <tr key={rule.id} className="border-t">
             <td className="px-3 py-2.5">
-              {rule.business && <Link className="block text-xs text-primary hover:underline" href={monitorLink("rules", { businessId: rule.business.id })}>{rule.business.name}</Link>}
               <Link className="font-medium hover:underline" href={monitorLink("rules", { ruleId: rule.id })}>{rule.name}</Link>
+              {rule.business && <Link className="block text-xs text-muted-foreground hover:underline" href={monitorLink("rules", { businessId: rule.business.id })}>{rule.business.name}</Link>}
             </td>
             <td className="px-3 py-2.5">
               {rule.observedEntry ? <Link className="text-primary hover:underline" href={monitorLink("hosts", { hostId: rule.observedEntry })}>{hostName(rule.observedEntry)}</Link> : "—"}
@@ -383,8 +310,6 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
       <Button size="sm" variant="outline" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>{t("上一页")}</Button>
       <Button size="sm" variant="outline" disabled={(currentPage + 1) * 24 >= rows.length} onClick={() => setPage(currentPage + 1)}>{t("下一页")}</Button>
     </div>}</Card> : <Empty />}
-    {editing && editorRules.data && <BusinessEditor business={editing === "new" ? undefined : editing} rules={editorRules.data.rules} onClose={() => setEditing(null)} />}
-    {editing && !editorRules.data && <p role="status" className="text-sm text-muted-foreground">{editorRules.error?.message ?? t("加载中")}</p>}
   </>;
 }
 

@@ -290,7 +290,7 @@ wait_ingress() {
 }
 
 backup_stopped() {
-  local path
+  local path old_id
   local -a files=(data.tar image lab.env)
   path="$(mktemp -d "$lab/backups/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")" || return 1
   if ! tar -C "$lab" -cf "$path/data.tar" data ||
@@ -299,10 +299,11 @@ backup_stopped() {
     return 1
   fi
   if [[ "${FORWARDMAX_SAVE_ROLLBACK_IMAGE:-0}" == 1 ]]; then
-    local old_id
     old_id="$("${docker_cli[@]}" image inspect --format '{{.Id}}' "$image")" || return 1
+    [[ "$old_id" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+    printf '%s\n' "$old_id" > "$path/image-id" || return 1
     "${docker_cli[@]}" image save "$old_id" | gzip -1 > "$path/previous-image.tar.gz" || return 1
-    files+=(previous-image.tar.gz)
+    files+=(image-id previous-image.tar.gz)
   fi
   (cd "$path" && sha256sum "${files[@]}" > SHA256SUMS) || return 1
   printf '%s\n' "$path"
@@ -316,6 +317,7 @@ verify_backup() {
 
 restore_stopped() {
   local path="$1" scratch original previous_image="$image"
+  local restored_image="${2:-$(<"$path/image")}"
   scratch="$(mktemp -d "$lab/.restore.XXXXXX")" || return 1
   original="$scratch/previous-data"
   if ! tar -xf "$path/data.tar" -C "$scratch" || [[ ! -d "$scratch/data" ]]; then
@@ -327,7 +329,7 @@ restore_stopped() {
     mv -T -- "$original" "$lab/data"
     return 1
   fi
-  image="$(<"$path/image")"
+  image="$restored_image"
   if ! write_state; then
     mv -T -- "$lab/data" "$scratch/data"
     mv -T -- "$original" "$lab/data"
@@ -555,17 +557,23 @@ case "$action" in
     [[ "$2" =~ ^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9]{6}$ ]] || fail "Use the backup ID reported by backup or upgrade."
     path="$lab/backups/$2"
     verify_backup "$path" || fail "Backup checksum check failed."
+    restored_image="$(<"$path/image")"
     if [[ -f "$path/previous-image.tar.gz" ]] &&
-       ! "${docker_cli[@]}" image inspect "$(<"$path/image")" >/dev/null 2>&1; then
+       ! "${docker_cli[@]}" image inspect "$restored_image" >/dev/null 2>&1; then
       "${docker_cli[@]}" image load --input "$path/previous-image.tar.gz"
+      if [[ -f "$path/image-id" ]]; then
+        (cd "$path" && grep -Eq '^[a-f0-9]{64}  image-id$' SHA256SUMS) || fail "Backup image ID has no verified checksum."
+        restored_image="$(<"$path/image-id")"
+        [[ "$restored_image" =~ ^sha256:[a-f0-9]{64}$ ]] || fail "Backup image ID is invalid."
+      fi
     fi
-    check_image "$(<"$path/image")" || fail "Backup image failed platform validation."
+    check_image "$restored_image" || fail "Backup image failed platform validation."
     # A backup can contain a fresh database. Restore under the setup allowlist.
     allowed="$admin"
     write_state
     "${compose[@]}" up -d https
     "${compose[@]}" stop panel
-    restore_stopped "$path"
+    restore_stopped "$path" "$restored_image"
     "${compose[@]}" up -d panel
     wait_panel ready
     printf 'Restored under the administrator IPv4 restriction. Verify HTTPS, data and Agent reconnection.\n'

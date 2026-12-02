@@ -2,6 +2,14 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.319] - 2026-12-02
+
+- Use GOST defaults for new direct-forwarding resources and preserve existing tools.
+- List rules directly in monitoring and explain the selected native exit strategy.
+- Stop node installation or upgrade when the matching FXP component is unavailable.
+- Document private-network entry deployment and offline recovery.
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.318] - 2026-12-01
 
 - Admit authenticated node traffic after setup while preserving the administrator access policy.

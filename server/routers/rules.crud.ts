@@ -1004,7 +1004,7 @@ export const crudRulesRouter = router({
       personalGroupIds: personalRuleGroupIdsSchema.optional(),
       hostId: z.number().optional(),
       name: z.string().min(1).max(128),
-      forwardType: forwardTypeSchema.default("iptables"),
+      forwardType: forwardTypeSchema.default("gost"),
       protocol: z.enum(["tcp", "udp", "both"]).default("both"),
       gostMode: z.enum(["direct", "reverse"]).default("direct"),
       gostRelayHost: z.string().max(128).nullable().optional(),

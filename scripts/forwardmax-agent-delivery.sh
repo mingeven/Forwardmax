@@ -32,6 +32,13 @@ download_verified() {
     fail "Installer checksum does not match: $file"
   bash -n "$work/$file"
 }
+# Use the same management-only proxy for the first script fetch and installer.
+CONFIG_DIR=/etc/forwardx/agent
+LEGACY_CONFIG_DIR=/etc/forwardx-agent
+source "$(dirname -- "${BASH_SOURCE[0]}")/agent-proxy.sh"
+proxy_action=upgrade
+if [[ "$action" == enroll ]]; then proxy_action=install; fi
+fwx_agent_proxy_args "$proxy_action" || fail 'Cannot configure the Agent management proxy.'
 export PANEL_URL="$panel" FORWARDX_AGENT_RELEASE_VERSION="$version"
 if [[ "$action" == upgrade ]]; then
   config=/etc/forwardx/agent/config.json

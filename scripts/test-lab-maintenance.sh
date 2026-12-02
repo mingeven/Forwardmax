@@ -32,6 +32,7 @@ write_state() {
 
 backup="$(backup_stopped)"
 verify_backup "$backup"
+grep -Fxq "$old_image" "$backup/image-id"
 grep -Fxq 'original panel configuration' "$backup/lab.env"
 gzip -dc -- "$backup/previous-image.tar.gz" | grep -Fxq "image archive $old_image"
 printf 'new data\n' > "$lab/data/forwardx.db"

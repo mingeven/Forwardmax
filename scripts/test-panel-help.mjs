@@ -13,6 +13,7 @@ assert.ok(image && evidence, "supply the reviewed image and screenshot directory
 const profile = mkdtempSync(join(tmpdir(), "fmx-help-chrome-"));
 const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", timeout: 30_000 }).trim();
 const id = "fmx-help-" + randomBytes(6).toString("hex");
+const finishing = process.env.FORWARDMAX_BROWSER_FINISH;
 const admin = nativeOrigin ? JSON.parse(process.env.FORWARDMAX_BROWSER_FIXTURE_ADMIN)
   : { username: "help-admin@fixture.invalid", password: randomBytes(21).toString("hex") };
 const reader = { username: "help-reader@fixture.invalid", password: randomBytes(21).toString("hex") };
@@ -116,13 +117,35 @@ try {
     writeFileSync(join(evidence, name), Buffer.from(data, "base64"));
   }
 
+  const button = (caption, scope = "document") =>
+    `[...${scope}.querySelectorAll('button')].find(item => item.checkVisibility() && !item.disabled && item.textContent.trim() === ${JSON.stringify(caption)})`;
+  const dialog = `document.querySelector('[role="dialog"]')`;
+  const field = (caption, selector) =>
+    `[...${dialog}.querySelectorAll('label')].find(label => label.textContent.trim() === ${JSON.stringify(caption)}).parentElement.querySelector(${JSON.stringify(selector)})`;
+  async function click(expression) {
+    await eventually(`!!(${expression})?.checkVisibility()`);
+    const { x, y } = await evaluate(`(() => { const target = ${expression}; target.scrollIntoView({block:'nearest'}); const r = target.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2}; })()`);
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+  }
+  async function choose(caption, value) {
+    await click(field(caption, 'button[role="combobox"]'));
+    await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.includes(${JSON.stringify(value)}))`);
+    await eventually(`!document.querySelector('[role="listbox"]')`);
+  }
+  async function nameResource(value) {
+    await evaluate(`${field("端口转发名称", "input")}.focus(); ${field("端口转发名称", "input")}.select()`);
+    await send("Input.insertText", { text: value });
+  }
+
   await send("Page.enable");
   await send("Network.enable");
   // Page rendering and interactions must work while external HTTPS is blocked.
   await send("Network.setBlockedURLs", { urls: ["https://*"] });
   if (!nativeOrigin) await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   await send("Page.addScriptToEvaluateOnNewDocument", {
-    source: "if (!localStorage.getItem('forwardx-theme')) localStorage.setItem('forwardx-theme','light');",
+    source: "if (!localStorage.getItem('forwardx-theme')) localStorage.setItem('forwardx-theme','light');" +
+      (finishing ? "localStorage.setItem('forwardx.language','zh-CN');" : ""),
   });
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 980, deviceScaleFactor: 1, mobile: false });
 
@@ -131,7 +154,50 @@ try {
   await eventually(`location.pathname === "/login" && !document.querySelector("[data-help-center]")`);
   assert.equal(await signIn(admin), "admin");
 
-  if (nativeOrigin) {
+  if (finishing === "create") {
+    stage = "create GOST using the actual port forwarding form";
+    await visit("/tunnels?tab=ports");
+    await click(button("新增"));
+    await nameResource("验收 · 浏览器新增端口转发");
+    await choose("所属主机", "exit-a");
+    await choose("所属主机", "entry");
+    await eventually(`!![...${dialog}.querySelectorAll('label')].find(label => label.textContent === '转发工具' && label.parentElement.textContent.includes('GOST') && !label.parentElement.querySelector('[role="combobox"]'))`);
+    assert.equal(await evaluate(`${field("资源限速", "input")}.value`), "0");
+    assert.equal(await evaluate(`${field("流量倍率", "input")}.value`), "1");
+    await click(`[...${dialog}.querySelectorAll('button')].find(button => button.textContent.includes('高级设置'))`);
+    await eventually(`[...${dialog}.querySelectorAll('label')].filter(label => /[收送] PROXY/.test(label.textContent)).map(label => label.querySelector('button').getAttribute('aria-checked')).join('/') === 'false/false'`);
+    await evaluate(`${field("端口转发名称", "input")}.parentElement.scrollIntoView({block:'start'})`);
+    await screenshot("port-forward-default.png");
+    await click(button("创建", dialog));
+    await eventually(`!${dialog} && document.body.innerText.includes("验收 · 浏览器新增端口转发")`);
+
+    stage = "edit legacy Realm using the browser without changing the tool or PROXY";
+    await click(`document.querySelector('button[aria-label="列表视图"]')`);
+    await click(`[...document.querySelectorAll('tr')].find(row => row.checkVisibility() && row.textContent.includes("验收旧 Realm 资源"))?.querySelector('button[aria-label="编辑"]')`);
+    assert.equal(await evaluate(`${field("资源限速", "input")}.value`), "13");
+    assert.equal(await evaluate(`${field("流量倍率", "input")}.value`), "1.25");
+    await nameResource("验收旧 Realm 资源（已编辑）");
+    await click(button("保存", dialog));
+    await eventually(`!${dialog} && document.body.innerText.includes("验收旧 Realm 资源（已编辑）")`);
+
+    stage = "check strategy-dependent tunnel form guidance";
+    await visit("/tunnels?tab=tunnels");
+    await click(button("新增"));
+    const hasGuidance = text => `[...document.querySelectorAll('[data-testid="tunnel-exit-strategy-help"]')].some(el => el.checkVisibility() && el.textContent.includes(${JSON.stringify(text)}))`;
+    await eventually(hasGuidance("使用主机链路中的固定出口"));
+    await eventually(`document.body.innerText.includes('入口组（可选）') && document.body.innerText.includes('不按实时带宽分配入口')`);
+    await choose("出口组", "原生出口轮询验收");
+    await eventually(hasGuidance("新连接在可用出口之间轮流分配"));
+    await screenshot("tunnel-strategy.png");
+    await choose("出口组", "验收主备组");
+    await eventually(hasGuidance("优先使用首选出口，故障时使用其他可用成员"));
+  } else if (finishing === "monitor") {
+    stage = "verify automatic rule visibility and hidden manual business actions";
+    await visit("/monitoring/rules");
+    await eventually(`document.body.innerText.includes("验收 · 规则自动监控") && document.body.innerText.includes("Mbps")`);
+    assert.equal(await evaluate(`[...document.querySelectorAll('button')].some(item => item.checkVisibility() && /新增主播业务|绑定业务|编辑业务|业务优先级/.test(item.textContent + ' ' + (item.title || '')))`), false);
+    await screenshot("rule-live-monitoring.png");
+  } else if (nativeOrigin) {
     stage = "native exit, host bandwidth and rule monitoring screenshots";
     await visit("/tunnels?tab=exits");
     await eventually(`document.body.innerText.includes("原生出口轮询验收") && Array.from(document.querySelectorAll('button')).some(button => /复制部署命令|Copy deployment command/.test(button.textContent))`);

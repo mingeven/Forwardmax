@@ -23,7 +23,7 @@ if [[ "$EXIT_GROUP_ID" != 0 && "$PANEL_URL" != https://* ]]; then echo '[错误]
 shift
 fwx_agent_proxy_args install "$@" || exit 1
 if ! command -v jq >/dev/null 2>&1; then
-  if command -v apt-get >/dev/null 2>&1; then apt-get update && apt-get install -y jq
+  if command -v apt-get >/dev/null 2>&1; then apt-get -o Acquire::ForceIPv4=true update && apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends jq
   elif command -v apk >/dev/null 2>&1; then apk add --no-cache jq
   elif command -v dnf >/dev/null 2>&1; then dnf install -y jq
   elif command -v yum >/dev/null 2>&1; then yum install -y jq

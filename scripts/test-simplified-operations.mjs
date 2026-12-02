@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -23,6 +23,10 @@ const origin = "https://panel.fixture.invalid:4443";
 const secret = randomBytes(32).toString("hex");
 const admin = { username: "operations@fixture.invalid", password: randomBytes(24).toString("hex") };
 const version = JSON.parse(readFileSync("package.json")).version;
+const previousImage = process.env.FORWARDMAX_PREVIOUS_IMAGE;
+const previousVersion = "2.3.318";
+const managementProxy = "http://" + subnet + "12:3128";
+const panelData = prefix + "-data";
 let cookie = "";
 let stage = "IPv4 network setup";
 let held, traffic;
@@ -58,13 +62,14 @@ function publicStatus(path) {
     "--resolve", "panel.fixture.invalid:4443:" + subnet + "11", "--max-time", "5",
     "--output", "/dev/null", "--write-out", "%{http_code}", origin + path], { encoding: "utf8" }));
 }
-async function install(name, ip, key, groupId = 0, configureFixturePorts = true) {
+async function install(name, ip, key, groupId = 0, configureFixturePorts = true, viaProxy = false) {
   stage = "install " + name + " over IPv4 HTTPS";
   const instance = container(name, ip, ["--entrypoint", "/bin/sleep"], nodeImage, ["infinity"]);
   docker("cp", join(fixture, "cert.pem"), instance + ":/usr/local/share/ca-certificates/panel-fixture.crt");
   docker("exec", instance, "update-ca-certificates");
   await new Promise((resolve, reject) => {
-    const child = execFile("docker", ["exec", "-i", "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + version,
+    const child = execFile("docker", ["exec", "-i", "-e", "PANEL_URL=" + origin, "-e", "FORWARDX_AGENT_RELEASE_VERSION=" + (previousImage ? previousVersion : version),
+      ...(viaProxy ? ["-e", "FORWARDX_AGENT_PROXY=" + managementProxy, "-e", "https_proxy=" + managementProxy] : []),
       "-e", "FORWARDMAX_EXIT_GROUP_ID=" + groupId, "-e", "FORWARDMAX_NATIVE_EXIT_GROUP=" + Number(groupId > 0),
       instance, "bash", "-euc", 'IFS= read -r key; curl -q -4fsS --proto "=https" "$PANEL_URL/api/agent/discovery.sh" -o /tmp/discovery.sh; bash /tmp/discovery.sh "$key"'],
     { encoding: "utf8", timeout: 45_000 }, (error, stdout, stderr) => {
@@ -175,15 +180,18 @@ async function samplePeers(port, expected) {
 try {
   docker("network", "create", "--internal", "--subnet", subnet + "0/24", network);
   assert.equal(docker("network", "inspect", "--format", "{{.Internal}}/{{.EnableIPv6}}", network), "true/false");
-  const panel = container("panel", 10, ["--network-alias", "panel", "-e", "DATABASE_TYPE=sqlite",
-    "-e", "FORWARDX_TRUST_PROXY=1"], image);
-  assert.equal(docker("inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', panel), source);
+  const panelFlags = ["--network-alias", "panel", "-e", "DATABASE_TYPE=sqlite", "-e", "FORWARDX_TRUST_PROXY=1",
+    ...previousImage ? ["-v", panelData + ":/data"] : []];
+  const panel = container("panel", 10, panelFlags, previousImage || image);
+  const revision = '{{index .Config.Labels "org.opencontainers.image.revision"}}';
+  assert.equal(docker("inspect", "--format", revision, panel), previousImage ? "e8ae3fba6a3f11768bf2488687d5a99f8dcd6371" : source);
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
     "-subj", "/CN=panel.fixture.invalid", "-addext", "subjectAltName=DNS:panel.fixture.invalid",
     "-keyout", join(fixture, "key.pem"), "-out", join(fixture, "cert.pem")], { stdio: "ignore" });
   writeFileSync(join(fixture, "Caddyfile"), readFileSync("deploy/lab-panel.shared.Caddyfile", "utf8") + `
 https://panel.fixture.invalid:4443 {
   tls /fixture/cert.pem /fixture/key.pem
+  ${previousImage ? "@direct_entry remote_ip 203.0.113.21\n  respond @direct_entry 403" : ""}
   reverse_proxy 127.0.0.1:8080 {
     header_up X-Forwarded-For {http.request.remote.host}
     header_up X-Forwardmax-Proxy-Token {$LAB_PROXY_TOKEN}
@@ -214,7 +222,25 @@ https://panel.fixture.invalid:4443 {
   const ordinary = await post("agentTokens.configureDiscovery", {});
   const { id: groupId } = await post("forwardGroups.create", { name: "原生出口轮询验收", groupType: "host", groupMode: "exit", members: [] });
   const group = await post("agentTokens.configureDiscovery", { exitGroupId: groupId, nativeExitGroup: true });
-  const entry = await install("entry", 21, ordinary.key);
+  if (previousImage) {
+    stage = "start IPv4 management proxy scoped to the fixture panel";
+    container("management", 12, [], image, ["node", "-e", String.raw`
+      const proxy = require('node:http').createServer();
+      proxy.on('connect', (request, client, head) => {
+        client.on('error', () => {});
+        if (request.url !== 'panel.fixture.invalid:4443') return client.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+        const panel = require('node:net').connect({host: '${subnet}11', port: 4443, family: 4}, () => {
+          console.log('panel CONNECT');
+          client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+          if (head.length) panel.write(head);
+          client.pipe(panel).pipe(client);
+        });
+        panel.on('error', () => client.destroy());
+        client.on('close', () => panel.destroy());
+      });
+      proxy.listen(3128, '${subnet}12');`]);
+  }
+  const entry = await install("entry", 21, ordinary.key, 0, true, !!previousImage);
   // An internal bridge deliberately has no default route for the Agent to
   // use as a NIC hint. Select the real interface carrying the fixture IPv4.
   const interfaces = JSON.parse(docker("exec", entry.instance, "ip", "-4", "-j", "addr"));
@@ -222,6 +248,129 @@ https://panel.fixture.invalid:4443 {
   assert.ok(businessNIC, "the fixture entry must own a concrete IPv4 interface");
   await post("monitoring.capacity", { hostId: entry.id, config: { interface: businessNIC } });
   const first = await install("exit-a", 22, group.key, groupId);
+  if (previousImage) {
+    stage = "prove no direct GitHub or direct management and inspect installed components";
+    const shell = (...args) => docker("exec", entry.instance, ...args);
+    const conf = "/etc/forwardx/agent/config.json";
+    const installed = shell("sha256sum", "/usr/local/bin/forwardx-agent", "/usr/local/bin/forwardx-fxp",
+      "/usr/local/bin/forwardx-runtime", "/etc/forwardx/agent/installation.json");
+    docker("exec", entry.instance, "bash", "-euc", `! curl -q -4fsS --noproxy '*' --max-time 3 https://github.com/ -o /dev/null
+      test "$(curl -q -4sS --noproxy '*' --max-time 3 -o /dev/null -w '%{http_code}' ${origin}/api/agent/install.sh)" = 403
+      ! command -v realm
+      test ! -e /usr/local/bin/forwardx-nginx
+      test ! -e /usr/local/bin/mimic`);
+    assert.equal(shell("jq", "-er", ".proxyUrl", conf), managementProxy);
+    assert.equal(shell("stat", "-c", "%a", conf), "600");
+    record("entry-install-without-github-and-with-required-management-proxy", { panelVersion: previousVersion, node: entry.id });
+    stage = "upgrade the disposable SQLite panel using the verified revision";
+    docker("stop", panel);
+    docker("rm", panel);
+    nodes.splice(nodes.indexOf(panel), 1);
+    const upgraded = container("panel", 10, panelFlags, image);
+    assert.equal(docker("inspect", "--format", revision, upgraded), source);
+    await retry(() => rpc("setup.status"), 30, 400);
+    await post("auth.login", admin);
+    assert.equal(publicStatus("/api/agent/install.sh"), 200);
+    for (const arch of ["amd64", "arm64"]) {
+      for (const component of ["agent", "fxp", "runtime"]) {
+        assert.equal(publicStatus(`/api/agent/assets/v${version}/forwardx-${component}-linux-${arch}.sha256`), 200);
+      }
+    }
+    stage = "required FXP missing during node upgrade";
+    const installerText = execFileSync("curl", ["-q", "-4fsS", "--cacert", join(fixture, "cert.pem"),
+      "--resolve", "panel.fixture.invalid:4443:" + subnet + "11", origin + "/api/agent/install.sh"]);
+    const installerSha = createHash("sha256").update(installerText).digest("hex");
+    docker("cp", "scripts/agent-proxy.sh", entry.instance + ":/tmp/agent-proxy.sh");
+    docker("cp", "scripts/forwardmax-agent-delivery.sh", entry.instance + ":/tmp/forwardmax-agent-delivery.sh");
+    const upgradeNode = () => promisify(execFile)("docker",
+      ["exec", entry.instance, "bash", "/tmp/forwardmax-agent-delivery.sh", "upgrade", origin, version, installerSha],
+      { encoding: "utf8", timeout: 45_000 });
+    const fxpAsset = "/app/dist/agent/forwardx-fxp-linux-amd64";
+    docker("exec", "-u", "0", upgraded, "mv", fxpAsset, fxpAsset + ".unavailable");
+    try {
+      const failure = await upgradeNode().then(() => null, error => error);
+      assert.ok(failure && /主控未能提供匹配的 FXP/.test(failure.stdout), "missing FXP must abort the upgrade");
+      assert.equal(shell("sha256sum", "/usr/local/bin/forwardx-agent", "/usr/local/bin/forwardx-fxp",
+        "/usr/local/bin/forwardx-runtime", "/etc/forwardx/agent/installation.json"), installed);
+      shell("/etc/init.d/forwardx-agent", "status");
+    } finally {
+      docker("exec", "-u", "0", upgraded, "mv", fxpAsset + ".unavailable", fxpAsset);
+    }
+    record("missing-core-fxp-upgrade-preserved-installed-node");
+    stage = "upgrade node through persisted proxy and observe fresh authenticated heartbeats";
+    const beforeUpgrade = Date.now();
+    const identity = shell("sha256sum", "/etc/forwardx/agent/installation.json");
+    const refreshed = await upgradeNode();
+    assert.ok(refreshed.stdout.includes("Release v" + version) && refreshed.stdout.includes("升级完成"));
+    assert.equal(shell("sha256sum", "/etc/forwardx/agent/installation.json"), identity);
+    assert.equal(shell("jq", "-er", ".proxyUrl", conf), managementProxy);
+    assert.equal(shell("stat", "-c", "%a", conf), "600");
+    shell("/etc/init.d/forwardx-agent", "status");
+    const nextHeartbeat = async (previous) => retry(async () => {
+      const node = (await rpc("hosts.list")).find(host => host.id === entry.id);
+      const receivedAt = node?.connectionStats?.receivedAt;
+      assert.ok(node?.isOnline && receivedAt > previous);
+      return receivedAt;
+    }, 42, 1000);
+    const reconnect = await nextHeartbeat(beforeUpgrade);
+    const ongoing = await nextHeartbeat(reconnect);
+    assert.ok(docker("logs", prefix + "-management").split("\n").filter(line => line === "panel CONNECT").length >= 6);
+    record("panel-and-node-upgrade-with-persisted-proxy-and-heartbeats", { previousVersion, version, reconnect, ongoing, node: entry.id });
+
+    stage = "prepare focused browser and private IPv4 forwarding fixtures";
+    const member = hostId => ({ memberType: "host", hostId });
+    await post("forwardGroups.create", { name: "验收主备组", groupType: "host", groupMode: "exit", exitStrategy: "fallback",
+      members: [member(first.id)] });
+    const legacy = await post("forwardGroups.create", { name: "验收旧 Realm 资源", groupType: "host", groupMode: "port",
+      protocol: "tcp", forwardType: "realm", isEnabled: false, rateLimitMbps: 13, trafficMultiplier: 125,
+      proxyProtocolReceive: true, proxyProtocolSend: true, members: [member(entry.id)] });
+    const capture = async mode => {
+      await promisify(execFile)(process.execPath, ["scripts/test-panel-help.mjs", image, dirname(evidence), `http://${subnet}10:3000`],
+        { env: { ...process.env, FORWARDMAX_BROWSER_FIXTURE_ADMIN: JSON.stringify(admin), FORWARDMAX_BROWSER_FINISH: mode },
+          timeout: 50_000 });
+    };
+    await capture("create");
+    const saved = (await rpc("forwardGroups.list")).find(resource => resource.name === "验收 · 浏览器新增端口转发");
+    assert.ok(saved);
+    const settings = ({ forwardType, rateLimitMbps, trafficMultiplier, proxyProtocolReceive, proxyProtocolSend }) =>
+      [forwardType, rateLimitMbps, trafficMultiplier, !!proxyProtocolReceive, !!proxyProtocolSend];
+    assert.deepEqual(settings(saved), ["gost", 0, 100, false, false]);
+    assert.equal(saved.members[0].hostId, entry.id, "browser's last selected host must be saved");
+    const edited = await readGroup(legacy.id);
+    assert.equal(edited.name, "验收旧 Realm 资源（已编辑）");
+    assert.deepEqual(settings(edited), ["realm", 13, 125, true, true]);
+    record("browser-created-gost-with-defaults-and-preserved-legacy-realm", { created: saved.id, retained: legacy.id });
+
+    const target = subnet + "30";
+    container("target", 30, [], image, ["node", "-e",
+      `require('node:net').createServer(s => { let first = true; s.on('data', d => { if (first) { first = false; s.write(s.remoteAddress + '\\n'); } else s.write(d); }); }).listen(31000,'${target}')`]);
+    const monitored = await post("rules.create", { name: "验收 · 规则自动监控", forwardGroupId: saved.id,
+      sourcePort: 20100, targetIp: target, targetPort: 31000, protocol: "tcp" });
+    held = await retry(() => dial(20100), 30, 600);
+    assert.equal(held.peer, entry.address);
+    held.socket.on("data", () => {});
+    const payload = Buffer.alloc(24_000, 1);
+    traffic = setInterval(() => {
+      if (!held.socket.destroyed && !held.socket.writableNeedDrain) held.socket.write(payload);
+    }, 200);
+    const fixed = await post("tunnels.create", { name: "验收 · 指定内网 IPv4", entryHostId: entry.id, exitHostId: first.id,
+      mode: "forwardx", forwardxVersion: "v1", listenPort: 17800, networkType: "private", connectHost: first.address });
+    await post("rules.create", { name: "验收 · 私网 FXP", hostId: entry.id, tunnelId: fixed.id, sourcePort: 20101,
+      targetIp: target, targetPort: 31000, protocol: "tcp" });
+    assert.equal(await retry(() => peer(20101), 30, 600), first.address);
+    const route = JSON.parse(shell("ip", "-4", "-j", "route", "get", first.address))[0];
+    assert.equal(route.prefsrc, entry.address);
+    record("private-ipv4-fxp-and-os-source-selection", { entry: route.prefsrc, tunnel: first.address });
+    const sample = await retry(async () => {
+      const snapshot = await rpc("monitoring.snapshot", { view: "rules", ruleId: monitored.id });
+      const row = snapshot.rules.find(candidate => candidate.id === monitored.id);
+      assert.ok(row?.rx > 0 && row?.tx > 0 && !row.business);
+      return { ruleRx: row.rx, ruleTx: row.tx };
+    }, 24, 800);
+    await capture("monitor");
+    record("rule-appeared-automatically-with-real-ipv4-mbps", sample);
+    record("finishing-operations-pass");
+  } else {
   const second = await install("exit-b", 23, group.key, groupId);
   assert.notEqual(first.id, second.id);
   const native = await readGroup(groupId);
@@ -311,6 +460,7 @@ https://panel.fixture.invalid:4443 {
   await promisify(execFile)(process.execPath, ["scripts/test-panel-help.mjs", image, dirname(evidence), `http://${subnet}10:3000`],
     { env: { ...process.env, FORWARDMAX_BROWSER_FIXTURE_ADMIN: JSON.stringify(admin) }, timeout: 45_000 });
   record("native-operations-pass");
+  }
 } catch (error) {
   const detail = String(error.stderr ?? error.message).replaceAll(/[a-f0-9]{64}/g, "[redacted]").trim().split("\n").filter(Boolean).slice(0, 5).join(" ").slice(0, 460);
   console.error("::error title=Native operations fixture::" + (stage + " — " + detail).replaceAll("%", "%25"));
@@ -335,6 +485,7 @@ https://panel.fixture.invalid:4443 {
   held?.socket.destroy();
   for (const node of nodes.reverse()) { try { docker("rm", "-fv", node); } catch {} }
   try { docker("network", "rm", network); } catch {}
+  if (previousImage) { try { docker("volume", "rm", panelData); } catch {} }
   try { execFileSync("docker", ["image", "rm", nodeImage], { stdio: "ignore" }); } catch {}
   rmSync(fixture, { recursive: true, force: true });
 }
