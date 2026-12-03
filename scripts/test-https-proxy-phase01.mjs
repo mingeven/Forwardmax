@@ -214,17 +214,25 @@ try {
   await login(admin);
   await post("users.create", { ...unrelated, name: "无主机授权" });
   stage = "register the real Agent over verified IPv4 HTTPS";
-  const host = await post("hosts.create", { name: "proxy-node", ip: nodeIP, entryIp: nodeIP });
-  writeFileSync(join(fixture, "agent.json"), JSON.stringify({ token: host.agentToken, panelUrl: `https://${panelDomain}:4443`, interval: 10 }), { mode: 0o600 });
+  const discovery = await post("agentTokens.configureDiscovery", { enabled: true });
+  const { stdout: registered } = await insideCurl([...httpsClient, "-f", "-H", "content-type: application/json",
+    "-H", "authorization: Bearer " + discovery.key, "--data-binary",
+    JSON.stringify({ registrationId: randomBytes(32).toString("hex"), hostname: "proxy-node" }),
+    `https://${panelDomain}:4443/api/agent/discover`]);
+  const { token } = JSON.parse(registered);
+  assert.match(token, /^[a-f0-9]{64}$/);
+  writeFileSync(join(fixture, "agent.json"), JSON.stringify({ token, panelUrl: `https://${panelDomain}:4443`, interval: 10 }), { mode: 0o600 });
   agent = container("agent", nodeIP, [...useFixture, ...useIPv4DNS, "--add-host", panelDomain + ":" + panelIP,
     "-e", "SSL_CERT_FILE=/fixture/ca.pem"],
     ["sh", "-ec", `install -D -m 600 /fixture/agent.json /etc/forwardx/agent/config.json
       exec /app/dist/agent/forwardx-agent-linux-${arch} -config /etc/forwardx/agent/config.json`]);
   await retry(() => docker("exec", agent, "curl", "-q", "-4fsS", "--noproxy", "*", "--max-time", "3",
     "--cacert", "/fixture/ca.pem", `https://${panelDomain}:4443/api/database-health`), 12, 400);
-  await retry(async () => {
+  const host = await retry(async () => {
     const hosts = await rpc("httpsProxy.hosts");
-    assert.ok(hosts.some(row => row.id === Number(host.id) && row.ready), "HTTPS proxy host readiness: " + JSON.stringify(hosts));
+    const ready = hosts.find(row => row.name === "proxy-node" && row.ipv4 === nodeIP && row.ready);
+    assert.ok(ready, "HTTPS proxy host readiness: " + JSON.stringify(hosts));
+    return ready;
   }, 35, 650);
   record("real-agent-enrolled-over-ipv4-https", { hostId: host.id });
 
