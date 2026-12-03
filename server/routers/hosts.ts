@@ -1,3 +1,5 @@
+import { quoteIdentifier } from "../dbCompat";
+import { proxyRows } from "../httpsProxyService";
 import { readHostBandwidth, readMonitoringCapacity } from "../repositories/monitoringRepository";
 import { protectedProcedure, adminProcedure, publicProcedure, router } from "../_core/trpc";
 import { TRPCError } from "@trpc/server";
@@ -1462,6 +1464,9 @@ export const hostsRouter = router({
         const host = await db.getHostById(input.id);
         if (!host) throw new Error("主机不存在");
         if (ctx.user.role !== "admin" && host.userId !== ctx.user.id) throw new Error("无权操作此主机");
+        if ((await proxyRows('WHERE ' + quoteIdentifier("hostId") + ' = ? LIMIT 1', [input.id])).length) {
+          throw new TRPCError({ code: "CONFLICT", message: "请先删除这台主机的 HTTPS 代理，并等待 Agent 确认清理。" });
+        }
         return deleteHostWithImpact(input.id, input.confirmOfflineCleanup);
       }),
     metrics: protectedProcedure

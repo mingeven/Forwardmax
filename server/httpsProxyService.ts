@@ -1,0 +1,246 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { Resolver } from "node:dns/promises";
+import { isIP } from "node:net";
+import { TRPCError } from "@trpc/server";
+import { z } from "zod";
+import { HTTPS_PROXY_MAX_PER_HOST, httpsProxyHost, proxyPassword, proxyUsername } from "../shared/httpsProxy";
+import { ENV } from "./env";
+import { executeRaw, queryRaw } from "./dbRuntime";
+import { quoteIdentifier as q } from "./dbCompat";
+import * as db from "./db";
+import { isHostStatusOnline } from "./hostStatusNotifier";
+import { publicProxyIPv4, verifyHttpsProxy } from "./httpsProxyProbe";
+import { setBoundedMapValue } from "./boundedCache";
+
+export type ProxyActor = { id: number; role: string };
+export type ProxyCredentials = { username: string; password: string };
+export type ProxyNode = {
+  resourceKey: string; userId: number; hostId: number; name: string; domain: string; port: number; publicIp: string;
+  credential: string; environment: "production" | "staging"; state: "enabled" | "stopped" | "deleting";
+  allowHttp: boolean | number; allowTls: boolean | number; revision: number; localPhase: string | null; lastError: string | null; challengeMethod: string | null;
+  certificateExpiry: number | null; checkRevision: number | null; lastCheckedAt: number | null;
+  checkError: string | null; egressIp: string | null; createdAt: number; updatedAt: number;
+};
+
+export const proxyKeySchema = z.string().regex(/^[0-9a-f]{32}$/);
+const cipherKey = createHash("sha256").update("forwardmax-https-proxy-v1:").update(ENV.cookieSecret).digest();
+export function sealProxyCredentials(resourceKey: string, credentials: ProxyCredentials) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", cipherKey, iv);
+  cipher.setAAD(Buffer.from(resourceKey, "hex"));
+  const encrypted = Buffer.concat([cipher.update(JSON.stringify(credentials), "utf8"), cipher.final()]);
+  return [iv, cipher.getAuthTag(), encrypted].map(value => value.toString("base64url")).join(".");
+}
+export function proxyCredentials(node: Pick<ProxyNode, "resourceKey" | "credential">): ProxyCredentials {
+  try {
+    const [iv, tag, encrypted] = node.credential.split(".").map(value => Buffer.from(value, "base64url"));
+    const decipher = createDecipheriv("aes-256-gcm", cipherKey, iv);
+    decipher.setAAD(Buffer.from(node.resourceKey, "hex"));
+    decipher.setAuthTag(tag);
+    return z.object({ username: proxyUsername, password: proxyPassword }).parse(
+      JSON.parse(Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8")));
+  } catch {
+    throw new TRPCError({ code: "PRECONDITION_FAILED", message: "无法读取凭据，请核对主控数据和加密密钥备份。" });
+  }
+}
+
+const capability = new Map<number, number>();
+export function proxyAgentAvailable(hostId: number) {
+  return Date.now() - (capability.get(hostId) ?? 0) < 35_000;
+}
+
+export function proxyHostIPv4(host: { ipv4?: string | null; ip?: string | null }) {
+  const address = [host.ipv4, host.ip].find(value => !!value && publicProxyIPv4(value));
+  return address ?? null;
+}
+
+export async function proxyHost(actor: ProxyActor, hostId: number) {
+  const host = await db.getHostById(hostId);
+  if (!host || (actor.role !== "admin" && Number(host.userId) !== actor.id && !await db.checkUserHostPermission(actor.id, hostId))) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "无权在此主机上使用 HTTPS 代理。" });
+  }
+  return host;
+}
+
+async function optionalDnsRecord(read: () => Promise<string[]>) {
+  try { return await read(); }
+  catch (error) {
+    if (["ENODATA", "ENOTFOUND"].includes((error as NodeJS.ErrnoException).code ?? "")) return [];
+    throw error;
+  }
+}
+
+export async function proxyDNS(domain: string, publicIp: string, resolver = new Resolver({ timeout: 1800, tries: 2 })) {
+  try {
+    const servers = resolver.getServers().filter(server => isIP(server) === 4 || /^\d+(?:\.\d+){3}:\d+$/.test(server));
+    if (!servers.length) throw new Error("IPv4 DNS unavailable");
+    resolver.setServers(servers);
+    const [a, aaaa] = await Promise.all([
+      optionalDnsRecord(() => resolver.resolve4(domain + ".")),
+      optionalDnsRecord(() => resolver.resolve6(domain + ".")),
+    ]);
+    const error = !a.length ? "dns_a_missing" : a.some(ip => ip !== publicIp) ? "dns_a_mismatch" : aaaa.length ? "dns_aaaa" : null;
+    return { a, aaaa, error };
+  } catch { return { a: [], aaaa: [], error: "dns_lookup" }; }
+}
+
+const checkSchema = z.object({
+  id: proxyKeySchema, method: z.enum(["http-01", "tls-alpn-01"]).optional(),
+  error: z.enum(["listener_unavailable", "acme_ports_unavailable"]).optional(),
+});
+type Check = z.infer<typeof checkSchema>;
+const pendingChecks = new Map<number, { id: string; port: number; allowHttp: boolean; allowTls: boolean; finish: (reply: Check | null) => void }>();
+
+async function checkAgentPort(hostId: number, port: number, allowHttp: boolean, allowTls: boolean): Promise<Check | null> {
+  if (pendingChecks.has(hostId)) throw new TRPCError({ code: "CONFLICT", message: "该主机已有配置检测，请稍后重试。" });
+  if (pendingChecks.size >= 64) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "配置检测繁忙，请稍后重试。" });
+  const id = randomBytes(16).toString("hex");
+  return new Promise(resolve => {
+    const finish = (reply: Check | null) => {
+      clearTimeout(timer);
+      pendingChecks.delete(hostId);
+      resolve(reply);
+    };
+    const timer = setTimeout(() => finish(null), 12_000);
+    pendingChecks.set(hostId, { id, port, allowHttp, allowTls, finish });
+  });
+}
+
+export async function proxyPreflight(actor: ProxyActor, input: z.infer<typeof httpsProxyHost>, holdPort = false) {
+  const host = await proxyHost(actor, input.hostId);
+  const publicIp = proxyHostIPv4(host);
+  if (!publicIp || !isHostStatusOnline(host) || !proxyAgentAvailable(input.hostId)) {
+    return { error: "agent_unavailable", phase: "host", publicIp, a: [] as string[], aaaa: [] as string[], method: null, allowHttp: false, allowTls: false };
+  }
+  const dns = await proxyDNS(input.domain, publicIp);
+  const result = { publicIp, a: dns.a, aaaa: dns.aaaa, method: null as string | null, allowHttp: false, allowTls: false };
+  if (dns.error) return { ...result, phase: "dns", error: dns.error };
+  if (!holdPort && await db.isPortUsedOnHost(input.hostId, input.port, undefined, "tcp")) {
+    return { ...result, phase: "port", error: "proxy_port_reserved" };
+  }
+  const [allowHttp, allowTls] = await Promise.all([
+    input.port === 80 ? false : db.isPortUsedOnHost(input.hostId, 80, undefined, "tcp").then(used => !used),
+    input.port === 443 ? true : db.isPortUsedOnHost(input.hostId, 443, undefined, "tcp").then(used => !used),
+  ]);
+  if (!allowHttp && !allowTls) return { ...result, phase: "port", error: "acme_ports_unavailable" };
+  const check = await checkAgentPort(input.hostId, input.port, allowHttp, allowTls);
+  if (!check || check.error || !check.method) {
+    return { ...result, phase: "port", error: check?.error ?? "agent_unavailable" };
+  }
+  return { ...result, phase: "port", error: null, method: check.method, allowHttp, allowTls };
+}
+
+export function proxyRows(where = "", args: unknown[] = []) {
+  return queryRaw<ProxyNode>(`SELECT * FROM ${q("https_proxies")} ${where}`, args);
+}
+export async function ownedProxy(actor: ProxyActor, id: string) {
+  const [node] = await proxyRows(`WHERE ${q("resourceKey")} = ?`, [id]);
+  if (!node || (actor.role !== "admin" && Number(node.userId) !== actor.id)) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "代理节点不存在。" });
+  }
+  return node;
+}
+
+let configuredHosts: { expires: number; ids: Set<number> } | undefined;
+let loadingHosts: Promise<Set<number>> | undefined;
+export function invalidateProxyHosts() { configuredHosts = undefined; }
+
+async function proxyHostIds() {
+  if (configuredHosts && configuredHosts.expires > Date.now()) return configuredHosts.ids;
+  if (!loadingHosts) {
+    loadingHosts = queryRaw<{ hostId: number }>(`SELECT DISTINCT ${q("hostId")} FROM ${q("https_proxies")}`)
+      .then(rows => {
+        const ids = new Set(rows.map(row => Number(row.hostId)));
+        configuredHosts = { expires: Date.now() + 3000, ids };
+        return ids;
+      }).finally(() => { loadingHosts = undefined; });
+  }
+  return loadingHosts;
+}
+
+const checking = new Map<string, Promise<{ ip: string | null; error: string | null }>>();
+export function checkProxy(node: ProxyNode) {
+  const key = node.resourceKey + ":" + node.revision;
+  const existing = checking.get(key);
+  if (existing) return existing;
+  if (checking.size >= 12) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "代理检测繁忙，请稍后重试。" });
+  const pending = (async () => {
+    // Fail closed if the A record moved since the node was deployed.
+    let ip: string | null = null;
+    let error: string | null = node.environment === "staging" ? "staging" : null;
+    if (!error) {
+      const dns = await proxyDNS(node.domain, node.publicIp);
+      error = dns.error;
+    }
+    if (!error) {
+      try { ip = await verifyHttpsProxy(node, proxyCredentials(node)); }
+      catch { error = "probe_failed"; }
+    }
+    await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("checkRevision")}= ?, ${q("egressIp")}= ?,
+      ${q("checkError")}= ?, ${q("lastCheckedAt")}= ? WHERE ${q("resourceKey")}= ? AND ${q("revision")}= ? AND ${q("state")}= ?`,
+    [node.revision, ip, error, Date.now(), node.resourceKey, node.revision, "enabled"]);
+    return { ip, error };
+  })().finally(() => { checking.delete(key); });
+  checking.set(key, pending);
+  return pending;
+}
+
+const reportSchema = z.object({
+  id: proxyKeySchema, revision: z.number().int().positive(),
+  phase: z.enum(["config", "certificate", "listening", "failed", "stopped", "deleted"]),
+  error: z.enum(["listener_unavailable", "acme_ports_unavailable", "acme_failed", "acme_retry_pending",
+    "state_write_failed", "invalid_config", "service_exited"]).optional(),
+  method: z.enum(["http-01", "tls-alpn-01"]).optional(), expiresAt: z.number().int().min(1).max(4_102_444_800).optional(),
+});
+
+export async function proxyAgentPresence(hostId: number, body: any) {
+  if (body?.httpsProxyVersion !== 1) return undefined;
+  setBoundedMapValue(capability, hostId, Date.now(), 10_000);
+  const pending = pendingChecks.get(hostId);
+  const reply = checkSchema.safeParse(body.httpsProxyCheck);
+  if (pending && reply.success && reply.data.id === pending.id) pending.finish(reply.data);
+  const remaining = pendingChecks.get(hostId);
+  const check = remaining ? { id: remaining.id, port: remaining.port, allowHttp: remaining.allowHttp, allowTls: remaining.allowTls } : undefined;
+  if (!(await proxyHostIds()).has(hostId)) return check ? { check, changes: [] } : undefined;
+
+  const parsed = z.array(reportSchema).max(2 * HTTPS_PROXY_MAX_PER_HOST).safeParse(body.httpsProxyReports ?? []);
+  const reports = new Map(parsed.success ? parsed.data.map(report => [report.id, report]) : []);
+  const rows = await proxyRows(`WHERE ${q("hostId")} = ? ORDER BY ${q("id")} LIMIT ${HTTPS_PROXY_MAX_PER_HOST}`, [hostId]);
+  const changes = [];
+  for (const row of rows) {
+    const report = reports.get(row.resourceKey);
+    if (!report || report.revision !== Number(row.revision) || report.error === "state_write_failed") {
+      if (row.state === "deleting") {
+        changes.push({ id: row.resourceKey, revision: Number(row.revision), state: row.state });
+      } else {
+        try {
+          const { username, password } = proxyCredentials(row);
+          changes.push({ id: row.resourceKey, revision: Number(row.revision), state: row.state,
+            domain: row.domain, port: row.port, publicIp: row.publicIp, environment: row.environment, allowHttp: !!row.allowHttp, allowTls: !!row.allowTls,
+            authDigest: createHash("sha256").update(`${username}:${password}`, "utf8").digest("hex") });
+        } catch {
+          // A failed key restore must never send an empty authentication config.
+          if (row.lastError !== "invalid_config") await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("localPhase")}=?, ${q("lastError")}=? WHERE ${q("resourceKey")}=? AND ${q("revision")}=?`,
+            ["failed", "invalid_config", row.resourceKey, row.revision]);
+        }
+      }
+      continue;
+    }
+    if (row.state === "deleting" && report.phase === "deleted") {
+      await executeRaw(`DELETE FROM ${q("https_proxies")} WHERE ${q("resourceKey")} = ? AND ${q("revision")} = ?`, [row.resourceKey, row.revision]);
+      invalidateProxyHosts();
+      continue;
+    }
+    const expiry = report.expiresAt ?? null;
+    const method = report.method ?? row.challengeMethod;
+    if (row.localPhase !== report.phase || row.lastError !== (report.error ?? null) ||
+        Number(row.certificateExpiry) !== Number(expiry) || row.challengeMethod !== method) {
+      await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("localPhase")}=?, ${q("lastError")}=?, ${q("certificateExpiry")}=?, ${q("challengeMethod")}=? WHERE ${q("resourceKey")}=? AND ${q("revision")}=?`,
+        [report.phase, report.error ?? null, expiry, method, row.resourceKey, row.revision]);
+    }
+    if (row.state === "enabled" && report.phase === "listening" && expiry && Number(row.checkRevision) !== Number(row.revision) && checking.size < 12) {
+      void checkProxy(row).catch(() => {});
+    }
+  }
+  return { changes, check };
+}

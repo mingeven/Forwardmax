@@ -34,10 +34,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/poouo/Forwardx/agent/httpsproxy"
 	"golang.org/x/time/rate"
+	"os/signal"
 )
 
-var Version = "2.2.223"
+var Version = "2.2.224"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -853,6 +855,8 @@ func (e agentHTTPStatusError) Error() string {
 }
 
 type heartbeatResp struct {
+	HTTPSProxy                 *httpsproxy.Instructions `json:"httpsProxy,omitempty"`
+	verifiedHTTPSProxyResponse bool
 	TrafficShutdownCheck       bool                     `json:"trafficShutdownCheck,omitempty"`
 	Actions                    []action                 `json:"actions"`
 	DesiredState               *desiredState            `json:"desiredState,omitempty"`
@@ -2723,7 +2727,17 @@ type guardRule struct {
 	RateLimitScope       string         `json:"rateLimitScope"`
 }
 
+var httpsProxyManager *httpsproxy.Manager
+
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "--https-proxy-service" {
+		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+		defer cancel()
+		if err := httpsproxy.Serve(ctx, os.Args[2]); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--plugin-bbr" {
 		if err := runBBRPlugin(os.Args[2:], os.Stdout); err != nil {
 			fmt.Fprintln(os.Stderr, "BBR 管理失败："+err.Error())
@@ -2765,6 +2779,12 @@ func main() {
 		fatal("acquire Agent state lock: %v", err)
 	}
 	defer stateLock.Close()
+	httpsProxyManager, err = httpsproxy.NewManager(filepath.Join(trafficStateDir, "https-proxy"))
+	if err == nil {
+		go httpsProxyManager.Run(context.Background())
+	} else {
+		logf("HTTPS proxy state unavailable")
+	}
 	restoreCountingChainStates(agentBootID)
 
 	startAgentLogMaintenance()
@@ -4234,6 +4254,13 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 		"agentLastReceivedHash":     receivedHash,
 		"agentLastAppliedHash":      appliedHash,
 	}
+	if httpsProxyManager != nil && strings.HasPrefix(currentPanelURL(cfg), "https://") {
+		payload["httpsProxyVersion"] = 1
+		reports, check := httpsProxyManager.Snapshot()
+		if len(reports) > 0 || check != nil {
+			payload["httpsProxyReports"], payload["httpsProxyCheck"] = reports, check
+		}
+	}
 	production := productionExitExecution && strings.HasPrefix(currentPanelURL(cfg), "https://")
 	if production {
 		payload["productionExitExecution"] = true
@@ -4292,6 +4319,9 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 		return 0, requestGeneration, nil
 	}
 	agentPresenceSupported.Store(true)
+	if httpsProxyManager != nil && resp.HTTPSProxy != nil && resp.verifiedHTTPSProxyResponse {
+		httpsProxyManager.Enqueue(*resp.HTTPSProxy)
+	}
 	monitoringRequested.Store(resp.MonitoringRequested)
 	monitoringContinuous.Store(resp.MonitoringContinuous)
 	monitoringGzipSupported.Store(resp.MonitoringGzip)
@@ -14024,6 +14054,7 @@ func postOnceWithClientToPanelURL(client *http.Client, cfg Config, panelURL stri
 		return wrapAgentRequestAttemptError(err, auth, authResult, responseAuthenticated)
 	}
 	if response, ok := out.(*heartbeatResp); ok && path == "/api/agent/presence" {
+		response.verifiedHTTPSProxyResponse = decryptedResponse && responseAuthenticated && strings.HasPrefix(panelURL, "https://")
 		response.verifiedExitPolicyResponse = decryptedResponse && (!productionExitExecution || strings.HasPrefix(panelURL, "https://"))
 	}
 	observeAgentOwnershipResponse(decodedBody, decryptedResponse)

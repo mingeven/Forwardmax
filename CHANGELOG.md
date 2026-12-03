@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.320] - 2026-12-03
+
+- 新增 IPv4 HTTPS 正向代理、独立 Agent 代理进程、自动 ACME 与连通性检测。
+- HTTPS 代理需要 Agent `v2.2.224`。
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.319] - 2026-12-02
 
 - 普通端口转发统一使用 GOST 默认值，保留旧资源的原有工具。

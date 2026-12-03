@@ -1,0 +1,286 @@
+import assert from "node:assert/strict";
+import { execFile, execFileSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { retry } from "./phase031-workload.mjs";
+
+const [image, evidence, source] = process.argv.slice(2);
+assert.ok(image && evidence && /^[0-9a-f]{40}$/.test(source));
+const run = promisify(execFile);
+const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", timeout: 35_000 }).trim();
+const fixture = mkdtempSync(join(tmpdir(), "fmx-https-proxy-"));
+const prefix = "fmx-https-" + randomBytes(4).toString("hex");
+const network = prefix + "-net";
+const nodes = [];
+// The connector requires globally routable IPv4 syntax. These addresses
+// exist only as fixtures on the explicitly internal bridge below.
+const subnet = "11.77.31.";
+const panelDomain = "panel.fixture.example";
+const proxyDomain = "sg01.proxy.fixture.example";
+const panelIP = subnet + "11";
+const nodeIP = subnet + "21";
+const targetIP = subnet + "31";
+const dnsIP = subnet + "41";
+const proxyPort = 18443;
+const admin = { username: "proxy-phase01@fixture.invalid", password: randomBytes(24).toString("hex") };
+const unrelated = { username: "unrelated@fixture.invalid", password: randomBytes(24).toString("hex") };
+const wanted = { username: "fixture@proxy", password: "safe:password@#?%+" };
+const arch = process.arch === "arm64" ? "arm64" : "amd64";
+const state = "/var/lib/forwardx-agent/https-proxy";
+let cookie = "";
+let stage = "fixture setup";
+let retained;
+let agent;
+const record = (check, data = {}) => {
+  appendFileSync(join(evidence, "https-proxy-acceptance.jsonl"), JSON.stringify({ ...data, check, source }) + "\n");
+  console.log(check);
+};
+
+function dnsFixture() {
+  const server = require("node:dgram").createSocket("udp4");
+  const [bind, proxy, panel, target] = process.argv.slice(1);
+  const entries = { "sg01.proxy.fixture.example": [proxy], "wrong.proxy.fixture.example": [target],
+    "ipv6.proxy.fixture.example": [proxy, "::1"], "panel.fixture.example": [panel],
+    "api.ipify.org": [target], "origin.fixture.example": [target] };
+  server.on("message", (packet, rinfo) => {
+    try {
+      if (packet.readUInt16BE(4) !== 1) return;
+      let end = 12, labels = [];
+      while (packet[end]) {
+        const count = packet[end++];
+        if (count > 63 || end + count > packet.length) return;
+        labels.push(packet.subarray(end, end + count).toString("ascii"));
+        end += count;
+      }
+      const recordType = packet.readUInt16BE(end + 1);
+      const found = entries[labels.join(".")];
+      const ip = recordType === 1 ? found?.[0] : recordType === 28 ? found?.[1] : undefined;
+      const answer = !ip ? Buffer.alloc(0) : Buffer.concat([
+        Buffer.from([0xc0, 0x0c, 0, recordType, 0, 1, 0, 0, 0, 1, 0, recordType === 1 ? 4 : 16]),
+        recordType === 1 ? Buffer.from(ip.split(".").map(Number)) : Buffer.from("00000000000000000000000000000001", "hex"),
+      ]);
+      const response = Buffer.concat([packet.subarray(0, end + 5), answer]);
+      response.writeUInt16BE(found ? 0x8180 : 0x8183, 2);
+      response.writeUInt16BE(ip ? 1 : 0, 6);
+      response.writeUInt16BE(0, 8);
+      response.writeUInt16BE(0, 10);
+      server.send(response, rinfo.port, rinfo.address);
+    } catch {}
+  });
+  server.bind(53, bind);
+}
+
+function gatewayFixture() {
+  const http = require("node:http");
+  const fs = require("node:fs");
+  const https = require("node:https");
+  const upstream = process.argv[1];
+  const gateway = (browserOnly) => (req, res) => {
+    const forward = http.request({ host: upstream, port: 3000, method: req.method, path: req.url,
+      headers: { ...req.headers, "x-forwarded-proto": "https", connection: "close" } }, reply => {
+      // Browser capture runs against a disposable HTTP ingress. Direct API
+      // and the real Agent use the CA-verified HTTPS ingress on port 4443.
+      if (browserOnly && reply.headers["set-cookie"]) {
+        reply.headers["set-cookie"] = reply.headers["set-cookie"].map(cookie => cookie.replace(/; Secure/gi, ""));
+      }
+      res.writeHead(reply.statusCode, reply.headers);
+      reply.pipe(res);
+    });
+    forward.on("error", () => res.writeHead(502).end());
+    req.pipe(forward);
+  };
+  const tls = { cert: fs.readFileSync("/fixture/panel.crt"), key: fs.readFileSync("/fixture/panel.key") };
+  https.createServer(tls, gateway(false)).listen(4443, "0.0.0.0");
+  http.createServer(gateway(true)).listen(3080, "0.0.0.0");
+}
+function targetFixture() {
+  const http = require("node:http");
+  const fs = require("node:fs");
+  const https = require("node:https");
+  const net = require("node:net");
+  https.createServer({ cert: fs.readFileSync("/fixture/target.crt"), key: fs.readFileSync("/fixture/target.key") },
+    (req, res) => res.end(req.socket.remoteAddress)).listen(443, "0.0.0.0");
+  http.createServer((req, res) => {
+    if (req.headers["proxy-authorization"]) return res.writeHead(500).end();
+    res.end("isolated HTTP origin");
+  }).listen(80, "0.0.0.0");
+  net.createServer(socket => socket.pipe(socket)).listen(15000, "0.0.0.0");
+}
+
+function container(name, ip, options, command = []) {
+  const fullName = prefix + "-" + name;
+  nodes.push(fullName);
+  docker("run", "-d", "--name", fullName, "--network", network, "--ip", ip,
+    ...options, image, ...command);
+  return fullName;
+}
+const useFixture = ["--mount", "type=bind,src=" + fixture + ",dst=/fixture,readonly"];
+function cert(name, domains) {
+  const extra = join(fixture, name + ".ext");
+  writeFileSync(extra, "subjectAltName=" + domains.map(value => "DNS:" + value).join(",") + "\nextendedKeyUsage=serverAuth\n");
+  const args = (items) => execFileSync("openssl", items, { cwd: fixture, stdio: "ignore" });
+  args(["req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=" + domains[0], "-out", name + ".csr", "-keyout", name + ".key"]);
+  args(["x509", "-req", "-in", name + ".csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
+    "-days", "60", "-extfile", extra, "-out", name + ".crt"]);
+}
+
+const httpsClient = ["-q", "-4sS", "--noproxy", "*", "--max-time", "20", "--cacert", join(fixture, "ca.pem"),
+  "--resolve", `${panelDomain}:4443:${panelIP}`];
+async function rpc(route, input, mutation = false, expected = 200) {
+  const args = [...httpsClient, "-i", "-H", "content-type: application/json"];
+  if (cookie) args.push("-H", "cookie: " + cookie);
+  if (mutation) args.push("--data-binary", JSON.stringify({ json: input ?? null }));
+  const { stdout } = await run("curl", [...args, `https://${panelDomain}:4443/api/trpc/${route}` +
+    (!mutation && input ? "?input=" + encodeURIComponent(JSON.stringify({ json: input })) : "")], { encoding: "utf8" });
+  const boundary = stdout.indexOf("\r\n\r\n");
+  const headers = stdout.slice(0, boundary);
+  const data = JSON.parse(stdout.slice(boundary + 4));
+  assert.equal(Number(headers.split(" ")[1]), expected, route + " " + (data.error?.json?.message ?? ""));
+  const responseCookie = [...headers.matchAll(/^set-cookie: ([^;]+);/gmi)].at(-1)?.[1];
+  if (responseCookie) cookie = responseCookie;
+  return data.result?.data?.json;
+}
+const post = (route, input, expected) => rpc(route, input, true, expected);
+const login = async who => { cookie = ""; await post("auth.login", who); };
+const list = () => rpc("httpsProxy.list");
+const lifecycle = (id, action) => post("httpsProxy.lifecycle", { id, action });
+const browser = async mode => {
+  await run(process.execPath, ["scripts/test-panel-help.mjs", image, evidence, `http://${panelIP}:3080`],
+    { env: { ...process.env, FORWARDMAX_BROWSER_FIXTURE_ADMIN: JSON.stringify(admin), FORWARDMAX_BROWSER_HTTPS_PROXY: mode,
+      FORWARDMAX_BROWSER_PROXY_CREDENTIALS: JSON.stringify(wanted) }, timeout: 55_000 });
+};
+const curlProxy = (target, creds = wanted) => run("curl", [
+  "-q", "-4sS", "--max-time", "8", "--noproxy", "", "--proxy-cacert", join(fixture, "ca.pem"), "--cacert", join(fixture, "ca.pem"),
+  "--proxy", `https://${proxyDomain}:${proxyPort}`, "--resolve", `${proxyDomain}:${proxyPort}:${nodeIP}`,
+  ...(creds ? ["--proxy-user", creds.username + ":" + creds.password] : []), "-w", "\n%{http_code}", target,
+], { encoding: "utf8" }).then(output => output.stdout.trim());
+
+async function proveRetained() {
+  const message = randomBytes(8).toString("hex");
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("existing GOST TCP echo timed out")), 3000);
+    retained.once("data", data => {
+      clearTimeout(timer);
+      try { assert.equal(data.toString(), message); resolve(); } catch (error) { reject(error); }
+    });
+    retained.write(message);
+  });
+}
+
+try {
+  docker("network", "create", "--internal", "--subnet", subnet + "0/24", network);
+  assert.equal(docker("network", "inspect", "--format", "{{.Internal}}/{{.EnableIPv6}}", network), "true/false");
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "90",
+    "-subj", "/CN=Forwardmax isolated fixture CA", "-keyout", "ca.key", "-out", "ca.pem"], { cwd: fixture, stdio: "ignore" });
+  cert("panel", [panelDomain]);
+  cert("proxy", [proxyDomain]);
+  cert("target", ["api.ipify.org", "origin.fixture.example"]);
+  container("dns", dnsIP, [], ["node", "-e", "(" + dnsFixture.toString() + ")()", dnsIP, nodeIP, panelIP, targetIP]);
+  const panel = container("panel", subnet + "12", [...useFixture, "--dns", dnsIP,
+    "-e", "NODE_EXTRA_CA_CERTS=/fixture/ca.pem", "-e", "DATABASE_TYPE=sqlite", "-e", "FORWARDX_TRUST_PROXY=1"]);
+  assert.equal(docker("inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', panel), source);
+  container("gateway", panelIP, useFixture, ["node", "-e", "(" + gatewayFixture.toString() + ")()", subnet + "12"]);
+  container("origin", targetIP, useFixture, ["node", "-e", "(" + targetFixture.toString() + ")()"]);
+
+  stage = "SQLite setup and real Agent registration";
+  await retry(() => rpc("setup.status"), 20, 500);
+  await post("setup.saveDatabase", { type: "sqlite", sqlite: { path: "/data/forwardx.db" } });
+  await post("setup.createAdmin", { email: admin.username, password: admin.password, name: "HTTPS 代理验收" });
+  await login(admin);
+  await post("users.create", { ...unrelated, name: "无主机授权" });
+  const host = await post("hosts.create", { name: "proxy-node", ip: nodeIP, entryIp: nodeIP });
+  writeFileSync(join(fixture, "agent.json"), JSON.stringify({ token: host.agentToken, panelUrl: `https://${panelDomain}:4443`, interval: 10 }), { mode: 0o600 });
+  agent = container("agent", nodeIP, [...useFixture, "--dns", dnsIP, "-e", "SSL_CERT_FILE=/fixture/ca.pem"],
+    ["sh", "-ec", `install -D -m 600 /fixture/agent.json /etc/forwardx/agent/config.json
+      exec /app/dist/agent/forwardx-agent-linux-${arch} -config /etc/forwardx/agent/config.json`]);
+  await retry(async () => assert.ok((await rpc("httpsProxy.hosts")).some(row => row.id === host.id && row.ready)), 30, 700);
+  record("real-agent-enrolled-over-ipv4-https", { hostId: host.id });
+
+  stage = "existing GOST stream and detection cases";
+  docker("exec", "-d", agent, `/app/dist/agent/forwardx-runtime-linux-${arch}`, "-L", `tcp://0.0.0.0:20100/${targetIP}:15000`);
+  retained = await retry(() => new Promise((resolve, reject) => {
+    const socket = connect({ host: nodeIP, port: 20100, family: 4 });
+    socket.once("connect", () => resolve(socket));
+    socket.once("error", reject);
+  }), 12, 500);
+  await proveRetained();
+  const config = { hostId: host.id, domain: proxyDomain, port: proxyPort };
+  assert.equal((await post("httpsProxy.preflight", { ...config, domain: "wrong.proxy.fixture.example" })).error, "dns_a_mismatch");
+  assert.equal((await post("httpsProxy.preflight", { ...config, domain: "ipv6.proxy.fixture.example" })).error, "dns_aaaa");
+  assert.equal((await post("httpsProxy.preflight", { ...config, port: 20100 })).error, "listener_unavailable");
+  record("wrong-a-aaaa-and-occupied-node-port-blocked");
+
+  stage = "actual browser creation and independent service configuration";
+  await browser("create");
+  await login(admin);
+  const [created] = await list();
+  assert.ok(created && created.domain === proxyDomain && created.port === proxyPort && created.desired === "enabled");
+  assert.ok(!("credential" in created) && !("password" in created));
+  assert.deepEqual(await post("httpsProxy.reveal", { id: created.id }), wanted);
+  await retry(() => assert.ok(docker("exec", agent, "test", "-f", `${state}/${created.id}/config.json`) === ""), 15, 500);
+  await lifecycle(created.id, "stop");
+  await retry(async () => assert.equal((await list())[0].phase, "stopped"), 20, 600);
+  const bundle = join(fixture, "test-proxy-bundle.pem");
+  writeFileSync(bundle, readFileSync(join(fixture, "proxy.crt"), "utf8") + readFileSync(join(fixture, "proxy.key"), "utf8"), { mode: 0o600 });
+  // Install a local CA-signed fixture certificate only after observing a
+  // real queued deployment. The child still verifies trust and hostname.
+  docker("cp", bundle, agent + ":" + state + "/" + created.id + "/production.pem");
+  assert.equal(docker("exec", agent, "stat", "-c", "%a", `${state}/${created.id}/production.pem`), "600");
+  await lifecycle(created.id, "start");
+  await retry(async () => {
+    const [row] = await list();
+    assert.ok(row.phase === "running", JSON.stringify({ phase: row.phase, checkError: row.checkError, error: row.error }));
+    assert.equal(row.egressIp, nodeIP);
+  }, 25, 700);
+  record("real-panel-created-and-verified-proxy-with-isolated-ca", { egress: nodeIP, ca: "isolated-fixture-ca" });
+
+  stage = "real HTTP and CONNECT requests, TLS and credentials";
+  assert.equal(await curlProxy("http://origin.fixture.example"), "isolated HTTP origin\n200");
+  assert.equal(await curlProxy("https://api.ipify.org"), nodeIP + "\n200");
+  assert.equal(await curlProxy("http://origin.fixture.example", null), "Proxy authentication required\n\n407");
+  assert.ok((await curlProxy("http://origin.fixture.example", { ...wanted, password: "bad" })).endsWith("\n407"));
+  for (const target of ["http://169.254.169.254", "http://127.0.0.1", "http://10.0.0.1", "http://[::1]"]) {
+    assert.ok((await curlProxy(target)).endsWith("\n502"));
+  }
+  await proveRetained();
+  await browser("running");
+  record("curl-verified-outer-and-inner-tls-ipv4-auth-and-target-denial");
+
+  stage = "ownership, restart and independent cleanup";
+  await login(unrelated);
+  assert.deepEqual(await list(), []);
+  await post("httpsProxy.reveal", { id: created.id }, 404);
+  await post("httpsProxy.preflight", config, 403);
+  await login(admin);
+  await lifecycle(created.id, "restart");
+  await retry(async () => assert.equal((await list())[0].phase, "running"), 24, 600);
+  await proveRetained();
+  retained.destroy();
+  retained = undefined;
+  stage = "Agent restart, restored active proxy and cleanup";
+  docker("restart", agent);
+  await retry(async () => assert.equal(await curlProxy("https://api.ipify.org"), nodeIP + "\n200"), 20, 700);
+  assert.ok((await rpc("httpsProxy.hosts")).some(row => row.id === host.id && row.ready));
+  record("agent-restart-restored-proxy-and-preserved-registration");
+  await lifecycle(created.id, "delete");
+  await retry(async () => assert.equal((await list()).length, 0), 20, 600);
+  docker("exec", agent, "sh", "-c", 'test ! -e "$1"', "sh", state + "/" + created.id);
+  assert.deepEqual(await list(), []);
+  record("isolated-lifecycle-recovers-and-only-removes-proxy-files");
+  record("https-proxy-phase01-pass");
+} catch (error) {
+  const message = String(error.stderr || error.message).replaceAll(/[a-f0-9]{32,}/g, "[redacted]").trim();
+  const detail = message.split("\n").filter(Boolean).slice(0, 4).join(" ").slice(0, 530);
+  console.error("::error title=HTTPS proxy fixture::" + (stage + " — " + detail).replaceAll("%", "%25"));
+  record("https-proxy-phase01-failed", { stage, detail });
+  process.exitCode = 1;
+} finally {
+  retained?.destroy();
+  for (const node of nodes.reverse()) { try { docker("rm", "-fv", node); } catch {} }
+  try { docker("network", "rm", network); } catch {}
+  rmSync(fixture, { recursive: true, force: true });
+}

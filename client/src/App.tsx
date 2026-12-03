@@ -30,6 +30,7 @@ const EmailSettingsPage = pageComponent("EmailSettings");
 const ForwardGroupsPage = pageComponent("ForwardGroups");
 const HomePage = pageComponent("Home");
 const HelpCenterPage = pageComponent("HelpCenter");
+const HttpsProxyPage = pageComponent("HttpsProxy");
 const MonitoringPage = pageComponent("Monitoring");
 const SmartBalancingPage = pageComponent("SmartBalancing");
 const OperationsPage = pageComponent("Operations");
@@ -119,6 +120,7 @@ function Router() {
       <Route path="/homepage-preview">{routeComponent(HomepagePreviewPage)}</Route>
       <Route path="/">{routeComponent(HomePage)}</Route>
       <Route path="/help">{() => user ? <HelpCenterPage /> : <Redirect to="/login" />}</Route>
+      <Route path="/https-proxy">{() => user ? <HttpsProxyPage /> : <Redirect to="/login" />}</Route>
       <Route path="/profile">{routeComponent(ProfilePage)}</Route>
       <Route path="/hosts">{() => <AdminRoute component={HostsPage} />}</Route>
       <Route path="/rules">{routeComponent(RulesPage)}</Route>

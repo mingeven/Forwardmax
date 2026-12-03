@@ -4,6 +4,7 @@ export const clientRoutes = [
   { path: "/login", page: "Login", dashboard: false },
   { path: "/homepage-preview", page: "HomepagePreview", dashboard: false },
   { path: "/", page: "Home", dashboard: true },
+  { path: "/https-proxy", page: "HttpsProxy", dashboard: true },
   { path: "/help", page: "HelpCenter", dashboard: true },
   { path: "/profile", page: "Profile", dashboard: true },
   { path: "/hosts", page: "Hosts", dashboard: true, admin: true },

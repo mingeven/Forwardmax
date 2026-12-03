@@ -14,6 +14,7 @@ const profile = mkdtempSync(join(tmpdir(), "fmx-help-chrome-"));
 const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", timeout: 30_000 }).trim();
 const id = "fmx-help-" + randomBytes(6).toString("hex");
 const finishing = process.env.FORWARDMAX_BROWSER_FINISH;
+const httpsProxy = process.env.FORWARDMAX_BROWSER_HTTPS_PROXY;
 const admin = nativeOrigin ? JSON.parse(process.env.FORWARDMAX_BROWSER_FIXTURE_ADMIN)
   : { username: "help-admin@fixture.invalid", password: randomBytes(21).toString("hex") };
 const reader = { username: "help-reader@fixture.invalid", password: randomBytes(21).toString("hex") };
@@ -148,7 +149,7 @@ try {
   if (!nativeOrigin) await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source: "if (!localStorage.getItem('forwardx-theme')) localStorage.setItem('forwardx-theme','light');" +
-      (finishing ? "localStorage.setItem('forwardx.language','zh-CN');" : ""),
+      (finishing || httpsProxy ? "localStorage.setItem('forwardx.language','zh-CN');" : ""),
   });
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 980, deviceScaleFactor: 1, mobile: false });
 
@@ -157,7 +158,47 @@ try {
   await eventually(`location.pathname === "/login" && !document.querySelector("[data-help-center]")`);
   assert.equal(await signIn(admin), "admin");
 
-  if (finishing === "create") {
+  if (httpsProxy === "create") {
+    stage = "actual HTTPS proxy creation in the panel";
+    await visit("/https-proxy");
+    await click(button("创建代理"));
+    await choose("部署服务器", "proxy-node");
+    const creds = JSON.parse(process.env.FORWARDMAX_BROWSER_PROXY_CREDENTIALS);
+    const fields = {
+      "https-proxy-name": "验收 · HTTPS 代理",
+      "https-proxy-domain": "sg01.proxy.fixture.example",
+      "https-proxy-port": "18443",
+      "https-proxy-user": creds.username,
+      "https-proxy-password": creds.password,
+    };
+    for (const [id, value] of Object.entries(fields).slice(0, 3)) {
+      await evaluate(`document.getElementById(${JSON.stringify(id)}).focus(); document.activeElement.select()`);
+      await send("Input.insertText", { text: value });
+    }
+    await click(button("检测配置", dialog));
+    await retry(async () => assert.ok((await evaluate(`${dialog}?.innerText ?? ''`)).includes("主机、DNS 和端口检测通过")), 16, 300);
+    await screenshot("https-proxy-create.png");
+    for (const [id, value] of Object.entries(fields).slice(3)) {
+      await evaluate(`document.getElementById(${JSON.stringify(id)}).focus()`);
+      await send("Input.insertText", { text: value });
+    }
+    await click(button("创建代理", dialog));
+    await retry(async () => assert.equal(await evaluate(`${dialog}?.innerText.includes("验收 · HTTPS 代理") === true`), true), 22, 400);
+  } else if (httpsProxy === "running") {
+    stage = "show verified HTTPS proxy and keep credentials hidden";
+    await visit("/https-proxy");
+    await eventually(`document.body.innerText.includes("验收 · HTTPS 代理") && document.body.innerText.includes("已运行")`);
+    await screenshot("https-proxy-running.png");
+    await click(button("查看与复制"));
+    await eventually(`document.body.innerText.includes("实际连通性验证") && document.body.innerText.includes("IPv4 11.77.31.21")`);
+    await screenshot("https-proxy-details.png");
+    const creds = JSON.parse(process.env.FORWARDMAX_BROWSER_PROXY_CREDENTIALS);
+    assert.equal(await evaluate(`document.body.innerText.includes(${JSON.stringify(creds.password)})`), false);
+    await click(button("查看凭据", dialog));
+    await eventually(`${dialog}?.innerText.includes(${JSON.stringify(creds.password)}) === true`);
+    await click(button("隐藏凭据", dialog));
+    await eventually(`!${dialog}?.innerText.includes(${JSON.stringify(creds.password)})`);
+  } else if (finishing === "create") {
     stage = "create GOST using the actual port forwarding form";
     await visit("/tunnels?tab=ports");
     await click(button("新增"));

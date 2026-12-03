@@ -1,3 +1,4 @@
+import { httpsProxyRouter } from "./routers/httpsProxy";
 import { systemRouter } from "./_core/systemRouter";
 import { themesRouter } from "./routers/themes";
 import { paymentRouter } from "./payment";
@@ -41,6 +42,7 @@ export const appRouter = router({
   dashboard: dashboardRouter,
   operations: operationsRouter,
   monitoring: monitoringRouter,
+  httpsProxy: httpsProxyRouter,
   smartBalancing: smartBalancingRouter,
   users: usersRouter,
   hosts: hostsRouter,

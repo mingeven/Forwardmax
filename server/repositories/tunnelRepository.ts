@@ -1944,6 +1944,10 @@ export async function isPortUsedOnHost(
 ): Promise<boolean> {
   const db = await getDb();
   if (!db) return false;
+  if (String(protocol ?? "both").toLowerCase() !== "udp") {
+    const [proxy] = await queryRaw(`SELECT id FROM ${quoteIdentifier("https_proxies")} WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("port")} = ? LIMIT 1`, [hostId, sourcePort]);
+    if (proxy) return true;
+  }
   const excludedIds = Array.from(new Set(
     (Array.isArray(excludeRuleId) ? excludeRuleId : [excludeRuleId])
       .map((id) => Number(id || 0))

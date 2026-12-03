@@ -1,3 +1,4 @@
+import { proxyAgentPresence } from "./httpsProxyService";
 import { Router, Request, Response } from "express";
 import { isDatabaseBusyError } from "./databaseHealthState";
 import { SERVICE_BUSY_MESSAGE } from "../shared/databaseHealth";
@@ -1475,8 +1476,10 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
     const tcpExitPolicies = production || isolated
       ? agentExitPolicies(Number(host.id), req.body?.exitResilienceCapability === true, production ? "production" : "isolated")
       : undefined;
+    const httpsProxy = req.secure && hasClocklessAgentAuth(req)
+      ? await proxyAgentPresence(Number(host.id), req.body).catch(() => undefined) : undefined;
     res.json({
-      ...presence, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
+      ...presence, httpsProxy, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
       nextPresenceInterval: monitoringLive.active(Number(host.id)) ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,
       tcpExitPolicies,
     });

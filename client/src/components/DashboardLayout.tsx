@@ -119,6 +119,7 @@ const mainMenuItems: SidebarNavItem[] = [
   { icon: Server, label: translateText("主机管理"), path: "/hosts" },
   { icon: Route, label: translateText("链路管理"), path: "/tunnels" },
   { icon: ArrowRightLeft, label: translateText("转发规则"), path: "/rules" },
+  { icon: Shield, label: translateText("HTTPS 代理"), path: "/https-proxy", menuKey: "httpsProxy" },
 ];
 const profileMenuItem: SidebarNavItem = { icon: UserRound, label: translateText("个人资料"), path: "/profile", menuKey: "profile" };
 const lookingGlassMenuItem: SidebarNavItem = { icon: Globe2, label: translateText("网络测试"), path: "/looking-glass", menuKey: "lookingGlass" };

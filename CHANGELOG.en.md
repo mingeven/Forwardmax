@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.320] - 2026-12-03
+
+- Add an IPv4-only HTTPS forward proxy with an isolated Agent process, ACME and verified connectivity.
+- HTTPS proxy deployment requires Agent `v2.2.224`.
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.319] - 2026-12-02
 
 - Use GOST defaults for new direct-forwarding resources and preserve existing tools.
