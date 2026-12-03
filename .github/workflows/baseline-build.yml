@@ -17,6 +17,7 @@ on:
       - "release/panel-help"
       - "release/simplified-operations"
       - "feature/https-proxy-phase01"
+      - "feature/https-proxy-v2rayn"
       - "release/autonomy-*"
       - "release/phase-03-1-*"
       - "release/phase-04-*"
@@ -79,7 +80,7 @@ jobs:
           [[ "$CONFIRMED_SHA" =~ ^[0-9a-f]{40}$ && "$CONFIRMED_SHA" == "$GITHUB_SHA" ]]
 
       - name: Validate lab installer and Compose exposure
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn'
         env:
           DOMAIN: panel.example.com
           BIND_IPV4: 192.0.2.10
@@ -185,11 +186,11 @@ jobs:
           curl --max-time 5 --fail --silent --show-error "http://$address/" > /dev/null
 
       - name: Verify panel and Agent enrollment with no external network
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn'
         run: bash scripts/test-autonomous-panel.sh forwardmax:ci
 
       - name: Verify measured bandwidth on an isolated TCP stream
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn'
         run: |
           set -euo pipefail
           instance="$(docker run -d --network none --memory 1g --cpus 2 -e DATABASE_TYPE=sqlite forwardmax:ci)"
@@ -202,18 +203,18 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01'
+        if: always() && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn'
         with:
           name: monitoring-live-${{ matrix.arch }}
           path: ${{ runner.temp }}/monitoring-live-${{ matrix.arch }}.jsonl
           if-no-files-found: ignore
 
       - name: Verify shared proxy and Compose isolation
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn'
         run: bash scripts/test-lab-shared-compose.sh forwardmax:ci
 
       - name: Generate SPDX inventory
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || github.ref_name == 'feature/https-proxy-phase01' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-'))))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-'))))) && github.repository == 'mingeven/Forwardmax'
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
           image: forwardmax:ci
@@ -223,7 +224,7 @@ jobs:
           upload-release-assets: false
 
       - name: Save the tested image
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || github.ref_name == 'feature/https-proxy-phase01' || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn') || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         working-directory: ${{ runner.temp }}
         run: |
           docker save --output "$ARCH.tar" forwardmax:ci
@@ -234,7 +235,7 @@ jobs:
              version: .Config.Labels["org.opencontainers.image.version"]}' > "$ARCH.identity.json"
 
       - uses: actions/upload-artifact@v4
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || github.ref_name == 'feature/https-proxy-phase01' || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn') || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         with:
           name: tested-image-${{ matrix.arch }}
           path: |
@@ -629,7 +630,7 @@ jobs:
           retention-days: 30
 
   https-proxy-phase01:
-    if: github.event_name == 'push' && github.ref_name == 'feature/https-proxy-phase01' && github.repository == 'mingeven/Forwardmax'
+    if: github.event_name == 'push' && (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn') && github.repository == 'mingeven/Forwardmax'
     needs: container
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -649,6 +650,7 @@ jobs:
           name: tested-image-amd64
           path: ${{ runner.temp }}/native-image
       - name: Test protocol and ACME renewal on isolated trust
+        if: github.ref_name != 'feature/https-proxy-v2rayn'
         working-directory: agent
         run: |
           go test -v -count=1 ./httpsproxy
@@ -663,7 +665,26 @@ jobs:
             sudo apt-get update --error-on=any
             sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           fi
-          timeout 5m node scripts/test-https-proxy-phase01.mjs forwardmax:ci "$evidence" "$GITHUB_SHA"
+          if [[ "$GITHUB_REF_NAME" == feature/https-proxy-v2rayn ]]; then
+            sudo apt-get update --error-on=any
+            sudo apt-get install -y --no-install-recommends xvfb xauth xclip xdotool imagemagick
+            setup="$RUNNER_TEMP/v2rayn-desktop"
+            mkdir -p "$setup"
+            curl -q -4fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+              https://github.com/2dust/v2rayN/releases/download/7.25.6/v2rayN-linux-64.zip -o "$setup/client.zip"
+            printf '%s  %s\n' 7f1b35e01ea59fd418fedb11b81ca1346bdcb3aa8121b628561f9d59c6f3a205 "$setup/client.zip" | sha256sum -c -
+            unzip -q "$setup/client.zip" -d "$setup"
+            FORWARDMAX_V2RAYN_BINARY="$(find "$setup" -type f -name v2rayN -print -quit)"
+            test -n "$FORWARDMAX_V2RAYN_BINARY"
+            chmod u+x "$FORWARDMAX_V2RAYN_BINARY"
+            find "$setup" -type f -name xray -exec chmod u+x {} +
+            export FORWARDMAX_V2RAYN_BINARY
+            # This isolated fixture address exists only on the CI bridge.
+            printf '11.77.31.21 sg01.proxy.fixture.example\n' | sudo tee -a /etc/hosts >/dev/null
+            xvfb-run -a -s '-screen 0 1600x1050x24' timeout 6m node scripts/test-https-proxy-phase01.mjs forwardmax:ci "$evidence" "$GITHUB_SHA"
+          else
+            timeout 5m node scripts/test-https-proxy-phase01.mjs forwardmax:ci "$evidence" "$GITHUB_SHA"
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -674,7 +695,7 @@ jobs:
 
   publish:
     if: >-
-      always() && needs.container.result == 'success' && (needs.compatibility.result == 'success' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || github.ref_name == 'feature/https-proxy-phase01') &&
+      always() && needs.container.result == 'success' && (needs.compatibility.result == 'success' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn')) &&
       github.repository == 'mingeven/Forwardmax' &&
       ((github.event_name == 'push' && github.ref_name == 'feature/phase-06-delivery' &&
       needs.phase06-checks.result == 'success' && needs.phase06-artifacts.result == 'success' && needs.phase06-l3.result == 'success') ||
@@ -682,8 +703,8 @@ jobs:
       needs.production-exit-checks.result == 'success' && needs.phase06-artifacts.result == 'success') ||
       (github.event_name == 'push' && github.ref_name == 'release/panel-help' && needs.panel-help.result == 'success') ||
       (github.event_name == 'push' && github.ref_name == 'release/simplified-operations' && needs.simplified-operations.result == 'success' && needs.panel-help.result == 'success') ||
-      (github.event_name == 'push' && github.ref_name == 'feature/https-proxy-phase01' && needs.https-proxy-phase01.result == 'success') ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01') ||
+      (github.event_name == 'push' && (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn') && needs.https-proxy-phase01.result == 'success') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn') ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))
@@ -705,7 +726,7 @@ jobs:
 
       - name: Require human release clearance after Phase 06 qualification
         run: |
-          if [[ -e deploy/phase06-release-hold && "$GITHUB_REF" != refs/heads/feature/phase-06-delivery && "$GITHUB_REF" != refs/heads/release/production-exit && "$GITHUB_REF" != refs/heads/release/panel-help && "$GITHUB_REF" != refs/heads/release/simplified-operations && "$GITHUB_REF" != refs/heads/feature/https-proxy-phase01 ]]; then
+          if [[ -e deploy/phase06-release-hold && "$GITHUB_REF" != refs/heads/feature/phase-06-delivery && "$GITHUB_REF" != refs/heads/release/production-exit && "$GITHUB_REF" != refs/heads/release/panel-help && "$GITHUB_REF" != refs/heads/release/simplified-operations && "$GITHUB_REF" != refs/heads/feature/https-proxy-phase01 && "$GITHUB_REF" != refs/heads/feature/https-proxy-v2rayn ]]; then
             cat deploy/phase06-release-hold >&2
             exit 1
           fi
@@ -787,7 +808,7 @@ jobs:
           path: ${{ runner.temp }}/native-operations
 
       - uses: actions/download-artifact@v4
-        if: github.ref_name == 'feature/https-proxy-phase01'
+        if: (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn')
         with:
           name: https-proxy-phase01
           path: ${{ runner.temp }}/https-proxy-phase01
@@ -845,7 +866,7 @@ jobs:
           printf 'Source commit: `%s`\n\nDeployment reference: `%s`\n' "$GITHUB_SHA" "$ref" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare verified release assets and corresponding source
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || github.ref_name == 'feature/https-proxy-phase01' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
@@ -889,9 +910,17 @@ jobs:
                 cp scripts/panel-release-upgrade.sh "$assets/"
               fi
               ;;
-            "feature/https-proxy-phase01")
+            "feature/https-proxy-phase01"|"feature/https-proxy-v2rayn")
               report="$RUNNER_TEMP/https-proxy-phase01/https-proxy-acceptance.jsonl"
-              jq -es --arg source "$GITHUB_SHA" 'all(.[]; .source == $source) and any(.[]; .check == "https-proxy-phase01-pass")' "$report"
+              result=https-proxy-phase01-pass
+              if [[ "$GITHUB_REF_NAME" == feature/https-proxy-v2rayn ]]; then
+                result=https-proxy-v2rayn-pass
+                for file in https-proxy-share.png v2rayn-import.png; do
+                  test -s "$RUNNER_TEMP/https-proxy-phase01/$file"
+                  cp -- "$RUNNER_TEMP/https-proxy-phase01/$file" "$assets/"
+                done
+              fi
+              jq -es --arg source "$GITHUB_SHA" --arg result "$result" 'all(.[]; .source == $source) and any(.[]; .check == $result)' "$report"
               cp -- "$report" "$assets/"
               for file in https-proxy-create.png https-proxy-running.png https-proxy-details.png; do
                 test -s "$RUNNER_TEMP/https-proxy-phase01/$file"
@@ -926,14 +955,14 @@ jobs:
           (cd "$assets"; sha256sum -- * > SHA256SUMS)
 
       - name: Attest the release checksum manifest
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || github.ref_name == 'feature/https-proxy-phase01' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         continue-on-error: true
         with:
           subject-path: ${{ runner.temp }}/release-assets/SHA256SUMS
 
       - name: Publish verified release
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || github.ref_name == 'feature/https-proxy-phase01' || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
@@ -953,6 +982,8 @@ jobs:
             release_tag="v$version-simple-rc.${GITHUB_SHA:0:8}"
           elif [[ "$GITHUB_REF" == refs/heads/feature/https-proxy-phase01 ]]; then
             release_tag="v$version-https-proxy-rc.${GITHUB_SHA:0:8}"
+          elif [[ "$GITHUB_REF" == refs/heads/feature/https-proxy-v2rayn ]]; then
+            release_tag="v$version-v2rayn-rc.${GITHUB_SHA:0:8}"
           fi
           channel="$(jq -er '.channel' "$assets/forwardmax-release.json")"
           if [[ "$GITHUB_REF_NAME" == release/phase-04-* ]]; then

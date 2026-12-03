@@ -2,6 +2,10 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.321] - 2026-12-03
+
+- HTTPS 代理详情支持复制 v2rayN 专用链接和标准 HTTPS 链接。
+
 ## [2.3.320] - 2026-12-03
 
 - 新增 IPv4 HTTPS 正向代理、独立 Agent 代理进程、自动 ACME 与连通性检测。

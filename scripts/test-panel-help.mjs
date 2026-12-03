@@ -15,6 +15,7 @@ const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", tim
 const id = "fmx-help-" + randomBytes(6).toString("hex");
 const finishing = process.env.FORWARDMAX_BROWSER_FINISH;
 const httpsProxy = process.env.FORWARDMAX_BROWSER_HTTPS_PROXY;
+const shareFile = process.env.FORWARDMAX_V2RAYN_LINK_FILE;
 const admin = nativeOrigin ? JSON.parse(process.env.FORWARDMAX_BROWSER_FIXTURE_ADMIN)
   : { username: "help-admin@fixture.invalid", password: randomBytes(21).toString("hex") };
 const reader = { username: "help-reader@fixture.invalid", password: randomBytes(21).toString("hex") };
@@ -54,7 +55,7 @@ try {
   await new Promise(resolve => probe.close(resolve));
   let startupError = "";
   browser = spawn(process.env.CHROME_BIN || "google-chrome", [
-    "--headless", "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking", "--disable-gpu",
+    ...(shareFile ? ["--window-size=1440,980"] : ["--headless"]), "--no-sandbox", "--disable-dev-shm-usage", "--disable-background-networking", "--disable-gpu",
     "--no-first-run", "--no-proxy-server", "--lang=zh-CN", "--remote-debugging-address=127.0.0.1",
     "--remote-debugging-port=" + port, "--user-data-dir=" + profile, "about:blank",
   ], { stdio: ["ignore", "ignore", "pipe"] });
@@ -184,6 +185,22 @@ try {
     }
     await click(button("创建代理", dialog));
     await retry(async () => assert.equal(await evaluate(`${dialog}?.innerText.includes("验收 · HTTPS 代理") === true`), true), 22, 400);
+  } else if (httpsProxy === "share") {
+    stage = "copy share links from the actual proxy details dialog";
+    await visit("/https-proxy");
+    await click(button("查看与复制"));
+    await eventually(`!!(${button("复制 v2rayN 专用链接", dialog)})`);
+    if (process.env.FORWARDMAX_V2RAYN_SCREENSHOT === "1") await screenshot("https-proxy-share.png");
+    await click(button("复制标准 HTTPS 链接", dialog));
+    const clipboard = () => execFileSync("xclip", ["-selection", "clipboard", "-out"], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] });
+    await retry(() => assert.ok(clipboard().startsWith("https://"), "standard HTTPS link was not copied"), 6, 250);
+    await click(button("复制 v2rayN 专用链接", dialog));
+    const link = await retry(() => {
+      const value = clipboard();
+      assert.ok(/^v2rayn:\/\/http\/[a-zA-Z0-9_-]+$/.test(value), "v2rayN link missing from the desktop clipboard");
+      return value;
+    }, 6, 250);
+    writeFileSync(shareFile, link, { mode: 0o600 });
   } else if (httpsProxy === "running") {
     stage = "show verified HTTPS proxy and keep credentials hidden";
     await visit("/https-proxy");

@@ -189,7 +189,7 @@ export const helpManual: Chapter[] = [
         id: "https-proxy-quick-start", title: "HTTPS 代理快速使用",
         purpose: "在已接入的 VPS 上创建带 TLS 和用户名密码的 IPv4 正向代理。",
         menu: "HTTPS 代理 → 创建代理",
-        steps: ["在 DNS 服务商创建指向 VPS 公网 IPv4 的 A 记录。可用 sg01.proxy.example.com 这样的多级域名。该域名用仅 DNS 解析，移除 AAAA。", "选择已升级 Agent 的在线主机，输入域名和端口。默认端口为 443，留空的用户名或密码由系统生成。点击检测配置，核对 DNS 和节点端口。", "放行代理监听端口，并允许证书验证所需的 TCP 80 或 443。点击创建代理，等证书和真实连通性验证完成。", "节点显示已运行后打开详情，查看凭据并复制连接信息。客户端协议请选择 HTTPS 正向代理。分字段填写时使用原始用户名和密码。"],
+        steps: ["在 DNS 服务商创建指向 VPS 公网 IPv4 的 A 记录。可用 sg01.proxy.example.com 这样的多级域名。该域名用仅 DNS 解析，移除 AAAA。", "选择已升级 Agent 的在线主机，输入域名和端口。默认端口为 443，留空的用户名或密码由系统生成。点击检测配置，核对 DNS 和节点端口。", "放行代理监听端口，并允许证书验证所需的 TCP 80 或 443。点击创建代理，等证书和真实连通性验证完成。", "节点显示已运行后打开「查看与复制」。使用 v2rayN 7.25.6 时点击「复制 v2rayN 专用链接」，回到客户端主窗口按 Ctrl+V 导入。其他兼容客户端使用「复制标准 HTTPS 链接」或按字段填写。链接包含密码，请妥善保管。"],
         check: "代理显示已运行，并显示实际 IPv4 出站地址。curl 使用可信证书连接并收到真实 IPv4 响应。",
         troubleshoot: "DNS 不匹配时先核对 A 记录及 CDN。证书异常时检查 TCP 80/443 与 CAA，保留原有服务。测试 CA 的证书不用于日常连接。",
         commands: [{ label: "验证 HTTPS 代理", text: `read -rp '代理域名和端口（如 sg01.proxy.example.com:443） ' PROXY_ADDR

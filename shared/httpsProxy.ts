@@ -22,6 +22,32 @@ export function httpsProxyURL(domain: string, port: number, username: string, pa
   return `https://${encode(username)}:${encode(password)}@${domain}:${port}`;
 }
 
+// v2rayN 7.25.6 InnerFmt and ProfileItem at 1883178b5f1e222b6c6db2782e7a3d989b7cc18f.
+export function v2rayNHttpProxyURL(
+  node: { name: string; domain: string; port: number },
+  credentials: { username: string; password: string },
+) {
+  const profile = {
+    ConfigVersion: 4,
+    ConfigType: 10, // EConfigType.HTTP
+    CoreType: 2, // ECoreType.Xray
+    Remarks: node.name,
+    Address: node.domain,
+    Port: node.port,
+    Username: credentials.username,
+    Password: credentials.password,
+    Network: "raw",
+    StreamSecurity: "tls",
+    Sni: node.domain,
+    Alpn: "http/1.1",
+    AllowInsecure: "false",
+    MuxEnabled: false,
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(profile));
+  const encoded = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `v2rayn://http/${encoded}`;
+}
+
 export const proxyErrors: Record<string, string> = {
   listener_unavailable: "监听端口无法绑定。检查现有服务或节点低端口权限。",
   acme_ports_unavailable: "ACME 验证需要 TCP 80 或 443。请选择有可用验证端口的 VPS。",

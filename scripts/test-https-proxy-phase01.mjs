@@ -31,6 +31,9 @@ const unrelated = { username: "unrelated@fixture.invalid", password: randomBytes
 const wanted = { username: "fixture@proxy", password: "safe:password@#?%+" };
 const arch = process.arch === "arm64" ? "arm64" : "amd64";
 const state = "/var/lib/forwardx-agent/https-proxy";
+const v2rayNBinary = process.env.FORWARDMAX_V2RAYN_BINARY;
+const sharedLink = join(fixture, "v2rayn-link");
+let v2rayN;
 let cookie = "";
 let stage = "fixture setup";
 let retained;
@@ -161,10 +164,11 @@ const post = (route, input, expected) => rpc(route, input, true, expected);
 const login = async who => { cookie = ""; await post("auth.login", who); };
 const list = () => rpc("httpsProxy.list");
 const lifecycle = (id, action) => post("httpsProxy.lifecycle", { id, action });
-const browser = async mode => {
+const browser = async (mode, capture = false) => {
   await run(process.execPath, ["scripts/test-panel-help.mjs", image, evidence, `http://${panelIP}:3080`],
     { env: { ...process.env, FORWARDMAX_BROWSER_FIXTURE_ADMIN: JSON.stringify(admin), FORWARDMAX_BROWSER_HTTPS_PROXY: mode,
-      FORWARDMAX_BROWSER_PROXY_CREDENTIALS: JSON.stringify(wanted) }, timeout: 55_000 });
+      FORWARDMAX_BROWSER_PROXY_CREDENTIALS: JSON.stringify(wanted),
+      ...(mode === "share" && { FORWARDMAX_V2RAYN_LINK_FILE: sharedLink, FORWARDMAX_V2RAYN_SCREENSHOT: capture ? "1" : "0" }) }, timeout: 55_000 });
 };
 const curlProxy = (target, creds = wanted) => insideCurl([
   "-q", "-4sS", "--max-time", "8", "--noproxy", "", "--proxy-cacert", "/fixture/ca.pem", "--cacert", "/fixture/ca.pem",
@@ -286,28 +290,66 @@ try {
   await browser("running");
   record("curl-verified-outer-and-inner-tls-ipv4-auth-and-target-denial");
 
+  if (v2rayNBinary) {
+    stage = "copy both share links and import them with v2rayN 7.25.6";
+    await browser("share", true);
+    const firstLink = readFileSync(sharedLink, "utf8");
+    const profile = JSON.parse(Buffer.from(firstLink.split("/").at(-1), "base64url"));
+    assert.ok(profile.Username === wanted.username && profile.Password === wanted.password && profile.Remarks === created.name);
+    assert.equal(profile.Address, proxyDomain);
+    assert.equal(profile.Port, proxyPort);
+    assert.equal(profile.ConfigType, 10);
+    assert.equal(profile.CoreType, 2);
+    const { v2rayNFixture } = await import("./v2rayn-fixture.mjs");
+    v2rayN = v2rayNFixture(v2rayNBinary, join(fixture, "ca.pem"), evidence);
+    const firstIndex = await v2rayN.importLink(firstLink, profile);
+    v2rayN.screenshot();
+    const standardPort = { ...profile, Port: 443 };
+    const standardPortLink = "v2rayn://http/" + Buffer.from(JSON.stringify(standardPort)).toString("base64url");
+    await v2rayN.importLink(standardPortLink, standardPort);
+    stage = "connect through Xray from the imported v2rayN profile";
+    await v2rayN.request(firstIndex, profile, nodeIP);
+    record("v2rayn-7.25.6-clipboard-import-and-real-ipv4-tls", { ports: [443, proxyPort], egress: nodeIP });
+
+    stage = "rotate test credentials and reuse the v2rayN clipboard action";
+    const rotated = { username: "rotation@proxy", password: "updated:credential#%?@+" };
+    await post("httpsProxy.edit", { id: created.id, name: created.name, ...rotated });
+    await retry(async () => assert.equal((await list())[0].phase, "running"), 25, 600);
+    await browser("share");
+    const secondLink = readFileSync(sharedLink, "utf8");
+    const changed = { ...profile, Username: rotated.username, Password: rotated.password };
+    const secondIndex = await v2rayN.importLink(secondLink, changed);
+    await v2rayN.request(secondIndex, changed, nodeIP);
+    assert.ok((await curlProxy("http://origin.fixture.example", wanted)).endsWith("\n407"));
+    Object.assign(wanted, rotated);
+    await proveRetained();
+    record("v2rayn-7.25.6-rotated-credentials-and-real-ipv4-tls", { egress: nodeIP });
+  }
+
   stage = "ownership, restart and independent cleanup";
   await login(unrelated);
   assert.deepEqual(await list(), []);
   await post("httpsProxy.reveal", { id: created.id }, 404);
   await post("httpsProxy.preflight", config, 403);
   await login(admin);
-  await lifecycle(created.id, "restart");
-  await retry(async () => assert.equal((await list())[0].phase, "running"), 24, 600);
-  await proveRetained();
-  retained.destroy();
-  retained = undefined;
-  stage = "Agent restart, restored active proxy and cleanup";
-  docker("restart", agent);
-  await retry(async () => assert.equal(await curlProxy("https://api.ipify.org"), nodeIP + "\n200"), 20, 700);
-  assert.ok((await rpc("httpsProxy.hosts")).some(row => row.id === host.id && row.ready));
-  record("agent-restart-restored-proxy-and-preserved-registration");
-  await lifecycle(created.id, "delete");
-  await retry(async () => assert.equal((await list()).length, 0), 20, 600);
-  docker("exec", agent, "sh", "-c", 'test ! -e "$1"', "sh", state + "/" + created.id);
-  assert.deepEqual(await list(), []);
-  record("isolated-lifecycle-recovers-and-only-removes-proxy-files");
-  record("https-proxy-phase01-pass");
+  if (!v2rayNBinary) {
+    await lifecycle(created.id, "restart");
+    await retry(async () => assert.equal((await list())[0].phase, "running"), 24, 600);
+    await proveRetained();
+    retained.destroy();
+    retained = undefined;
+    stage = "Agent restart, restored active proxy and cleanup";
+    docker("restart", agent);
+    await retry(async () => assert.equal(await curlProxy("https://api.ipify.org"), nodeIP + "\n200"), 20, 700);
+    assert.ok((await rpc("httpsProxy.hosts")).some(row => row.id === host.id && row.ready));
+    record("agent-restart-restored-proxy-and-preserved-registration");
+    await lifecycle(created.id, "delete");
+    await retry(async () => assert.equal((await list()).length, 0), 20, 600);
+    docker("exec", agent, "sh", "-c", 'test ! -e "$1"', "sh", state + "/" + created.id);
+    assert.deepEqual(await list(), []);
+    record("isolated-lifecycle-recovers-and-only-removes-proxy-files");
+  }
+  record(v2rayNBinary ? "https-proxy-v2rayn-pass" : "https-proxy-phase01-pass");
 } catch (error) {
   const message = String(error.stderr || error.message).replaceAll(/[a-f0-9]{32,}/g, "[redacted]").trim();
   const detail = message.split("\n").filter(Boolean).slice(0, 4).join(" ").slice(0, 530);
@@ -326,6 +368,7 @@ try {
   }
   process.exitCode = 1;
 } finally {
+  await v2rayN?.stop();
   retained?.destroy();
   for (const node of nodes.reverse()) { try { docker("rm", "-fv", node); } catch {} }
   try { docker("network", "rm", network); } catch {}

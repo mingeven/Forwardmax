@@ -2,6 +2,10 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.321] - 2026-12-03
+
+- HTTPS proxy details can copy a v2rayN share link and a standard HTTPS link.
+
 ## [2.3.320] - 2026-12-03
 
 - Add an IPv4-only HTTPS forward proxy with an isolated Agent process, ACME and verified connectivity.

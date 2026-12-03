@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { httpsProxyURL, proxyErrors } from "@shared/httpsProxy";
+import { httpsProxyURL, proxyErrors, v2rayNHttpProxyURL } from "@shared/httpsProxy";
 
 type Output = inferRouterOutputs<AppRouter>["httpsProxy"];
 type Proxy = Output["list"][number];
@@ -119,6 +119,15 @@ export default function HttpsProxy() {
     const copied = await copyTextToClipboard(value);
     if (copied) toast.success(t("已复制"));
     else toast.error(t("复制失败，请手动复制。"));
+  }
+  async function copyLink(row: Proxy, format: "https" | "v2rayn") {
+    try {
+      // Request the current credentials through the same owner-only endpoint.
+      const values = await reveal.mutateAsync({ id: row.id });
+      await copy(format === "v2rayn" ? v2rayNHttpProxyURL(row, values)
+        : httpsProxyURL(row.domain, row.port, values.username, values.password));
+    } catch (error) { toast.error((error as Error).message); }
+    finally { reveal.reset(); }
   }
   const set = (key: keyof typeof empty, value: string) => setForm({ ...form, [key]: value });
   const status = (row: Proxy) => row.desired === "deleting" ? t("等待清理")
@@ -244,12 +253,16 @@ export default function HttpsProxy() {
               {([["HTTPS", "协议"], [node.domain, "域名"], [String(node.port), "监听端口"]] as const).map(([value, label]) =>
                 <Button key={label} size="sm" variant="outline" onClick={() => void copy(value)}>{t("复制")} {t(label)}</Button>)}
             </div>
+            {node.phase === "running" && <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" disabled={reveal.isPending} onClick={() => void copyLink(node, "https")}>{t("复制标准 HTTPS 链接")}</Button>
+              <Button size="sm" disabled={reveal.isPending} onClick={() => void copyLink(node, "v2rayn")}>{t("复制 v2rayN 专用链接")}</Button>
+              <p className="w-full text-xs text-muted-foreground">{t("链接包含用户名和密码，请妥善保管。")}</p>
+            </div>}
             {credentials ? <div className="space-y-2">
               {([["用户名", credentials.username], ["密码", credentials.password]] as const).map(([label, value]) =>
                 <div key={label} className="flex items-center gap-2 text-sm"><span className="shrink-0">{t(label)}</span><code className="min-w-0 flex-1 break-all">{value}</code>
                   <Button size="icon" variant="ghost" aria-label={t("复制") + t(label)} onClick={() => void copy(value)}><Copy className="size-4" /></Button></div>)}
               <Button size="sm" variant="outline" onClick={() => setCredentials(null)}>{t("隐藏凭据")}</Button>
-              {node.phase === "running" && <Button size="sm" className="ml-2" onClick={() => void copy(httpsProxyURL(node.domain, node.port, credentials.username, credentials.password))}>{t("复制完整连接")}</Button>}
             </div> : <Button variant="outline" disabled={reveal.isPending} onClick={async () => {
               try { setCredentials(await reveal.mutateAsync({ id: node.id })); }
               catch (error) { toast.error((error as Error).message); }
