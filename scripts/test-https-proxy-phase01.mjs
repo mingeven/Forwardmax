@@ -303,7 +303,7 @@ try {
     const { v2rayNFixture } = await import("./v2rayn-fixture.mjs");
     v2rayN = v2rayNFixture(v2rayNBinary, join(fixture, "ca.pem"), evidence);
     const firstIndex = await v2rayN.importLink(firstLink, profile);
-    v2rayN.screenshot();
+    await v2rayN.screenshot();
     const standardPort = { ...profile, Port: 443 };
     const standardPortLink = "v2rayn://http/" + Buffer.from(JSON.stringify(standardPort)).toString("base64url");
     await v2rayN.importLink(standardPortLink, standardPort);
