@@ -35,6 +35,7 @@ let cookie = "";
 let stage = "fixture setup";
 let retained;
 let agent;
+let gateway;
 const record = (check, data = {}) => {
   appendFileSync(join(evidence, "https-proxy-acceptance.jsonl"), JSON.stringify({ ...data, check, source }) + "\n");
   console.log(check);
@@ -119,6 +120,13 @@ function container(name, ip, options, command = []) {
   return fullName;
 }
 const useFixture = ["--mount", "type=bind,src=" + fixture + ",dst=/fixture,readonly"];
+const resolver = join(fixture, "resolv.conf");
+writeFileSync(resolver, "nameserver " + dnsIP + "\noptions timeout:1 attempts:2\n");
+const useIPv4DNS = ["--mount", "type=bind,src=" + resolver + ",dst=/etc/resolv.conf,readonly"];
+async function insideCurl(args) {
+  return run("docker", ["exec", gateway, "curl", ...args], { encoding: "utf8", timeout: 24_000 })
+    .catch(error => { throw new Error(String(error.stderr || "isolated curl failed").trim()); });
+}
 function cert(name, domains) {
   const extra = join(fixture, name + ".ext");
   writeFileSync(extra, "subjectAltName=" + domains.map(value => "DNS:" + value).join(",") + "\nextendedKeyUsage=serverAuth\n");
@@ -128,14 +136,15 @@ function cert(name, domains) {
     "-days", "60", "-extfile", extra, "-out", name + ".crt"]);
 }
 
-const httpsClient = ["-q", "-4sS", "--noproxy", "*", "--max-time", "20", "--cacert", join(fixture, "ca.pem"),
-  "--resolve", `${panelDomain}:4443:${panelIP}`];
+const httpsClient = ["-q", "-4sS", "--noproxy", "*", "--connect-timeout", "2", "--max-time", "18", "--cacert", "/fixture/ca.pem",
+  "--resolve", `${panelDomain}:4443:127.0.0.1`];
 async function rpc(route, input, mutation = false, expected = 200) {
   const args = [...httpsClient, "-i", "-H", "content-type: application/json"];
   if (cookie) args.push("-H", "cookie: " + cookie);
   if (mutation) args.push("--data-binary", JSON.stringify({ json: input ?? null }));
-  const { stdout } = await run("curl", [...args, `https://${panelDomain}:4443/api/trpc/${route}` +
-    (!mutation && input ? "?input=" + encodeURIComponent(JSON.stringify({ json: input })) : "")], { encoding: "utf8" });
+  const suffix = !mutation && input ? "?input=" + encodeURIComponent(JSON.stringify({ json: input })) : "";
+  const { stdout } = await insideCurl([...args, `https://${panelDomain}:4443/api/trpc/${route}${suffix}`])
+    .catch(error => { throw new Error(route + ": " + error.message); });
   const boundary = stdout.indexOf("\r\n\r\n");
   const headers = stdout.slice(0, boundary);
   const data = JSON.parse(stdout.slice(boundary + 4));
@@ -153,11 +162,11 @@ const browser = async mode => {
     { env: { ...process.env, FORWARDMAX_BROWSER_FIXTURE_ADMIN: JSON.stringify(admin), FORWARDMAX_BROWSER_HTTPS_PROXY: mode,
       FORWARDMAX_BROWSER_PROXY_CREDENTIALS: JSON.stringify(wanted) }, timeout: 55_000 });
 };
-const curlProxy = (target, creds = wanted) => run("curl", [
-  "-q", "-4sS", "--max-time", "8", "--noproxy", "", "--proxy-cacert", join(fixture, "ca.pem"), "--cacert", join(fixture, "ca.pem"),
+const curlProxy = (target, creds = wanted) => insideCurl([
+  "-q", "-4sS", "--max-time", "8", "--noproxy", "", "--proxy-cacert", "/fixture/ca.pem", "--cacert", "/fixture/ca.pem",
   "--proxy", `https://${proxyDomain}:${proxyPort}`, "--resolve", `${proxyDomain}:${proxyPort}:${nodeIP}`,
   ...(creds ? ["--proxy-user", creds.username + ":" + creds.password] : []), "-w", "\n%{http_code}", target,
-], { encoding: "utf8" }).then(output => output.stdout.trim());
+]).then(output => output.stdout.trim());
 
 async function proveRetained() {
   const message = randomBytes(8).toString("hex");
@@ -180,21 +189,29 @@ try {
   cert("proxy", [proxyDomain]);
   cert("target", ["api.ipify.org", "origin.fixture.example"]);
   container("dns", dnsIP, [], ["node", "-e", "(" + dnsFixture.toString() + ")()", dnsIP, nodeIP, panelIP, targetIP]);
-  const panel = container("panel", subnet + "12", [...useFixture, "--dns", dnsIP,
+  const panel = container("panel", subnet + "12", [...useFixture, ...useIPv4DNS,
     "-e", "NODE_EXTRA_CA_CERTS=/fixture/ca.pem", "-e", "DATABASE_TYPE=sqlite", "-e", "FORWARDX_TRUST_PROXY=1"]);
   assert.equal(docker("inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', panel), source);
-  container("gateway", panelIP, useFixture, ["node", "-e", "(" + gatewayFixture.toString() + ")()", subnet + "12"]);
+  gateway = container("gateway", panelIP, useFixture, ["node", "-e", "(" + gatewayFixture.toString() + ")()", subnet + "12"]);
   container("origin", targetIP, useFixture, ["node", "-e", "(" + targetFixture.toString() + ")()"]);
 
-  stage = "SQLite setup and real Agent registration";
-  await retry(() => rpc("setup.status"), 20, 500);
+  stage = "start exact-source panel through IPv4";
+  await retry(async () => {
+    const result = await insideCurl(["-q", "-4sSf", "--connect-timeout", "2", "--max-time", "3",
+      `http://${subnet}12:3000/api/database-health`]);
+    assert.equal(JSON.parse(result.stdout).state, "not_configured");
+  }, 18, 350);
+  record("isolated-panel-started");
+  stage = "TLS gateway and SQLite setup";
+  await retry(() => rpc("setup.status"), 15, 500);
   await post("setup.saveDatabase", { type: "sqlite", sqlite: { path: "/data/forwardx.db" } });
   await post("setup.createAdmin", { email: admin.username, password: admin.password, name: "HTTPS 代理验收" });
   await login(admin);
   await post("users.create", { ...unrelated, name: "无主机授权" });
+  stage = "register the real Agent over verified IPv4 HTTPS";
   const host = await post("hosts.create", { name: "proxy-node", ip: nodeIP, entryIp: nodeIP });
   writeFileSync(join(fixture, "agent.json"), JSON.stringify({ token: host.agentToken, panelUrl: `https://${panelDomain}:4443`, interval: 10 }), { mode: 0o600 });
-  agent = container("agent", nodeIP, [...useFixture, "--dns", dnsIP, "-e", "SSL_CERT_FILE=/fixture/ca.pem"],
+  agent = container("agent", nodeIP, [...useFixture, ...useIPv4DNS, "-e", "SSL_CERT_FILE=/fixture/ca.pem"],
     ["sh", "-ec", `install -D -m 600 /fixture/agent.json /etc/forwardx/agent/config.json
       exec /app/dist/agent/forwardx-agent-linux-${arch} -config /etc/forwardx/agent/config.json`]);
   await retry(async () => assert.ok((await rpc("httpsProxy.hosts")).some(row => row.id === host.id && row.ready)), 30, 700);
@@ -277,6 +294,14 @@ try {
   const detail = message.split("\n").filter(Boolean).slice(0, 4).join(" ").slice(0, 530);
   console.error("::error title=HTTPS proxy fixture::" + (stage + " — " + detail).replaceAll("%", "%25"));
   record("https-proxy-phase01-failed", { stage, detail });
+  for (const node of nodes) {
+    try {
+      const status = docker("inspect", "--format", "{{.State.Status}}/{{.State.ExitCode}}", node);
+      const issue = docker("logs", "--tail", "10", node).split("\n").find(line => /\b(Error:|Error\b|ERR_|Listen|listening|Listening)\b/.test(line));
+      console.error("::notice title=Isolated proxy container::" +
+        [node.split("-").at(-1), status, issue?.replaceAll(/[a-f0-9]{32,}/g, "[redacted]").slice(0, 180)].filter(Boolean).join(" ").replaceAll("%", "%25"));
+    } catch {}
+  }
   process.exitCode = 1;
 } finally {
   retained?.destroy();

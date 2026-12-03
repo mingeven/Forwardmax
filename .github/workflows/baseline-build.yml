@@ -140,7 +140,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Verify native binaries and SQLite
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations'
         env:
           EXPECTED_VERSION: ${{ steps.build.outputs.version }}
         run: |
@@ -166,7 +166,7 @@ jobs:
             '
 
       - name: Check IPv4 Compose mapping and panel startup
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations'
         env:
           FORWARDX_IMAGE: forwardmax:ci
         run: |

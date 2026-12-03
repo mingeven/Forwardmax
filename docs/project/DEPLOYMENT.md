@@ -384,3 +384,7 @@ sudo scripts/forwardmax-delivery.sh rollback "$BACKUP_ID"
 ## v2.3.319 收尾候选版
 
 [固定版本升级、备份与回滚](FINISHING_RELEASE.md) · [国内入口与 Po0](PO0_ENTRY.md) · [离线归档与恢复](OFFLINE_RECOVERY.md)
+
+## HTTPS 正向代理试用
+
+[独立测试 VPS 接入、域名与 ACME、备份和回退](HTTPS_PROXY_PHASE01.md)
