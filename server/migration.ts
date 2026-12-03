@@ -714,6 +714,7 @@ const IMPORT_TABLE_ORDER = [
   "ai_bot_workflows",
   "users",
   "hosts",
+  "https_proxies",
   "agent_installations",
   "host_groups",
   "host_group_members",
@@ -1170,6 +1171,17 @@ async function prepareImportRow(table: string, source: Record<string, any>, maps
       row.agentUpgradeReleaseVersion = null;
       row.agentUpgradeRequestedAt = null;
       return { row, existingWhere: row.agentToken ? { agentToken: row.agentToken } : undefined };
+
+    case "https_proxies":
+      row.userId = mapRequiredId(maps, "users", source.userId);
+      row.hostId = mapRequiredId(maps, "hosts", source.hostId);
+      row.localPhase = null;
+      row.lastError = null;
+      row.checkRevision = null;
+      row.checkError = null;
+      row.lastCheckedAt = null;
+      row.egressIp = null;
+      return { row, existingWhere: { resourceKey: row.resourceKey, userId: row.userId, hostId: row.hostId } };
 
     case "host_groups":
       row.userId = mapRequiredId(maps, "users", source.userId);
