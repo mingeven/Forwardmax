@@ -668,7 +668,7 @@ jobs:
           fi
           if [[ "$GITHUB_REF_NAME" == feature/https-proxy-v2rayn ]]; then
             sudo apt-get update --error-on=any
-            sudo apt-get install -y --no-install-recommends xvfb xauth xclip xdotool imagemagick
+            sudo apt-get install -y --no-install-recommends xvfb xauth xclip xdotool imagemagick tesseract-ocr
             setup="$RUNNER_TEMP/v2rayn-desktop"
             mkdir -p "$setup"
             curl -q -4fsSL --proto '=https' --proto-redir '=https' --retry 3 \

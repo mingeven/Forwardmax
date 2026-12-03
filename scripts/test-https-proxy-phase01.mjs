@@ -304,6 +304,9 @@ try {
     v2rayN = v2rayNFixture(v2rayNBinary, join(fixture, "ca.pem"), evidence);
     const firstIndex = await v2rayN.importLink(firstLink, profile);
     await v2rayN.screenshot();
+    stage = "compare the fields with an actual v2rayN internal clipboard export";
+    await v2rayN.exportProfile(profile);
+    record("v2rayn-7.25.6-official-export-matches-profile-fields");
     const standardPort = { ...profile, Port: 443 };
     const standardPortLink = "v2rayn://http/" + Buffer.from(JSON.stringify(standardPort)).toString("base64url");
     await v2rayN.importLink(standardPortLink, standardPort);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createServer } from "node:net";
 import { setTimeout as wait } from "node:timers/promises";
@@ -16,7 +16,8 @@ export function v2rayNFixture(binary, ca, evidence) {
   const dbFile = join(profileDir, "guiNDB.db");
   const configFile = join(profileDir, "guiNConfig.json");
   let app, window;
-  const xray = readdirSync(appDir, { recursive: true }).find(path => path.split("/").at(-1) === "xray");
+  const xray = readdirSync(appDir, { recursive: true }).find(path =>
+    path.split("/").at(-1) === "xray" && statSync(join(appDir, path)).isFile());
   assert.ok(xray, "Xray is missing from the official v2rayN package");
 
   function stop() {
@@ -30,7 +31,7 @@ export function v2rayNFixture(binary, ca, evidence) {
 
   async function start() {
     app = spawn(binary, [], { cwd: appDir, stdio: "ignore", detached: true,
-      env: { ...process.env, V2RAYN_LOCAL_APPLICATION_DATA_V2: "0", SSL_CERT_FILE: ca, XDG_CURRENT_DESKTOP: "XFCE" } });
+      env: { ...process.env, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8", V2RAYN_LOCAL_APPLICATION_DATA_V2: "0", SSL_CERT_FILE: ca, XDG_CURRENT_DESKTOP: "XFCE" } });
     app.on("error", () => {});
     window = await retry(() => {
       const windows = command("xdotool", ["search", "--onlyvisible", "--pid", String(app.pid)], { stdio: ["ignore", "pipe", "ignore"] });
@@ -58,6 +59,53 @@ export function v2rayNFixture(binary, ca, evidence) {
         return row.IndexId;
       } finally { db.close(); }
     }, 12, 300);
+  }
+
+  function screenText() {
+    const screen = join(profileDir, "screen-text.png");
+    command("import", ["-window", "root", screen], { stdio: ["ignore", "ignore", "ignore"] });
+    const text = command("tesseract", [screen, "stdout", "--psm", "11", "tsv"], { stdio: ["ignore", "pipe", "ignore"] });
+    const lines = new Map();
+    for (const row of text.trim().split("\n").slice(1)) {
+      const cells = row.split("\t");
+      if (cells[0] !== "5" || !cells[11]) continue;
+      const id = cells.slice(1, 5).join("/");
+      const [left, top, width, height] = cells.slice(6, 10).map(Number);
+      const line = lines.get(id);
+      if (line) line.text += " " + cells[11];
+      else lines.set(id, { text: cells[11], x: left + Math.floor(width / 2), y: top + Math.floor(height / 2), left, top });
+    }
+    return [...lines.values()];
+  }
+
+  async function exportProfile(expected) {
+    const row = await retry(() => {
+      const item = screenText().find(line => /^HTTP\b/.test(line.text) && line.left < 170 && line.top > 50 && line.top < 420);
+      assert.ok(item, "v2rayN HTTP row is not visible");
+      return item;
+    }, 8, 400);
+    command("xdotool", ["mousemove", String(row.x), String(row.y), "click", "1", "click", "3"]);
+    const exportMenu = await retry(() => {
+      const item = screenText().find(line => line.text === "Export");
+      assert.ok(item, "v2rayN export menu was not visible");
+      return item;
+    }, 8, 400);
+    command("xdotool", ["mousemove", String(exportMenu.x), String(exportMenu.y)]);
+    const internal = await retry(() => {
+      const item = screenText().find(line => /Internal Share Link/i.test(line.text));
+      assert.ok(item, "v2rayN internal share export was not visible");
+      return item;
+    }, 8, 400);
+    command("xclip", ["-selection", "clipboard", "-in"], { input: "forwardmax-export-pending", stdio: ["pipe", "ignore", "ignore"] });
+    command("xdotool", ["mousemove", String(internal.x), String(internal.y), "click", "1"]);
+    await retry(() => {
+      const link = command("xclip", ["-selection", "clipboard", "-out"], { stdio: ["ignore", "pipe", "ignore"] }).trim();
+      assert.ok(/^v2rayn:\/\/http\/[a-zA-Z0-9_-]+$/.test(link), "official v2rayN HTTP export missing from clipboard");
+      const sample = JSON.parse(Buffer.from(link.split("/").at(-1), "base64url"));
+      for (const [field, value] of Object.entries(expected)) {
+        assert.ok(sample[field] === value, "official v2rayN export field mismatch: " + field);
+      }
+    }, 8, 400);
   }
 
   async function request(indexId, expected, targetIp) {
@@ -122,5 +170,5 @@ export function v2rayNFixture(binary, ca, evidence) {
     await wait(700);
     command("import", ["-window", window, join(evidence, "v2rayn-import.png")], { stdio: ["ignore", "ignore", "ignore"] });
   }
-  return { importLink, request, screenshot, stop };
+  return { importLink, exportProfile, request, screenshot, stop };
 }
