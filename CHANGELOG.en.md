@@ -5,6 +5,7 @@
 ## [2.3.321] - 2026-12-03
 
 - HTTPS proxy details can copy a v2rayN share link and a standard HTTPS link.
+- ForwardX FXP runtime `v2.2.125`.
 
 ## [2.3.320] - 2026-12-03
 

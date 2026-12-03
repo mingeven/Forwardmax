@@ -639,6 +639,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-go@v5
+        if: github.ref_name != 'feature/https-proxy-v2rayn'
         with:
           go-version: "1.24.13"
           cache-dependency-path: agent/go.sum
