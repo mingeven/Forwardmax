@@ -88,6 +88,10 @@ function gatewayFixture() {
       if (browserOnly && reply.headers["set-cookie"]) {
         reply.headers["set-cookie"] = reply.headers["set-cookie"].map(cookie => cookie.replace(/; Secure/gi, ""));
       }
+      if (req.url.startsWith("/api/agent/")) {
+        console.log(req.method, req.url.split("?")[0], reply.statusCode,
+          reply.headers["x-forwardx-agent-auth-result"] || "");
+      }
       res.writeHead(reply.statusCode, reply.headers);
       reply.pipe(res);
     });
@@ -212,10 +216,16 @@ try {
   stage = "register the real Agent over verified IPv4 HTTPS";
   const host = await post("hosts.create", { name: "proxy-node", ip: nodeIP, entryIp: nodeIP });
   writeFileSync(join(fixture, "agent.json"), JSON.stringify({ token: host.agentToken, panelUrl: `https://${panelDomain}:4443`, interval: 10 }), { mode: 0o600 });
-  agent = container("agent", nodeIP, [...useFixture, ...useIPv4DNS, "-e", "SSL_CERT_FILE=/fixture/ca.pem"],
+  agent = container("agent", nodeIP, [...useFixture, ...useIPv4DNS, "--add-host", panelDomain + ":" + panelIP,
+    "-e", "SSL_CERT_FILE=/fixture/ca.pem"],
     ["sh", "-ec", `install -D -m 600 /fixture/agent.json /etc/forwardx/agent/config.json
       exec /app/dist/agent/forwardx-agent-linux-${arch} -config /etc/forwardx/agent/config.json`]);
-  await retry(async () => assert.ok((await rpc("httpsProxy.hosts")).some(row => row.id === host.id && row.ready)), 30, 700);
+  await retry(() => docker("exec", agent, "curl", "-q", "-4fsS", "--noproxy", "*", "--max-time", "3",
+    "--cacert", "/fixture/ca.pem", `https://${panelDomain}:4443/api/database-health`), 12, 400);
+  await retry(async () => {
+    const hosts = await rpc("httpsProxy.hosts");
+    assert.ok(hosts.some(row => row.id === Number(host.id) && row.ready), "HTTPS proxy host readiness: " + JSON.stringify(hosts));
+  }, 35, 650);
   record("real-agent-enrolled-over-ipv4-https", { hostId: host.id });
 
   stage = "existing GOST stream and detection cases";
@@ -298,9 +308,12 @@ try {
   for (const node of nodes) {
     try {
       const status = docker("inspect", "--format", "{{.State.Status}}/{{.State.ExitCode}}", node);
-      const issue = docker("logs", "--tail", "10", node).split("\n").find(line => /\b(Error:|Error\b|ERR_|Listen|listening|Listening)\b/.test(line));
+      const name = node.split("-").at(-1);
+      const logs = (await run("docker", ["logs", "--tail", "24", node], { timeout: 5000 }));
+      const issue = (logs.stdout + logs.stderr).split("\n").filter(line =>
+        /error|failed|temporar|registration|presence|register|listening|state unavailable/i.test(line)).slice(-4).join(" | ");
       console.error("::notice title=Isolated proxy container::" +
-        [node.split("-").at(-1), status, issue?.replaceAll(/[a-f0-9]{32,}/g, "[redacted]").slice(0, 180)].filter(Boolean).join(" ").replaceAll("%", "%25"));
+        [name, status, issue.replaceAll(/[a-f0-9]{32,}/g, "[redacted]").slice(0, 670)].filter(Boolean).join(" ").replaceAll("%", "%25"));
     } catch {}
   }
   process.exitCode = 1;
