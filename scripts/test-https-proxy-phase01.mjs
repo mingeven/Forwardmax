@@ -315,6 +315,8 @@ try {
     record("v2rayn-7.25.6-clipboard-import-and-real-ipv4-tls", { ports: [443, proxyPort], egress: nodeIP, untrustedCaRejected: true });
 
     stage = "rotate test credentials and reuse the v2rayN clipboard action";
+    // The browser sign-in replaces the fixture administrator's API session.
+    await login(admin);
     const rotated = { username: "rotation@proxy", password: "updated:credential#%?@+" };
     await post("httpsProxy.edit", { id: created.id, name: created.name, ...rotated });
     await retry(async () => assert.equal((await list())[0].phase, "running"), 25, 600);
