@@ -311,8 +311,8 @@ try {
     const standardPortLink = "v2rayn://http/" + Buffer.from(JSON.stringify(standardPort)).toString("base64url");
     await v2rayN.importLink(standardPortLink, standardPort);
     stage = "connect through Xray from the imported v2rayN profile";
-    await v2rayN.request(firstIndex, profile, nodeIP);
-    record("v2rayn-7.25.6-clipboard-import-and-real-ipv4-tls", { ports: [443, proxyPort], egress: nodeIP });
+    await v2rayN.request(firstIndex, profile, nodeIP, true);
+    record("v2rayn-7.25.6-clipboard-import-and-real-ipv4-tls", { ports: [443, proxyPort], egress: nodeIP, untrustedCaRejected: true });
 
     stage = "rotate test credentials and reuse the v2rayN clipboard action";
     const rotated = { username: "rotation@proxy", password: "updated:credential#%?@+" };

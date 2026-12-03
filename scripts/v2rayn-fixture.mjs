@@ -108,7 +108,7 @@ export function v2rayNFixture(binary, ca, evidence) {
     }, 8, 400);
   }
 
-  async function request(indexId, expected, targetIp) {
+  async function request(indexId, expected, targetIp, verifyTrust = false) {
     await stop();
     const config = JSON.parse(readFileSync(configFile, "utf8"));
     config.IndexId = indexId;
@@ -131,8 +131,10 @@ export function v2rayNFixture(binary, ca, evidence) {
       return candidate;
     }, 14, 400);
 
-    // Use the client's exact outbound with an isolated local SOCKS listener.
-    // The test only needs this route and does not use the desktop's global routing rules.
+    // Use the imported outbound with an isolated SOCKS listener. This Xray
+    // build selects its embedded CA store unless useSystemCA is set.
+    // Select the fixture trust store here, never in the share profile.
+    outbound.streamSettings.tlsSettings.useSystemCA = true;
     const listener = createServer();
     await new Promise((resolve, reject) => {
       listener.once("error", reject);
@@ -142,28 +144,43 @@ export function v2rayNFixture(binary, ca, evidence) {
     await new Promise(resolve => listener.close(resolve));
     const coreFile = join(profileDir, "forwardmax-acceptance.json");
     writeFileSync(coreFile, JSON.stringify({
-      log: { loglevel: "warning" },
+      log: { loglevel: "info" },
       inbounds: [{ listen: "127.0.0.1", port, protocol: "socks", settings: { auth: "noauth", udp: false } }],
       outbounds: [outbound],
     }), { mode: 0o600 });
     const cmd = join(appDir, xray);
-    const env = { ...process.env, SSL_CERT_FILE: ca };
-    const core = spawn(cmd, ["run", "-c", coreFile], { cwd: dirname(cmd), stdio: ["ignore", "pipe", "pipe"], env });
-    let logs = "";
-    core.on("error", error => { logs = error.code ?? "spawn failed"; });
-    for (const stream of [core.stdout, core.stderr]) stream.on("data", chunk => { logs = (logs + chunk).slice(-1600); });
-    try {
-      const output = await retry(() => command("curl", ["-q", "-4fsS", "--max-time", "3", "--noproxy", "",
-        "--socks5-hostname", "127.0.0.1:" + port, "--cacert", ca, "https://api.ipify.org"],
-      { stdio: ["ignore", "pipe", "pipe"] }).trim(), 14, 450);
-      assert.equal(output, targetIp);
-    } catch (error) {
-      const detail = [String(error.stderr || error.message), logs].join(" ")
-        .replaceAll(expected.Username, "[redacted]").replaceAll(expected.Password, "[redacted]");
-      throw new Error(detail);
-    } finally {
-      core.kill();
+    const curl = () => command("curl", ["-q", "-4fsS", "--max-time", "3", "--noproxy", "",
+      "--socks5-hostname", "127.0.0.1:" + port, "--cacert", ca, "https://api.ipify.org"],
+    { stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+    async function runCore(root, expectSuccess) {
+      const env = { ...process.env, SSL_CERT_FILE: root };
+      const core = spawn(cmd, ["run", "-c", coreFile], { cwd: dirname(cmd), stdio: ["ignore", "pipe", "pipe"], env });
+      const ended = once(core, "close");
+      let logs = "";
+      core.on("error", error => { logs = error.code ?? "spawn failed"; });
+      for (const stream of [core.stdout, core.stderr]) stream.on("data", chunk => { logs = (logs + chunk).slice(-1800); });
+      try {
+        await retry(() => {
+          if (expectSuccess) {
+            assert.equal(curl(), targetIp);
+          } else {
+            assert.throws(curl);
+            assert.ok(logs.includes("certificate signed by unknown authority"), "Xray has not reported an untrusted CA");
+          }
+        }, 14, 450);
+      } catch (error) {
+        const detail = [String(error.stderr || error.message), logs].join(" ")
+          .replaceAll(expected.Username, "[redacted]").replaceAll(expected.Password, "[redacted]");
+        throw new Error(detail);
+      } finally {
+        core.kill();
+        await ended.catch(() => {});
+      }
     }
+
+    if (verifyTrust) await runCore("/etc/ssl/certs/ca-certificates.crt", false);
+    await runCore(ca, true);
   }
 
   async function screenshot() {
