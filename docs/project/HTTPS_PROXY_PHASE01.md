@@ -1,10 +1,51 @@
 # HTTPS 正向代理 Phase 01
 
-本功能适用于支持 HTTPS 正向代理及用户名密码认证的客户端。客户端先与代理 VPS 建立 TLS，再发送普通 HTTP 请求或 CONNECT 隧道请求。HTTPS 目标站点的证书仍由客户端校验。 代理协议使用 HTTP/1.1，支持浏览器等轻量网络业务。普通 HTTP 请求的最长处理时间为 90 秒，单条 CONNECT 隧道最长保留 2 小时。面板只下发配置、显示状态以及发起一次部署验证或手动检测。业务数据经所选 VPS 出站。
+本功能适用于支持 HTTPS 正向代理及用户名密码认证的客户端。客户端先与代理 VPS 建立 TLS，再发送普通 HTTP 请求或 CONNECT 隧道请求。HTTPS 目标站点的证书仍由客户端校验。代理协议使用 HTTP/1.1，支持浏览器等轻量网络业务。普通 HTTP 请求的最长处理时间为 90 秒，单条 CONNECT 隧道最长保留 2 小时。面板只下发配置、显示状态以及发起一次部署验证或手动检测。业务数据经所选 VPS 出站。
 
 基线为 v2.3.319，开发分支为 `feature/https-proxy-phase01`。面板版本为 2.3.320，选作代理的 VPS 需要 Agent 2.2.224。FXP 2.2.125 和 GOST Runtime 无新版本，现有普通转发节点无需为了这个功能升级。未对生产服务器、NY 或 Po0 执行部署。
 
 GOST Runtime 3.2.6-forwardx.2 的配置展开确认 `https://` 监听包含 HTTP 代理、TLS 和用户名密码认证。现有托管路径没有覆盖这类代理的独立证书续期、实际目标 IPv4 校验及逐节点状态。本阶段把这些能力放在独立的 Agent 子进程，GOST Runtime 继续承载已有的转发。子进程使用现有 Agent 的认证配置通道和启动机制，代理生命周期不触发 GOST 或 FXP 重载。
+
+## 候选发布与验收结果
+
+- 候选标签为 `v2.3.320-https-proxy-rc.84eaeb05`，源码提交为 `84eaeb05f6a4e318c0bc8615e1ad6a81fcdf6e18`。原生 AMD64 和 ARM64 均通过面板启动、SQLite 和组件工件检查。两种架构对应的镜像摘要、源码标签及 SBOM 已核对。 [候选发布](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.320-https-proxy-rc.84eaeb05) · [GitHub Actions](https://github.com/mingeven/Forwardmax/actions/runs/47056270660)
+- 使用镜像 `ghcr.io/mingeven/forwardmax@sha256:b488ac28b54ff5210744f8c419ab4d61a95065616edab71009a2b47a2eccc76a`。发布清单与各工件 SHA-256 随候选发布。 [版本清单](https://github.com/mingeven/Forwardmax/releases/download/v2.3.320-https-proxy-rc.84eaeb05/forwardmax-release.json) · [SHA256SUMS](https://github.com/mingeven/Forwardmax/releases/download/v2.3.320-https-proxy-rc.84eaeb05/SHA256SUMS)
+- Chromium 通过面板创建代理。独立 IPv4 网络实测 HTTP、HTTPS CONNECT、正确凭据、匿名及错密拒绝、保留地址限制、错误 A 记录、AAAA 检测和端口冲突。完成 Agent 容器重启后代理恢复及同一身份复核、跨用户查看和操作拒绝、节点定向删除，以及代理生命周期操作期间既有 GOST TCP 连接继续收发。 [原始记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.320-https-proxy-rc.84eaeb05/https-proxy-acceptance.jsonl)
+- 截图来自同一候选镜像。Chromium 使用隔离的测试入口。控制 API、Agent 注册和代理数据请求使用各自经过验证的 TLS，代理证书由隔离 CA 签发。 [创建表单](https://github.com/mingeven/Forwardmax/releases/download/v2.3.320-https-proxy-rc.84eaeb05/https-proxy-create.png) · [运行列表](https://github.com/mingeven/Forwardmax/releases/download/v2.3.320-https-proxy-rc.84eaeb05/https-proxy-running.png) · [代理详情](https://github.com/mingeven/Forwardmax/releases/download/v2.3.320-https-proxy-rc.84eaeb05/https-proxy-details.png)
+
+## 升级现有 SQLite 试用主控
+
+在已经初始化、使用 `/opt/forwardmax-lab` 的试用主控执行。命令校验并保留同版本工具，沿用共享或独立反代配置。请记录升级输出中的备份 ID。升级期间面板会短暂离线。
+
+```bash
+sudo bash <<'FMX'
+set -euo pipefail
+umask 077
+base=https://github.com/mingeven/Forwardmax/releases/download/v2.3.320-https-proxy-rc.84eaeb05
+source_sha=84eaeb05f6a4e318c0bc8615e1ad6a81fcdf6e18
+inventory_sha=9fad2edf2b5afe03a53d5287a2c3f17c5e1855c045207c96864c46342132ecfa
+toolkit=/opt/forwardmax-rollout/v2.3.320-https-proxy-rc.84eaeb05
+[[ -f /opt/forwardmax-lab/lab.env ]]
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cd "$work"
+archive=forwardmax-source-2.3.320.tar.gz
+for asset in SHA256SUMS forwardmax-release.json "$archive"; do
+  curl -q -4fsSL --proto '=https' --proto-redir '=https' --retry 3 "$base/$asset" -o "$asset"
+done
+printf '%s  SHA256SUMS\n' "$inventory_sha" | sha256sum -c --strict -
+for asset in forwardmax-release.json "$archive"; do
+  awk -v name="$asset" '$2 == name { print; n++ } END { if (n != 1) exit 1 }' SHA256SUMS |
+    sha256sum -c --strict -
+done
+jq -e --arg sha "$source_sha" '.source_sha == $sha and .channel == "test" and .panel_version == "2.3.320"' forwardmax-release.json
+install -d -m 0755 "$toolkit"
+tar -xzf "$archive" --strip-components=1 -C "$toolkit" Forwardmax-2.3.320/scripts Forwardmax-2.3.320/deploy
+bash "$toolkit/scripts/forwardmax-delivery.sh" --candidate upgrade "$work" "$inventory_sha"
+FMX
+```
+
+也可使用独立升级脚本。先校验脚本自身的 SHA-256 `628790bc501eeecd4785148af7006fe1507000836f38063702582fb4fe997ee1`，再向它传入标签 `v2.3.320-https-proxy-rc.84eaeb05` 和 `SHA256SUMS` 文件摘要 `9fad2edf2b5afe03a53d5287a2c3f17c5e1855c045207c96864c46342132ecfa`。 [升级脚本](https://github.com/mingeven/Forwardmax/releases/download/v2.3.320-https-proxy-rc.84eaeb05/panel-release-upgrade.sh)
 
 ## 选择试用 VPS 和域名
 
@@ -13,7 +54,7 @@ GOST Runtime 3.2.6-forwardx.2 的配置展开确认 `https://` 监听包含 HTTP
 3. 「HTTPS 代理 → 创建代理」选择在线主机，填写节点名称、域名和监听端口。默认 443。域名要专用于此代理。用户名和密码可留空，由面板生成。手工密码至少 12 个字符，用户名不能包含冒号。
 4. 点击「检测配置」。面板核对主机能力、A 和 AAAA，询问 Agent 实际尝试绑定 IPv4 端口。若端口被现有业务占用，选择另一个监听端口，再核对证书验证端口。一旦 DNS 生效可直接重新检测。
 5. 点击「创建代理」。节点依次报告配置、证书和监听状态。面板随后校验外层 TLS、发送带认证的 CONNECT、校验目标 HTTPS 并记录实际 IPv4 出站。代理只有在这次实际请求成功后才显示已运行。可以用「检测」重新发起网络验证。
-6. 在「查看」主动显示并复制自己的连接信息。支持 HTTPS 代理的客户端可导入完整链接，也可分别填写域名、端口和凭据。完整链接含密码，勿发到群聊、工单或截图。
+6. 在「查看与复制」主动显示并复制自己的连接信息。支持 HTTPS 代理的客户端可导入完整链接，也可分别填写域名、端口和凭据。完整链接含密码，勿发到群聊、工单或截图。
 
 ## 端口及证书
 
@@ -61,14 +102,15 @@ dig -4 +short AAAA sg01.proxy.example.com
 
 适用于独立 `/opt/forwardmax-lab` SQLite 试用主控。主控升级期间短暂离线。备份须与同一面板持久化密钥一起保管，否则已储存的 HTTPS 代理凭据无法解密。数据库、主控密钥、节点备份和 TLS 私钥均按秘密资料保管。
 
-从已校验的候选源码归档解包后，进入源码根目录执行下列命令。升级时保留输出的备份 ID。主控回滚前先在当前版本停用本轮代理，核对节点状态已停止。若回滚后仍需要这些代理，应再次以相同版本和密钥恢复保存的数据库。
+从上一节升级时保存的工具目录执行下列命令。升级时保留输出的备份 ID。主控回滚前先在当前版本停用本轮代理，核对节点状态已停止。若回滚后仍需要这些代理，应再次以相同版本和密钥恢复保存的数据库。
 
 ```bash
-sudo env FORWARDMAX_SAVE_ROLLBACK_IMAGE=1 bash scripts/forwardmax-delivery.sh backup
+FMX_TOOLKIT=/opt/forwardmax-rollout/v2.3.320-https-proxy-rc.84eaeb05
+sudo env FORWARDMAX_SAVE_ROLLBACK_IMAGE=1 bash "$FMX_TOOLKIT/scripts/forwardmax-delivery.sh" backup
 
 read -rp '输入同一主控备份 ID ' BACKUP_ID
-sudo bash scripts/forwardmax-delivery.sh rollback "$BACKUP_ID"
-sudo bash scripts/forwardmax-delivery.sh status
+sudo bash "$FMX_TOOLKIT/scripts/forwardmax-delivery.sh" rollback "$BACKUP_ID"
+sudo bash "$FMX_TOOLKIT/scripts/forwardmax-delivery.sh" status
 ```
 
 测试 VPS 已在运行 Agent 时，可在维护窗口执行以下命令。备份保留现有 Agent 身份、组件和受限状态目录，Agent 升级从配置中的 HTTPS 面板拉取工件。确认面板已升级至 2.3.320。
