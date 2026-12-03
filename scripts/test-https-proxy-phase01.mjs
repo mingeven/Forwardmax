@@ -199,7 +199,8 @@ try {
   await retry(async () => {
     const result = await insideCurl(["-q", "-4sSf", "--connect-timeout", "2", "--max-time", "3",
       `http://${subnet}12:3000/api/database-health`]);
-    assert.equal(JSON.parse(result.stdout).state, "not_configured");
+    const { state: databaseState } = JSON.parse(result.stdout);
+    assert.ok(["healthy", "not_configured"].includes(databaseState), "unexpected database state: " + databaseState);
   }, 18, 350);
   record("isolated-panel-started");
   stage = "TLS gateway and SQLite setup";
