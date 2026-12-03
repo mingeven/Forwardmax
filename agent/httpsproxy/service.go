@@ -119,18 +119,21 @@ func Serve(ctx context.Context, dir string) error {
 		}
 		next := time.Now().Add(time.Hour)
 		if cert == nil || time.Until(cert.Leaf.NotAfter) < 30*24*time.Hour {
+			var retryAt time.Time
 			if raw, _ := os.ReadFile(retryPath); len(raw) > 0 {
-				if seconds, err := strconv.ParseInt(string(raw), 10, 64); err == nil && time.Now().Before(time.Unix(seconds, 0)) {
-					next = time.Unix(seconds, 0)
-					report.Error = "acme_retry_pending"
+				if seconds, err := strconv.ParseInt(string(raw), 10, 64); err == nil {
+					retryAt = time.Unix(seconds, 0)
 				}
 			}
-			if report.Error != "acme_retry_pending" || time.Until(next) <= 0 {
+			if time.Now().Before(retryAt) {
+				next = retryAt
+				report.Error = "acme_retry_pending"
+			} else {
 				ports, err := reserveChallenge(config.Port, config.AllowHTTP, config.AllowTLS)
 				if err != nil {
 					report.Error = "acme_ports_unavailable"
 				} else {
-					report.Phase, report.Method = "certificate", ports.method
+					report.Phase, report.Method, report.Error = "certificate", ports.method, ""
 					save()
 					// Persist the CA cooldown before making the order. Restarting a
 					// service or Agent cannot loop on the same CA failure.
