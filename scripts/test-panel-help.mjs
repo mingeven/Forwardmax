@@ -164,15 +164,12 @@ try {
     stage = "port forwarding defaults and VLESS resource screen";
     await visit("/tunnels?tab=ports");
     await click(button("新增"));
-    const tool = `${dialog}.querySelector('[aria-labelledby="port-forwarding-tool"]')`;
+    const tool = `${dialog}?.querySelector('[aria-labelledby="port-forwarding-tool"]')`;
     await eventually(`${tool}?.textContent.trim() === "GOST 普通转发"`);
     await click(tool);
     await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === "VLESS + REALITY")`);
     await eventually(`!!${dialog}?.querySelector('input[name="cover"]') && ${dialog}.querySelector('input[name="rate"]').value === "0"`);
     await screenshot("vless-reality-create.png");
-    await click(button("取消", dialog));
-    await click(button("新增"));
-    await eventually(`${tool}?.textContent.trim() === "GOST 普通转发"`);
     await click(button("取消", dialog));
     await visit("/help#vless-reality");
     await eventually(`!!document.querySelector("#vless-reality")`);

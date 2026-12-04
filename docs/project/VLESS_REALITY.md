@@ -49,6 +49,7 @@ FXP 无需随此功能升级。Agent 升级只在所需入口运行，主控升�
 ## 验收记录
 
 - 本地原生 AMD64 Xray 实测固定 TCP 收发、其他端口及地址拒绝、回环和云元数据地址拒绝、IPv6 及域名请求拒绝、每规则计量及另一路 TCP 连接保持。
+- 原生 AMD64 Xray 使用同一 VLESS + REALITY 入口实际转发 Shadowsocks AEAD 和 VMess，并收到 IPv4 落地 HTTP 响应。
 - SQLite 快测覆盖凭据静态加密、规则所有者鉴权、Agent 主机归属、过期配置版本回报、端口互斥及 HTTPS 代理回归。
 - 双架构构建、按需安装和浏览器截图以候选对应的 CI 工件为准。
 - PassWall + Xray、PassWall + Sing-box、Windows/macOS v2rayN 和实际 CN2 GIA 路径需要现场核对。

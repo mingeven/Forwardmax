@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"testing"
 	"time"
 
@@ -108,7 +109,16 @@ func TestNativeRealityFixedTarget(t *testing.T) {
 			}
 			exited := make(chan struct{})
 			done = append(done, exited)
-			go func() { _ = cmd.Wait(); close(exited) }()
+			go func() {
+				_ = cmd.Wait()
+				if cmd.ProcessState != nil {
+					if usage, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage); ok {
+						t.Logf("%s %s maxRSSKiB=%d userCPUms=%.2f sysCPUms=%.2f", name, filename, usage.Maxrss,
+							float64(usage.Utime.Nano())/1e6, float64(usage.Stime.Nano())/1e6)
+					}
+				}
+				close(exited)
+			}()
 			t.Logf("%s %s native Xray pid=%d", name, filename, cmd.Process.Pid)
 		}
 		start("server.json", serverProfile(s, "127.0.0.1", cover,
@@ -251,4 +261,35 @@ func startCover(t *testing.T, ctx context.Context) string {
 		t.Fatal(err)
 	}
 	return net.JoinHostPort("127.0.0.1", strconv.Itoa(portNumber))
+}
+
+func TestRelayRateLimit(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	spec := fixtureSpec(t)
+	spec.RateMbps = 0.2
+	link, err := newRelay(ctx, spec, filepath.Join(t.TempDir(), "traffic.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { cancel(); <-link.closed }()
+	sender, source := net.Pipe()
+	dest, receiver := net.Pipe()
+	defer source.Close()
+	defer dest.Close()
+	payload := make([]byte, 16<<10)
+	go func() { defer sender.Close(); _, _ = sender.Write(payload) }()
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() { defer dest.Close(); done <- link.copy(dest, source, link.inLimit, true) }()
+	bytes, err := io.Copy(io.Discard, receiver)
+	receiver.Close()
+	if err != nil || bytes != int64(len(payload)) || <-done != nil {
+		t.Fatal("rate-limited stream did not deliver all bytes")
+	}
+	elapsed := time.Since(start)
+	if elapsed < 500*time.Millisecond {
+		t.Fatalf("copy completed too quickly for the configured rate: %s", elapsed)
+	}
+	t.Logf("configured=0.2 Mbps payload=%d elapsed=%s", bytes, elapsed)
 }

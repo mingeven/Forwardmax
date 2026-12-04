@@ -239,6 +239,7 @@ jobs:
           printf 'source=%s\n' "$GITHUB_SHA" > "$evidence/qualification.txt"
           (cd agent && FORWARDMAX_TEST_XRAY="$runtime" FORWARDMAX_TEST_XRAY_INSTALL=1 go test -v -count=1 ./reality) |
             tee -a "$evidence/qualification.txt"
+          grep -F -- '--- PASS: TestNativeLandingProtocols' "$evidence/qualification.txt"
           grep -F -- '--- PASS: TestNativeRealityFixedTarget' "$evidence/qualification.txt"
           grep -F -- '--- PASS: TestNativeComponentInstallAndReuse' "$evidence/qualification.txt"
 

@@ -786,7 +786,6 @@ export function ForwardGroupsContent({
   const { data: settings } = trpc.system.getSettings.useQuery();
   const [showDialog, setShowDialog] = useState(false);
   const [portTool, setPortTool] = useState("gost");
-  useEffect(() => { if (!showDialog) setPortTool("gost"); }, [showDialog]);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<GroupForm>(makeDefaultForm());
   const toolPreflight = trpc.forwardGroups.toolPreflight.useQuery({
@@ -982,6 +981,7 @@ export function ForwardGroupsContent({
   const openCreate = () => {
     clearCloseResetTimer();
     const initial = makeDefaultForm();
+    setPortTool("gost");
     setForm({
       ...initial,
       groupMode: activeGroupMode,
@@ -1791,6 +1791,7 @@ export function ForwardGroupsContent({
   const dialogTitle = editingId ? translateText("编辑{0}", [currentModeMeta.title]) : translateText("添加{0}", [currentModeMeta.title]);
   const contentTransitionKey = `${activeGroupMode}-${viewMode}-${normalizedSearchQuery || "all"}`;
 
+  const createReality = isPortMode && !editingId && portTool === "reality";
   const portToolSelect = isPortMode && !editingId && user?.role === "admin" && (
     <div className="space-y-2">
       <Label id="port-forwarding-tool">{translateText("转发工具")}</Label>
@@ -2140,18 +2141,13 @@ export function ForwardGroupsContent({
         open={showDialog}
         onOpenChange={handleDialogOpenChange}
       >
-        {isPortMode && !editingId && portTool === "reality" ? (
-          <DialogContent className="max-h-[92svh] grid-rows-[auto_auto_minmax(0,1fr)] gap-3 overflow-hidden sm:max-w-xl">
-            <DialogHeader><DialogTitle>{dialogTitle}</DialogTitle></DialogHeader>
-            {portToolSelect}
-            <RealityResourceForm onClose={closeDialog} />
-          </DialogContent>
-        ) : <DialogContent className={"max-h-[92svh] w-[calc(100vw-1rem)] max-w-[95vw] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-4 sm:p-5 " + (isChainMode || isPortMode ? "sm:max-w-xl" : "sm:max-w-2xl")}>
+        <DialogContent className={"max-h-[92svh] w-[calc(100vw-1rem)] max-w-[95vw] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-4 sm:p-5 " + (isChainMode || isPortMode ? "sm:max-w-xl" : "sm:max-w-2xl")}>
           <DialogHeader>
             <DialogTitle>{dialogTitle}</DialogTitle>
           </DialogHeader>
           <div className="min-h-0 touch-pan-y space-y-3 overflow-y-auto overscroll-contain pb-2 pr-1">
             {portToolSelect}
+            {createReality ? <RealityResourceForm onClose={closeDialog} /> : <>
             <div className={"grid gap-3 " + (isPortMode ? "sm:grid-cols-2" : isChainMode ? "sm:grid-cols-1" : "sm:grid-cols-2")}>
               <div className="space-y-2">
                 <Label>{isPortMode ? translateText("端口转发名称") : isChainMode ? translateText("转发链名称") : translateText("组名称")}</Label>
@@ -2721,12 +2717,13 @@ export function ForwardGroupsContent({
                 </div>
               </div>
             )}
+            </>}
           </div>
-          <DialogFooter>
+          {!createReality && <DialogFooter>
             <Button variant="outline" onClick={closeDialog}>{translateText("取消")}</Button>
             <Button onClick={handleSubmit} disabled={isPending}>{isPending ? translateText("保存中...") : editingId ? translateText("保存") : translateText("创建")}</Button>
-          </DialogFooter>
-        </DialogContent>}
+          </DialogFooter>}
+        </DialogContent>
       </Dialog>
       {latencyGroup && (
         <ForwardGroupLatencyDialog
