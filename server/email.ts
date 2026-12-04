@@ -72,7 +72,16 @@ export async function sendMail(payload: MailPayload, options?: { ipv4Only?: bool
   let transporter;
   if (options?.ipv4Only) {
     if (isIP(config.host) === 6) throw new Error("主机运维邮件需要 IPv4 SMTP 服务");
-    const address = isIP(config.host) === 4 ? config.host : (await withSmtpOperationTimeout(lookup(config.host, { family: 4 }), 8_000)).address;
+    let address = config.host;
+    if (!isIP(address)) {
+      try {
+        ({ address } = await withSmtpOperationTimeout(lookup(config.host, { family: 4 }), 8_000));
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        const temporary = code === "EAI_AGAIN" || error instanceof Error && error.name === "SmtpOperationTimeoutError";
+        throw Object.assign(new Error("无法解析 SMTP 服务器的 IPv4 地址"), { cause: { code: temporary ? "EDNS" : "SMTP_IPV4_DNS" } });
+      }
+    }
     transporter = nodemailer.createTransport({ ...transport, host: address,
       ...(address !== config.host ? { tls: { servername: config.host } } : {}) });
   } else transporter = nodemailer.createTransport(transport);

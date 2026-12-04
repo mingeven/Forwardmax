@@ -33,6 +33,8 @@ const wanted = { username: "fixture@proxy", password: "safe:password@#?%+" };
 const arch = process.arch === "arm64" ? "arm64" : "amd64";
 const state = "/var/lib/forwardx-agent/https-proxy";
 const phase02 = process.env.FORWARDMAX_HTTPS_PROXY_PHASE02 === "1";
+const finalAcceptance = phase02 && process.env.FORWARDMAX_FINAL_ACCEPTANCE === "1";
+const resourceFlags = finalAcceptance ? ["--cpus", "2", "--memory", "1g", "--memory-swap", "1g"] : [];
 const v2rayNBinary = process.env.FORWARDMAX_V2RAYN_BINARY;
 const sharedLink = join(fixture, "v2rayn-link");
 let v2rayN;
@@ -123,6 +125,9 @@ function targetFixture() {
     res.end("isolated HTTP origin");
   }).listen(80, "0.0.0.0");
   net.createServer(socket => socket.pipe(socket)).listen(15000, "0.0.0.0");
+  const udp = require("node:dgram").createSocket("udp4");
+  udp.on("message", (data, peer) => udp.send(data, peer.port, peer.address));
+  udp.bind(15000, "0.0.0.0");
 }
 
 function container(name, ip, options, command = []) {
@@ -131,6 +136,30 @@ function container(name, ip, options, command = []) {
   docker("run", "-d", "--name", fullName, "--network", network, "--ip", ip,
     ...options, image, ...command);
   return fullName;
+}
+function footprint() {
+  const fs = require("node:fs");
+  const read = file => fs.readFileSync(file, "utf8").trim();
+  const cg = file => read("/sys/fs/cgroup/" + file);
+  const map = file => Object.fromEntries(cg(file).split("\n").map(line => line.split(/\s+/)).map(([key, value]) => [key, Number(value)]));
+  const [quota, period] = cg("cpu.max").split(/\s+/).map(Number);
+  const sqlite = Object.fromEntries(["", "-wal", "-shm"].map(suffix => {
+    const name = "forwardx.db" + suffix;
+    return [name, fs.existsSync("/data/" + name) ? fs.statSync("/data/" + name).size : 0];
+  }));
+  console.log(JSON.stringify({
+    at: Date.now(), cpuLimit: quota / period, memoryLimit: Number(cg("memory.max")), swapLimit: Number(cg("memory.swap.max")),
+    cpuUsageUsec: map("cpu.stat").usage_usec, currentBytes: Number(cg("memory.current")),
+    peakBytes: Number(cg("memory.peak")), rssKiB: Number(read("/proc/1/status").match(/^VmRSS:\s+(\d+) kB$/m)?.[1]),
+    openFDs: fs.readdirSync("/proc/1/fd").length, oomKill: map("memory.events").oom_kill, sqlite,
+  }));
+}
+
+function sampleContainer(instance) {
+  const result = JSON.parse(docker("exec", "-u", "0", instance, "node", "-e", "(" + footprint.toString() + ")()"));
+  assert.deepEqual([result.cpuLimit, result.memoryLimit, result.swapLimit, result.oomKill], [2, 1024 ** 3, 0, 0]);
+  assert.ok(result.rssKiB > 0 && result.openFDs > 0);
+  return result;
 }
 const useFixture = ["--mount", "type=bind,src=" + fixture + ",dst=/fixture,readonly"];
 const resolver = join(fixture, "resolv.conf");
@@ -205,7 +234,7 @@ try {
   if (phase02) cert("services", ["api.cloudflare.com", phase02SmtpDomain]);
   container("dns", dnsIP, phase02 ? useFixture : [], ["node", "-e", "(" + dnsFixture.toString() + ")(" + cloudflareFixture.toString() + ")",
     dnsIP, nodeIP, panelIP, targetIP, ...(phase02 ? [phase02ZoneId, phase02Token] : [])]);
-  const panel = container("panel", subnet + "12", [...useFixture, ...useIPv4DNS,
+  const panel = container("panel", subnet + "12", [...resourceFlags, ...useFixture, ...useIPv4DNS,
     "-e", "NODE_EXTRA_CA_CERTS=/fixture/ca.pem", "-e", "DATABASE_TYPE=sqlite", "-e", "FORWARDX_TRUST_PROXY=1"]);
   assert.equal(docker("inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', panel), source);
   gateway = container("gateway", panelIP, useFixture, ["node", "-e", "(" + gatewayFixture.toString() + ")()", subnet + "12"]);
@@ -241,7 +270,7 @@ try {
   const { token } = JSON.parse(registered);
   assert.match(token, /^[a-f0-9]{64}$/);
   writeFileSync(join(fixture, "agent.json"), JSON.stringify({ token, panelUrl: `https://${panelDomain}:4443`, interval: 10 }), { mode: 0o600 });
-  agent = container("agent", nodeIP, [...useFixture, ...useIPv4DNS, "--add-host", panelDomain + ":" + panelIP,
+  agent = container("agent", nodeIP, [...resourceFlags, ...useFixture, ...useIPv4DNS, "--add-host", panelDomain + ":" + panelIP,
     "-e", "SSL_CERT_FILE=/fixture/ca.pem"],
     ["sh", "-ec", `install -D -m 600 /fixture/agent.json /etc/forwardx/agent/config.json
       exec /app/dist/agent/forwardx-agent-linux-${arch} -config /etc/forwardx/agent/config.json`]);
@@ -254,6 +283,12 @@ try {
     return ready;
   }, 35, 650);
   record("real-agent-enrolled-over-ipv4-https", { hostId: host.id });
+  const initialFootprint = finalAcceptance ? { panel: sampleContainer(panel), agent: sampleContainer(agent) } : null;
+  if (initialFootprint) {
+    record("final-small-container-start", initialFootprint);
+    await new Promise(resolve => setTimeout(resolve, 10_000));
+    record("final-small-container-control-only", { panel: sampleContainer(panel), agent: sampleContainer(agent) });
+  }
   if (phase02) {
     const stoppedAt = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
     await post("hosts.update", { id: host.id, stoppedAt, trafficLimit: 1000000, emailRenewalReminderEnabled: true, emailTrafficAlertEnabled: true });
@@ -276,6 +311,15 @@ try {
     socket.once("error", reject);
   }), 12, 500);
   await proveRetained();
+  if (finalAcceptance) {
+    docker("exec", "-d", agent, `/app/dist/agent/forwardx-runtime-linux-${arch}`, "-L", `udp://0.0.0.0:20101/${targetIP}:15000`);
+    await retry(() => assert.equal(docker("exec", gateway, "node", "-e",
+      `const socket=require("node:dgram").createSocket("udp4");
+       const expiry=setTimeout(()=>{socket.close();process.exitCode=1},1500);
+       socket.once("message",reply=>{clearTimeout(expiry);console.log(reply.toString());socket.close()});
+       socket.send(Buffer.from("ipv4-udp"),20101,"${nodeIP}");`), "ipv4-udp"), 5, 300);
+    record("final-gost-ipv4-udp-echo");
+  }
   const config = { hostId: host.id, domain: proxyDomain, port: proxyPort };
   assert.equal((await post("httpsProxy.preflight", { ...config, domain: "wrong.proxy.fixture.example" })).error, "dns_a_mismatch");
   assert.equal((await post("httpsProxy.preflight", { ...config, domain: "ipv6.proxy.fixture.example" })).error, "dns_aaaa");
@@ -402,6 +446,26 @@ try {
     }, 15, 800);
     phase02Lifetime = totals;
     record("phase02-smtp-and-traffic-verified", { smtp: "isolated-implicit-tls", mail, observedLifetimeBytes: totals });
+    if (finalAcceptance) {
+      record("final-small-container-active", { panel: sampleContainer(panel), agent: sampleContainer(agent) });
+      stage = "verify SQLite, certificate, credentials and unaffected TCP after panel restart";
+      docker("stop", panel);
+      await proveRetained();
+      assert.equal(await curlProxy("https://api.ipify.org"), nodeIP + "\n200");
+      docker("start", panel);
+      await retry(() => rpc("setup.status"), 25, 500);
+      await login(admin);
+      const restored = await retry(async () => {
+        const row = (await list()).find(item => item.id === created.id);
+        assert.equal(row?.phase, "running");
+        assert.ok(row.traffic.lifetime >= phase02Lifetime);
+        assert.equal(row.domain, proxyDomain);
+        return row;
+      }, 18, 700);
+      assert.deepEqual(await post("httpsProxy.reveal", { id: created.id }), wanted);
+      await proveRetained();
+      record("final-panel-restart-retained-sqlite-credentials-traffic-and-tcp", { bytes: restored.traffic.lifetime });
+    }
   }
 
   stage = "ownership, restart and independent cleanup";
@@ -440,6 +504,7 @@ try {
     assert.deepEqual(await list(), []);
     record("isolated-lifecycle-recovers-and-only-removes-proxy-files");
   }
+  if (finalAcceptance) record("final-https-proxy-stabilization-pass");
   record(phase02 ? "https-proxy-phase02-pass" : v2rayNBinary ? "https-proxy-v2rayn-pass" : "https-proxy-phase01-pass");
 } catch (error) {
   const message = String(error.stderr || error.message).replaceAll(/[a-f0-9]{32,}/g, "[redacted]").trim();

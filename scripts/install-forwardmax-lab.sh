@@ -289,14 +289,23 @@ wait_ingress() {
   return 1
 }
 
-backup_stopped() {
-  local path old_id
-  local -a files=(data.tar image lab.env)
-  path="$(mktemp -d "$lab/backups/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")" || return 1
+backup_stopped() (
+  local path old_id config committed
+  local -a files=(data.tar image lab.env) ingress=()
+  path="$(mktemp -d "$lab/backups/.partial-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")" || return 1
+  trap 'rm -rf -- "$path"' EXIT
   if ! tar -C "$lab" -cf "$path/data.tar" data ||
      ! printf '%s\n' "$image" > "$path/image" ||
      ! cp -- "$lab/lab.env" "$path/lab.env"; then
     return 1
+  fi
+  for config in lab-panel.compose.yml lab-panel.Caddyfile lab-panel.shared.compose.yml lab-panel.shared.Caddyfile \
+    lab-panel.host.Caddyfile lab-panel.host.nginx.conf production-exit.override.yml; do
+    if [[ -f "$lab/$config" ]]; then ingress+=("$config"); fi
+  done
+  if (( ${#ingress[@]} )); then
+    tar -C "$lab" -cf "$path/ingress.tar" "${ingress[@]}" || return 1
+    files+=(ingress.tar)
   fi
   if [[ "${FORWARDMAX_SAVE_ROLLBACK_IMAGE:-0}" == 1 ]]; then
     old_id="$("${docker_cli[@]}" image inspect --format '{{.Id}}' "$image")" || return 1
@@ -306,13 +315,26 @@ backup_stopped() {
     files+=(image-id previous-image.tar.gz)
   fi
   (cd "$path" && sha256sum "${files[@]}" > SHA256SUMS) || return 1
-  printf '%s\n' "$path"
-}
+  committed="$lab/backups/${path##*/.partial-}"
+  mv -T -- "$path" "$committed" || return 1
+  trap - EXIT
+  printf '%s\n' "$committed"
+)
 
 verify_backup() {
-  local path="$1"
-  [[ -d "$path" && -f "$path/SHA256SUMS" ]] &&
-    (cd "$path" && sha256sum --check --status SHA256SUMS)
+  local path="$1" file
+  local -a required=(data.tar image lab.env)
+  [[ -d "$path" && -f "$path/SHA256SUMS" ]] || return 1
+  if [[ -e "$path/image-id" || -e "$path/previous-image.tar.gz" ]]; then
+    required+=(image-id previous-image.tar.gz)
+  fi
+  if [[ -e "$path/ingress.tar" ]]; then required+=(ingress.tar); fi
+  for file in "${required[@]}"; do
+    [[ -f "$path/$file" ]] &&
+      awk -v file="$file" 'NF == 2 && $2 == file && length($1) == 64 && $1 ~ /^[a-f0-9]+$/ { n++ } END { exit(n != 1) }' "$path/SHA256SUMS" ||
+      return 1
+  done
+  (cd "$path" && sha256sum --check --strict --status SHA256SUMS)
 }
 
 restore_stopped() {

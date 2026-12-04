@@ -5,13 +5,19 @@ umask 077
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 lab="$(mktemp -d)"
 trap 'rm -rf -- "$lab"' EXIT
-sed -n '/^backup_stopped() {/,/^install_lab() {/p' "$repo/scripts/install-forwardmax-lab.sh" |
+sed -n '/^backup_stopped()/,/^install_lab() {/p' "$repo/scripts/install-forwardmax-lab.sh" |
   sed '$d' > "$lab/maintenance.sh"
 # Exercise the actual backup and restore functions with a temporary dataset.
 source "$lab/maintenance.sh"
 mkdir "$lab/data" "$lab/backups"
-printf 'original admin database\n' > "$lab/data/forwardx.db"
+if [[ "${FORWARDMAX_TEST_SQLITE:-0}" == 1 ]]; then
+  cd "$repo"
+  node -e 'const db=require("better-sqlite3")(process.argv[1]);db.pragma("journal_mode=WAL");db.exec("CREATE TABLE fixture (value TEXT)");db.prepare("INSERT INTO fixture VALUES (?)").run("original admin database");db.close()' "$lab/data/forwardx.db"
+else
+  printf 'original admin database\n' > "$lab/data/forwardx.db"
+fi
 printf 'original panel configuration\n' > "$lab/lab.env"
+printf 'forwardmax-only proxy fixture\n' > "$lab/lab-panel.host.Caddyfile"
 old_image="sha256:$(printf '%064d' 1)"
 new_image="sha256:$(printf '%064d' 2)"
 image="$old_image"
@@ -32,13 +38,31 @@ write_state() {
 
 backup="$(backup_stopped)"
 verify_backup "$backup"
+[[ "${backup##*/}" =~ ^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9]{6}$ ]]
+tar -xOf "$backup/ingress.tar" lab-panel.host.Caddyfile | grep -Fxq "forwardmax-only proxy fixture"
+cp "$backup/SHA256SUMS" "$backup/sums.saved"
+sed -i '/  data.tar$/d' "$backup/SHA256SUMS"
+if verify_backup "$backup"; then
+  printf '%s\n' 'A backup with unverified database data was accepted.' >&2
+  exit 1
+fi
+mv "$backup/sums.saved" "$backup/SHA256SUMS"
+if (docker_cli=(false); backup_stopped) >/dev/null; then
+  printf '%s\n' 'An incomplete backup was accepted.' >&2
+  exit 1
+fi
+test -z "$(find "$lab/backups" -name '.partial-*' -print -quit)"
 grep -Fxq "$old_image" "$backup/image-id"
 grep -Fxq 'original panel configuration' "$backup/lab.env"
 gzip -dc -- "$backup/previous-image.tar.gz" | grep -Fxq "image archive $old_image"
 printf 'new data\n' > "$lab/data/forwardx.db"
 image="$new_image"
 restore_stopped "$backup"
-grep -Fxq 'original admin database' "$lab/data/forwardx.db"
+if [[ "${FORWARDMAX_TEST_SQLITE:-0}" == 1 ]]; then
+  node -e 'const db=require("better-sqlite3")(process.argv[1],{readonly:true});const assert=require("node:assert/strict");assert.equal(db.pragma("quick_check",{simple:true}),"ok");assert.equal(db.prepare("SELECT value FROM fixture").pluck().get(),"original admin database")' "$lab/data/forwardx.db"
+else
+  grep -Fxq 'original admin database' "$lab/data/forwardx.db"
+fi
 grep -Fxq "PANEL_IMAGE=$old_image" "$lab/lab.env"
 test "$image" = "$old_image"
 printf 'changed checksum input\n' >> "$backup/lab.env"

@@ -198,6 +198,15 @@ try {
     await screenshot("hosts-network-traffic.png");
     await click(button("查看带宽详情"));
     await eventually(`${dialog}?.innerText.includes("带宽详情") === true`);
+    if (process.env.FORWARDMAX_FINAL_ACCEPTANCE === "1") {
+      stage = "narrow host card network layout";
+      await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+      await visit("/hosts");
+      await eventually(`(() => { const box = document.querySelector('section[aria-label="网络流量"]');
+        return box && box.getBoundingClientRect().right <= 390 && box.scrollWidth <= box.clientWidth + 1; })()`);
+      await screenshot("hosts-network-traffic-narrow.png");
+      await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    }
     stage = "independent host email settings";
     const hostId = await evaluate(`(async () => (await (await fetch("/api/trpc/httpsProxy.hosts")).json()).result.data.json[0].id)()`);
     await visit("/hosts?hostId=" + hostId);

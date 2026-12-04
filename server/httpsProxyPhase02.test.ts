@@ -18,6 +18,30 @@ test("Phase 02 database, public-domain roles, traffic and persistent mail reserv
     for (const [id, role] of [[1, "admin"], [2, "admin"], [3, "user"]] as const) {
       await runtime.insertAndGetId("users", { id, username: `user${id}`, password: "unused", role });
     }
+    const { proxyVerificationCurrent, proxyVerificationDue, scheduleProxyDns } = await import("./httpsProxyService");
+    const observation = Date.now();
+    const running = { environment: "production", localPhase: "listening", lastCheckedAt: observation - 59 * 60_000,
+      certificateExpiry: Math.floor(observation / 1000) + 86_400, checkRevision: 1, revision: 1,
+      egressIp: "11.77.31.21", checkError: null, tcpAt: null, tcpStatus: null, tlsAt: null, tlsStatus: null } as const;
+    assert.equal(proxyVerificationDue(running, observation), false);
+    assert.equal(proxyVerificationDue(running, observation + 60_000), true);
+    assert.equal(proxyVerificationCurrent(running, observation), true);
+    assert.equal(proxyVerificationCurrent(running, observation + 62 * 60_000), false);
+    assert.equal(proxyVerificationCurrent({ ...running, tcpStatus: "refused", tcpAt: Math.floor(observation / 1000) }, observation), false);
+    assert.equal(proxyVerificationCurrent({ ...running, tlsStatus: "invalid", tlsAt: Math.floor(observation / 1000) }, observation), false);
+    assert.equal(proxyVerificationCurrent({ ...running, revision: 2 }, observation), false);
+    const retryId = "9".repeat(32);
+    await runtime.insertAndGetId("https_proxies", { resourceKey: retryId, userId: 1, hostId: 999, name: "retry fixture",
+      domain: "pending.fixture.example", port: 18443, publicIp: "11.77.31.21", credential: "fixture", environment: "production",
+      platformDomainId: 1, dnsState: "pending", dnsRetryCount: 7, dnsRetryAt: 0 });
+    await scheduleProxyDns(retryId);
+    const readRetry = async () => (await runtime.queryRaw<{ dnsRetryAt: unknown; dnsRetryCount: number }>(
+      'SELECT * FROM https_proxies WHERE "resourceKey"=?', [retryId]))[0];
+    assert.equal((await readRetry()).dnsRetryAt, null);
+    await scheduleProxyDns(retryId, true);
+    assert.equal((await readRetry()).dnsRetryCount, 1);
+    assert.ok(Number((await readRetry()).dnsRetryAt) > observation / 1000);
+
     const { httpsProxyRouter } = await import("./routers/httpsProxy");
     const caller = (id: number, role: "admin" | "user") => httpsProxyRouter.createCaller({
       user: { id, role }, req: { secure: true, headers: {} }, res: {},

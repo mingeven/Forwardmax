@@ -19,7 +19,7 @@ import { withKeyedTaskLock } from "../keyedTaskLock";
 import { reserveSpecificHostPort } from "../portReservations";
 import {
   checkProxy, checkProxyConnectivity, invalidateProxyHosts, ownedProxy, proxyAgentAvailable, proxyCredentials, proxyHost, proxyHostIPv4,
-  proxyKeySchema, proxyPreflight, proxyRows, scheduleProxyDns, sealProxyCredentials,
+  proxyKeySchema, proxyPreflight, proxyRows, proxyVerificationCurrent, scheduleProxyDns, sealProxyCredentials,
 } from "../httpsProxyService";
 
 const httpsProcedure = protectedProcedure.use(({ ctx, next }) => {
@@ -136,8 +136,7 @@ export const httpsProxyRouter = router({
     }
     const now = Date.now();
     return nodes.map(node => {
-      const verified = Number(node.checkRevision) === Number(node.revision) && !!node.egressIp && !node.checkError &&
-        Number(node.certificateExpiry) * 1000 > Date.now() && node.localPhase === "listening" && node.environment === "production";
+      const verified = proxyVerificationCurrent(node, now);
       const online = proxyAgentAvailable(Number(node.hostId));
       return {
         id: node.resourceKey, name: node.name, hostId: Number(node.hostId), hostName: byHost.get(Number(node.hostId))?.name ?? null,
@@ -251,7 +250,7 @@ export const httpsProxyRouter = router({
       if (node.platformDomainId && node.dnsState !== "ready") {
         if (input.action === "delete") {
           // Pending DNS resources have never been sent to the Agent.
-          await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("state")}=?, ${q("localPhase")}=?, ${q("dnsRetryAt")}=? WHERE ${q("resourceKey")}=?`,
+          await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("state")}=?, ${q("localPhase")}=?, ${q("dnsRetryAt")}=?, ${q("dnsRetryCount")}=0 WHERE ${q("resourceKey")}=?`,
             ["deleting", "deleted", Math.floor(Date.now() / 1000), input.id]);
           return { ok: true };
         }

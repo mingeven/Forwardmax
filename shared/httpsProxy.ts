@@ -55,6 +55,7 @@ export const proxyErrors: Record<string, string> = {
   cloudflare_rejected: "Cloudflare 拒绝该操作。请核对 Zone、记录规则与 Token 权限。",
   cloudflare_conflict: "DNS 记录已存在、被修改或无法确认归属，未覆盖或删除。请核对 Cloudflare 记录后重试。",
   platform_domain_unauthorized: "该代理所有者已失去平台公共域名权限，尚未分配 DNS。",
+  proxy_preflight_busy: "主机检测正在进行，将在稍后重试。",
   platform_domain_disabled: "平台公共域名已停用。请联系超级管理员。",
   dns_provision_failed: "公共域名部署尚未完成，请检查状态并安全重试。",
   listener_unavailable: "监听端口无法绑定。检查现有服务或节点低端口权限。",

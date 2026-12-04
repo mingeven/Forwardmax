@@ -576,7 +576,7 @@ const tables: TableDef[] = [
     c("domesticProbeAssignedAt", "epoch"),
     c("platformDomainId", "int"), c("dnsRecordId", "varchar", { length: 32 }),
     c("dnsState", "varchar", { length: 24 }), c("dnsError", "varchar", { length: 48 }),
-    c("dnsRetryAt", "epoch"),
+    c("dnsRetryAt", "epoch"), c("dnsRetryCount", "int", { notNull: true, default: 0 }),
     c("port", "int", { notNull: true }), c("publicIp", "varchar", { length: 16, notNull: true }),
     c("credential", "text", { notNull: true }), c("environment", "varchar", { length: 16, notNull: true }),
     c("state", "varchar", { length: 16, notNull: true, default: "enabled" }),

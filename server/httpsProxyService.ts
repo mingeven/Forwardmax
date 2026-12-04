@@ -22,7 +22,7 @@ export type ProxyNode = {
   tcpStatus: string | null; tcpAt: number | null; tlsStatus: string | null; tlsAt: number | null;
   domesticProbeId: number | null; domesticProbeAssignedAt: number | null;
   platformDomainId: number | null; dnsRecordId: string | null; dnsState: string | null;
-  dnsError: string | null; dnsRetryAt: number | null;
+  dnsError: string | null; dnsRetryAt: number | null; dnsRetryCount: number;
   credential: string; environment: "production" | "staging"; state: "enabled" | "stopped" | "deleting";
   allowHttp: boolean | number; allowTls: boolean | number; revision: number; localPhase: string | null; lastError: string | null; challengeMethod: string | null;
   certificateExpiry: number | null; checkRevision: number | null; lastCheckedAt: number | null;
@@ -177,9 +177,14 @@ export function scheduleProxyDns(id: string, retry = false) {
         }
         const result = await proxyPreflight(owner, {
           hostId: Number(node.hostId), domain: node.domain, port: Number(node.port),
-        }, true);
+        }, true).catch(error => {
+          if (error instanceof TRPCError && (error.code === "CONFLICT" || error.code === "TOO_MANY_REQUESTS")) {
+            throw new CloudflareDnsError("proxy_preflight_busy");
+          }
+          throw error;
+        });
         if (result.error || !result.method) throw new CloudflareDnsError(result.error ?? "agent_unavailable");
-        await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("dnsState")}=?, ${q("dnsError")}=NULL, ${q("dnsRetryAt")}=NULL,
+        await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("dnsState")}=?, ${q("dnsError")}=NULL, ${q("dnsRetryAt")}=NULL, ${q("dnsRetryCount")}=0,
           ${q("localPhase")}=NULL, ${q("challengeMethod")}=?, ${q("allowHttp")}=?, ${q("allowTls")}=? WHERE ${q("resourceKey")}=?`,
           ["ready", result.method, result.allowHttp, result.allowTls, id]);
       }
@@ -187,9 +192,11 @@ export function scheduleProxyDns(id: string, retry = false) {
     } catch (error) {
       const code = error instanceof CloudflareDnsError ? error.code : "dns_provision_failed";
       if (node.dnsError !== code) console.warn(`[HttpsProxyDns] resource=${id} cleanup=${cleanup} status=${code}`);
-      const automatic = ["dns_a_missing", "dns_a_mismatch", "dns_lookup", "agent_unavailable", "cloudflare_unreachable"].includes(code);
-      await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("dnsError")}=?, ${q("dnsRetryAt")}=? WHERE ${q("resourceKey")}=?`,
-        [code, automatic ? now + 60 : null, id]);
+      const automatic = ["dns_a_missing", "dns_a_mismatch", "dns_lookup", "agent_unavailable", "cloudflare_unreachable", "proxy_preflight_busy"].includes(code);
+      const attempt = retry ? 1 : Number(node.dnsRetryCount) + 1;
+      const next = automatic && attempt < 8 ? now + Math.min(900, 60 * 2 ** (attempt - 1)) : null;
+      await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("dnsError")}=?, ${q("dnsRetryAt")}=?, ${q("dnsRetryCount")}=? WHERE ${q("resourceKey")}=?`,
+        [code, next, attempt, id]);
     }
   });
 }
@@ -220,9 +227,31 @@ async function proxyHostIds() {
 
 const checking = new Map<string, Promise<{ ip: string | null; error: string | null }>>();
 const connectivityChecks = new Map<string, Promise<{ tcp: string; tls: string | null }>>();
-export function checkProxyConnectivity(node: ProxyNode, verifyTls: boolean) {
-  const pending = connectivityChecks.get(node.resourceKey);
-  if (pending) return pending;
+const fullCheckIntervalMs = 60 * 60 * 1000;
+const tcpFreshnessMs = 620_000;
+const tlsFreshnessMs = 3_900_000;
+
+export function proxyVerificationDue(node: Pick<ProxyNode, "environment" | "localPhase" | "lastCheckedAt">, now = Date.now()) {
+  return node.environment === "production" && node.localPhase === "listening" &&
+    now - Number(node.lastCheckedAt) >= fullCheckIntervalMs;
+}
+
+export function proxyVerificationCurrent(node: Pick<ProxyNode, "environment" | "localPhase" | "lastCheckedAt" |
+  "certificateExpiry" | "checkRevision" | "revision" | "egressIp" | "checkError" | "tcpAt" | "tcpStatus" | "tlsAt" | "tlsStatus">, now = Date.now()) {
+  const freshTcpFailure = node.tcpStatus && node.tcpStatus !== "ok" && now - Number(node.tcpAt) * 1000 <= tcpFreshnessMs;
+  const freshTlsFailure = ["invalid", "unreachable"].includes(node.tlsStatus ?? "") && now - Number(node.tlsAt) * 1000 <= tlsFreshnessMs;
+  return node.environment === "production" && node.localPhase === "listening" &&
+    Number(node.checkRevision) === Number(node.revision) && !!node.egressIp && !node.checkError &&
+    Number(node.certificateExpiry) * 1000 > now && now - Number(node.lastCheckedAt) <= 2 * fullCheckIntervalMs &&
+    !freshTcpFailure && !freshTlsFailure;
+}
+export function checkProxyConnectivity(node: ProxyNode, verifyTls: boolean): Promise<{ tcp: string; tls: string | null }> {
+  const key = `${node.resourceKey}:${node.revision}`;
+  const pending = connectivityChecks.get(key);
+  if (pending) {
+    return verifyTls ? pending.then(result => result.tcp === "ok" && result.tls === null
+      ? checkProxyConnectivity(node, true) : result) : pending;
+  }
   if (connectivityChecks.size >= 16) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "连通性检测繁忙，请稍后重试。" });
   const work = (async () => {
     const dns = await proxyDNS(node.domain, node.publicIp);
@@ -234,8 +263,8 @@ export function checkProxyConnectivity(node: ProxyNode, verifyTls: boolean) {
       WHERE ${q("resourceKey")}=? AND ${q("revision")}=? AND ${q("state")}=?`,
       [tcp, now, tls, tls ? now : null, node.resourceKey, node.revision, "enabled"]);
     return { tcp, tls };
-  })().finally(() => connectivityChecks.delete(node.resourceKey));
-  connectivityChecks.set(node.resourceKey, work);
+  })().finally(() => connectivityChecks.delete(key));
+  connectivityChecks.set(key, work);
   return work;
 }
 
@@ -255,7 +284,8 @@ export async function runProxyConnectivityChecks() {
   await Promise.allSettled(rows.slice(0, 12).map(async node => {
     const tls = now - Number(node.tlsAt) >= 1800;
     const status = await checkProxyConnectivity(node, tls);
-    if (status.tls === "ok" && now - Number(node.lastCheckedAt) >= 3600) await checkProxy(node);
+    if (status.tcp === "ok" && status.tls !== "invalid" && status.tls !== "unreachable" &&
+        proxyVerificationDue(node)) await checkProxy(node);
   }));
 }
 

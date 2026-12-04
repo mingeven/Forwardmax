@@ -2,6 +2,14 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.323] - 2026-12-04
+
+- Restore periodic authenticated HTTPS proxy verification and expire stale success states.
+- Back off transient managed DNS failures with a persisted attempt limit.
+- Retry temporary IPv4 DNS resolution failures when sending host reminders.
+- Include dedicated ingress configuration in controller backups and require checksums for every required restore file.
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.322] - 2026-12-04
 
 ### Managed HTTPS proxies
