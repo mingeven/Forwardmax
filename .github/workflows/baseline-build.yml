@@ -952,7 +952,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          trap 'echo "::error::Release packaging failed at line $LINENO" >&2' ERR
           version="$(node -p 'require("./package.json").version')"
           node scripts/check-versions.mjs
           assets="$RUNNER_TEMP/release-assets"
@@ -1053,7 +1054,9 @@ jobs:
           rm "$assets/SHA256SUMS"
           if [[ "$GITHUB_REF_NAME" == feature/vless-reality-forwarding ]]; then
             version_xray="$(sed -nE 's/^export const REALITY_XRAY_VERSION = "([^"]+)".*/\1/p' shared/reality.ts)"
-            mv "$assets/v$version_xray/"* "$assets/"
+            for file in forwardmax-xray-linux-amd64 forwardmax-xray-linux-arm64 XRAY_LICENSE.txt; do
+              mv -- "$assets/v$version_xray/$file" "$assets/"
+            done
             rmdir "$assets/v$version_xray"
           else
             rm -rf -- "$assets/v26.11.9"
