@@ -17,7 +17,7 @@
 
 ## 统计与检测口径
 
-- 入向为客户端交给代理向目标转发的数据。出向为代理返回给客户端的数据。CONNECT 计入隧道的应用数据字节，其中可包含目标侧 TLS 负载及其开销。普通 HTTP 计入请求和响应体。两者均不包含外层代理 TLS、认证失败响应、主机网卡总量或服务商计费开销。
+- 入向为客户端交给代理向目标转发的数据。出向为代理返回给客户端的数据。CONNECT 计入隧道的应用数据字节，其中可包含目标侧 TLS 负载及其开销。普通 HTTP 计入请求和响应体。实际 CONNECT 自检也会产生少量已转发字节。统计范围排除外层代理 TLS、认证失败响应、主机网卡总量和服务商额外计费开销。
 - 以既有面板计费时区 Asia/Shanghai 分日。从新版采集上线开始计量。每节点、每代理独立存储累计量及当日明细，每分钟借用认证心跳上报。Agent 离线期间继续在本机计量，重连后补报累计量及近 62 日分日数据。面板按资源和计数器世代取高水位，重复或乱序上报不重复累计。
 - 节点正常关闭代理会保存本地台账。台账通常每 5 秒落盘，强制终止或断电可能损失最后一个未落盘窗口。已有汇总会保留。仪表显示上次上报时间及缺失状态。
 - 主控面向已纳管主机的登记公网 IPv4 和代理端口执行 TCP 和 TLS 检测。面板约每 5 分钟检查 TCP，TLS 和使用固定目标的实际代理请求频率更低。检测队列有并发上限，长队列下可能延后。
@@ -53,3 +53,75 @@ sudo systemctl is-active forwardx-agent.service
 ## 快速验收与公网边界
 
 本阶段使用独立 IPv4 测试环境。Cloudflare API、DNS 权威端和 SMTP 使用隔离测试服务，代理连通性使用可信的隔离 CA 和控制目标。真实 Cloudflare Zone、实际邮箱提供商、国内线路和生产主机需在获授权环境中分别验收。
+
+## 候选发布证据
+
+源码 `84884193b63c3cb3dd9dcd9c8e350f25384ee9e9`，AMD64 和 ARM64 镜像索引 `ghcr.io/mingeven/forwardmax@sha256:5b288940d2689b163a144c0993dfa96dc9afb91d28f9952a6a30e91698075739`。发布包中的 AMD64 与 ARM64 GOST Runtime 和 FXP 与上一候选版的 SHA-256 完全相同。 [候选 Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.322-https-platform-rc.84884193) · [CI](https://github.com/mingeven/Forwardmax/actions/runs/47276583059) · [发布校验清单](https://github.com/mingeven/Forwardmax/releases/download/v2.3.322-https-platform-rc.84884193/SHA256SUMS)
+
+| 验收项 | 实际结果 |
+| --- | --- |
+| 自定义域名、TLS 和 IPv4 | Chromium 实际创建。隔离 DNS 拒绝错误 A、AAAA、占用端口。实际 HTTP、HTTPS CONNECT、认证和敏感目标访问限制通过。隔离 CA 和已部署证书验证通过。 |
+| 公共域名权限、冲突和清理 | 全程 IPv4 TLS 调用隔离 Cloudflare API。普通用户被禁止，重复名称被拒绝。自动创建 DNS Only A 记录，服务清理后按归属清理自身记录，原外部记录保留。SQLite 本地测试验证了超级管理员委派和撤销。 |
+| 连通性和累计流量 | 主控实际 TCP 与 TLS 检测通过。Agent 重启前已计量 8057 字节，重启后面板保留 8057 字节。SQLite 测试覆盖跨日、累计快照重放、台账世代、未上报和旧 Agent 状态。 |
+| 国内观测 | 使用实际 IPv4 回环的成功与拒绝结果回放到服务探测仓库，确认未检测、成功、异常和探针离线分别显示。真实国内线路仍待验证。 |
+| SMTP | 隔离 TLS SMTP 实际接收 3 封，包括测试邮件、到期和流量各 1 封。SQLite 测试验证重启去重与临时拒绝的三次尝试上限。 |
+| 原有代理与转发 | 保留了隔离环境中正在传输的 GOST TCP 长连接，并验证原代理启停、Agent 恢复和按资源清理。v2rayN 链接实现继承上一期实测版本，本期执行剪贴板相关快速回归。 |
+| 浏览器与数据库 | 浏览器打开真实管理页、公共域名授权、网络流量明细及独立邮件设置。Node.js 22 类型检查、56 项数据库、发送及界面相关检查、Go 代理与 ACME 快速测试通过。MySQL 和 PostgreSQL 的结果来自迁移测试，未部署外部数据库。 |
+
+[原始集成测试记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.322-https-platform-rc.84884193/https-proxy-acceptance.jsonl) · [代理管理](https://github.com/mingeven/Forwardmax/releases/download/v2.3.322-https-platform-rc.84884193/https-proxy-running.png) · [公共域名与授权](https://github.com/mingeven/Forwardmax/releases/download/v2.3.322-https-platform-rc.84884193/https-proxy-public-domains.png) · [主机网络流量](https://github.com/mingeven/Forwardmax/releases/download/v2.3.322-https-platform-rc.84884193/hosts-network-traffic.png) · [主机邮件设置](https://github.com/mingeven/Forwardmax/releases/download/v2.3.322-https-platform-rc.84884193/host-email-reminders.png)
+
+## 候选主控一键升级
+
+适用于已初始化的 `/opt/forwardmax-lab` SQLite 主控。升级会短暂中断面板访问。命令校验升级脚本、清单、源码和镜像。保留脚本输出的备份 ID。
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  tag=v2.3.322-https-platform-rc.84884193
+  work="$(mktemp -d)"
+  trap 'rm -rf -- "$work"' EXIT
+  cd "$work"
+  curl -q -4fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+    "https://github.com/mingeven/Forwardmax/releases/download/$tag/panel-release-upgrade.sh" -o panel-release-upgrade.sh
+  printf '%s  panel-release-upgrade.sh\n' 628790bc501eeecd4785148af7006fe1507000836f38063702582fb4fe997ee1 | sha256sum -c -
+  sudo bash panel-release-upgrade.sh "$tag" 0bda86e93adddd65f4fe33a1d880e3c9c119c1e2855098b1f7b9e948e1a9955f
+)
+```
+
+主控升级前后均可用同一发布的工具包备份。下列命令保存校验过的工具到 `/opt/forwardmax-rollout/v2.3.322-https-platform-rc.84884193`，保留现有镜像及数据。备份和回滚均需在该主控的维护窗口内执行。
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  tag=v2.3.322-https-platform-rc.84884193
+  version=2.3.322
+  archive="forwardmax-source-$version.tar.gz"
+  work="$(mktemp -d)"
+  trap 'rm -rf -- "$work"' EXIT
+  cd "$work"
+  for artifact in SHA256SUMS "$archive"; do
+    curl -q -4fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+      "https://github.com/mingeven/Forwardmax/releases/download/$tag/$artifact" -o "$artifact"
+  done
+  printf '%s  SHA256SUMS\n' 0bda86e93adddd65f4fe33a1d880e3c9c119c1e2855098b1f7b9e948e1a9955f | sha256sum -c -
+  awk -v name="$archive" 'NF == 2 && $2 == name {print; n++} END {if (n != 1) exit 1}' SHA256SUMS | sha256sum -c --strict -
+  tools="/opt/forwardmax-rollout/$tag"
+  sudo install -d -m 700 "$tools"
+  sudo tar -xzf "$archive" -C "$tools" --strip-components=1 "Forwardmax-$version/scripts" "Forwardmax-$version/deploy"
+  sudo env FORWARDMAX_SAVE_ROLLBACK_IMAGE=1 bash "$tools/scripts/forwardmax-delivery.sh" backup
+)
+```
+
+确定需要回退时，输入同一主控的备份 ID。回退会恢复该次备份的数据库和镜像。
+
+```bash
+(
+  set -euo pipefail
+  tools=/opt/forwardmax-rollout/v2.3.322-https-platform-rc.84884193
+  read -rp '同一主控的备份 ID ' backup_id
+  sudo bash "$tools/scripts/forwardmax-delivery.sh" rollback "$backup_id"
+  sudo bash "$tools/scripts/forwardmax-delivery.sh" status
+)
+```
