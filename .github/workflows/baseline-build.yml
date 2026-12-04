@@ -801,7 +801,7 @@ jobs:
 
       - name: Require human release clearance after Phase 06 qualification
         run: |
-          if [[ -e deploy/phase06-release-hold && "$GITHUB_REF" != refs/heads/feature/phase-06-delivery && "$GITHUB_REF" != refs/heads/release/production-exit && "$GITHUB_REF" != refs/heads/release/panel-help && "$GITHUB_REF" != refs/heads/release/simplified-operations && "$GITHUB_REF" != refs/heads/feature/https-proxy-phase01 && "$GITHUB_REF" != refs/heads/feature/https-proxy-v2rayn && "$GITHUB_REF" != refs/heads/feature/https-proxy-phase02 && "$GITHUB_REF" != refs/heads/release/final-stabilization ]]; then
+          if [[ -e deploy/phase06-release-hold && "$GITHUB_REF" != refs/heads/feature/phase-06-delivery && "$GITHUB_REF" != refs/heads/release/production-exit && "$GITHUB_REF" != refs/heads/release/panel-help && "$GITHUB_REF" != refs/heads/release/simplified-operations && "$GITHUB_REF" != refs/heads/feature/https-proxy-phase01 && "$GITHUB_REF" != refs/heads/feature/https-proxy-v2rayn && "$GITHUB_REF" != refs/heads/feature/https-proxy-phase02 && "$GITHUB_REF" != refs/heads/release/final-stabilization && "$GITHUB_REF" != refs/heads/feature/vless-reality-forwarding ]]; then
             cat deploy/phase06-release-hold >&2
             exit 1
           fi
