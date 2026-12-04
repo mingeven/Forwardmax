@@ -1,9 +1,11 @@
 package reality
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/net/proxy"
 )
 
 func TestNativeHysteriaFixedTCP(t *testing.T) {
@@ -45,7 +49,7 @@ func TestNativeHysteriaFixedTCP(t *testing.T) {
 
 	port := udpFixturePort(t)
 
-	start := func(mode, name string, profile object) {
+	start := func(mode, name string, profile object) context.CancelFunc {
 		path := filepath.Join(dir, name+".json")
 		if err := saveJSON(path, profile); err != nil {
 			t.Fatal(err)
@@ -56,13 +60,16 @@ func TestNativeHysteriaFixedTCP(t *testing.T) {
 			cancel()
 			t.Fatal(err)
 		}
+		exited := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(exited) }()
 		t.Cleanup(func() {
 			cancel()
-			_ = cmd.Wait()
+			<-exited
 			if u, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage); ok && name == "server" {
 				t.Logf("server maxRSSKiB=%d cpuMs=%.2f", u.Maxrss, float64(u.Utime.Nano()+u.Stime.Nano())/1e6)
 			}
 		})
+		return func() { cancel(); <-exited }
 	}
 	password, local := newSecret(), newSecret()
 	start("server", "server", hysteriaServerProfile(port, "127.0.0.1", bundle, password, link))
@@ -103,6 +110,64 @@ func TestNativeHysteriaFixedTCP(t *testing.T) {
 		t.Fatal("missing fixed-relay counters")
 	}
 	t.Logf("actual QUIC authentication, IPv4 fixed TCP, rejected requests and independent counters %d/%d", sample.In, sample.Out)
+
+	dialer, err := proxy.SOCKS5("tcp4", "127.0.0.1:"+strconv.Itoa(clientPort),
+		&proxy.Auth{User: "forwardmax", Password: local}, &net.Dialer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	healthy, err := dialer.(proxy.ContextDialer).DialContext(ctx, "tcp", link.request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer healthy.Close()
+	_ = healthy.SetDeadline(time.Now().Add(8 * time.Second))
+	responses := bufio.NewReader(healthy)
+	checkExisting := func() {
+		t.Helper()
+		if _, err := fmt.Fprintf(healthy, "GET / HTTP/1.1\r\nHost: %s\r\n\r\n", host); err != nil {
+			t.Fatal(err)
+		}
+		response, err := http.ReadResponse(responses, &http.Request{Method: http.MethodGet})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := io.ReadAll(response.Body)
+		_ = response.Body.Close()
+		if err != nil || response.StatusCode != http.StatusOK || string(body) != "landing=127.0.0.1" {
+			t.Fatalf("existing TCP stream changed: status=%d body=%q err=%v", response.StatusCode, body, err)
+		}
+	}
+	checkExisting()
+	otherCtx, stopOther := context.WithCancel(ctx)
+	other, err := newRelay(otherCtx, fixtureSpec(t), filepath.Join(dir, "other-traffic.json"))
+	if err != nil {
+		stopOther()
+		t.Fatal(err)
+	}
+	other.target = link.target
+	t.Cleanup(func() { stopOther(); <-other.closed })
+	otherPort, otherClient := udpFixturePort(t), freePort(t)
+	stopServer := start("server", "other-server", hysteriaServerProfile(otherPort, "127.0.0.1", bundle, password, other))
+	start("client", "other-client", hysteriaClientProfile(otherPort, "127.0.0.1", host, password, otherClient, local, cert))
+	for i := 0; i < 30; i++ {
+		if output, err = request(otherClient, other.request); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err != nil || string(output) != "landing=127.0.0.1" || other.snapshot(time.Now(), false).In != sample.In {
+		t.Fatalf("second rule was not independently counted: %v", err)
+	}
+	checkExisting()
+	stopServer()
+	stopOther()
+	<-other.closed
+	checkExisting()
+	if link.snapshot(time.Now(), false).Connection != 1 {
+		t.Fatal("expected the same TCP stream to remain active")
+	}
+	t.Log("the same TCP stream survived the start and removal of a second authenticated rule")
 }
 
 func testHysteriaCertificate(t *testing.T, ctx context.Context, dir, host string) (string, string) {

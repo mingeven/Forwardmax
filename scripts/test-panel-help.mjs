@@ -206,7 +206,7 @@ try {
       await evaluate(`${dialog}.querySelector('input[name="${name}"]').focus()`);
       await send("Input.insertText", { text: value });
     }
-    await screenshot("encrypted-rule-create.png");
+    await screenshot("unified-forward-rule.png");
     await visit("/help#vless-reality");
     await eventually(`!!document.querySelector("#vless-reality") && !!document.querySelector("#hysteria-forwarding")`);
     console.log("PASS: three forwarding tools, automatic REALITY, unified rule creation and local help");
