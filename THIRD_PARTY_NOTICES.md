@@ -29,6 +29,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Xray-core
+
+- Upstream: <https://github.com/XTLS/Xray-core>, version 26.11.9, source commit `676eaf66f8f05d4d558ee7a74b4736623d3feeb9`.
+- License: MPL-2.0. Corresponding source: <https://github.com/XTLS/Xray-core/tree/v26.11.9>.
+- Unmodified Linux amd64 and arm64 release executables for optional VLESS + REALITY rules. The panel bundles the upstream license and supplies the binaries to authenticated managed deployments on demand.
+- The build and the Agent pin and verify the archive or executable SHA-256 before use. The Agent installs Xray to its private state directory. See `scripts/fetch-xray.sh`.
+
 ## resvg-js (build tool only)
 
 - Package: `@resvg/resvg-js` 2.6.2, MPL-2.0.

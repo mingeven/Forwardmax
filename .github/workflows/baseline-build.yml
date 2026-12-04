@@ -20,6 +20,7 @@ on:
       - "feature/https-proxy-v2rayn"
       - "feature/https-proxy-phase02"
       - "release/final-stabilization"
+      - "feature/vless-reality-forwarding"
       - "release/autonomy-*"
       - "release/phase-03-1-*"
       - "release/phase-04-*"
@@ -82,7 +83,7 @@ jobs:
           [[ "$CONFIRMED_SHA" =~ ^[0-9a-f]{40}$ && "$CONFIRMED_SHA" == "$GITHUB_SHA" ]]
 
       - name: Validate lab installer and Compose exposure
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization' && github.ref_name != 'feature/vless-reality-forwarding'
         env:
           DOMAIN: panel.example.com
           BIND_IPV4: 192.0.2.10
@@ -188,11 +189,11 @@ jobs:
           curl --max-time 5 --fail --silent --show-error "http://$address/" > /dev/null
 
       - name: Verify panel and Agent enrollment with no external network
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization' && github.ref_name != 'feature/vless-reality-forwarding'
         run: bash scripts/test-autonomous-panel.sh forwardmax:ci
 
       - name: Verify measured bandwidth on an isolated TCP stream
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization' && github.ref_name != 'feature/vless-reality-forwarding'
         run: |
           set -euo pipefail
           instance="$(docker run -d --network none --memory 1g --cpus 2 -e DATABASE_TYPE=sqlite forwardmax:ci)"
@@ -205,18 +206,77 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization'
+        if: always() && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization' && github.ref_name != 'feature/vless-reality-forwarding'
         with:
           name: monitoring-live-${{ matrix.arch }}
           path: ${{ runner.temp }}/monitoring-live-${{ matrix.arch }}.jsonl
           if-no-files-found: ignore
 
       - name: Verify shared proxy and Compose isolation
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization' && github.ref_name != 'feature/vless-reality-forwarding'
         run: bash scripts/test-lab-shared-compose.sh forwardmax:ci
 
+      - uses: actions/setup-go@v5
+        if: github.ref_name == 'feature/vless-reality-forwarding'
+        with:
+          go-version: "1.24.13"
+          cache-dependency-path: agent/go.sum
+
+      - name: Verify native Xray delivery and fixed TCP forwarding
+        if: github.ref_name == 'feature/vless-reality-forwarding'
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/reality-$ARCH"
+          mkdir -p "$evidence"
+          container="$(docker create forwardmax:ci)"
+          trap 'docker rm -v "$container" >/dev/null' EXIT
+          version="$(sed -nE 's/^export const REALITY_XRAY_VERSION = "([^"]+)".*/\1/p' shared/reality.ts)"
+          runtime="$RUNNER_TEMP/xray"
+          docker cp "$container:/app/dist/agent/v$version/forwardmax-xray-linux-$ARCH" "$runtime"
+          chmod u+x "$runtime"
+          "$runtime" version | sed -n '1p' | tee "$evidence/runtime.txt"
+          grep -F "linux/$ARCH)" "$evidence/runtime.txt"
+          printf 'source=%s\n' "$GITHUB_SHA" > "$evidence/qualification.txt"
+          (cd agent && FORWARDMAX_TEST_XRAY="$runtime" FORWARDMAX_TEST_XRAY_INSTALL=1 go test -v -count=1 ./reality) |
+            tee -a "$evidence/qualification.txt"
+          grep -F -- '--- PASS: TestNativeRealityFixedTarget' "$evidence/qualification.txt"
+          grep -F -- '--- PASS: TestNativeComponentInstallAndReuse' "$evidence/qualification.txt"
+
+      - uses: pnpm/action-setup@v4
+        if: github.ref_name == 'feature/vless-reality-forwarding' && matrix.arch == 'amd64'
+        with:
+          version: "10.28.1"
+
+      - uses: actions/setup-node@v4
+        if: github.ref_name == 'feature/vless-reality-forwarding' && matrix.arch == 'amd64'
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Verify REALITY panel authorization, typing and browser layout
+        if: github.ref_name == 'feature/vless-reality-forwarding' && matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/reality-$ARCH"
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit --incremental false
+          node --import tsx --test server/reality.test.ts client/src/help/manual.test.ts | tee "$evidence/panel-tests.txt"
+          if [[ -z "$(fc-list :lang=zh | sed -n '1p')" ]]; then
+            sudo apt-get update --error-on=any
+            sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fi
+          FORWARDMAX_BROWSER_REALITY=1 timeout 2m node scripts/test-panel-help.mjs forwardmax:ci "$evidence" |
+            tee "$evidence/browser.txt"
+
+      - uses: actions/upload-artifact@v4
+        if: always() && github.ref_name == 'feature/vless-reality-forwarding'
+        with:
+          name: reality-${{ matrix.arch }}
+          path: ${{ runner.temp }}/reality-${{ matrix.arch }}
+          if-no-files-found: ignore
+
       - name: Generate SPDX inventory
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-'))))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'feature/vless-reality-forwarding') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-'))))) && github.repository == 'mingeven/Forwardmax'
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
           image: forwardmax:ci
@@ -226,7 +286,7 @@ jobs:
           upload-release-assets: false
 
       - name: Save the tested image
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'feature/vless-reality-forwarding') || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         working-directory: ${{ runner.temp }}
         run: |
           docker save --output "$ARCH.tar" forwardmax:ci
@@ -237,7 +297,7 @@ jobs:
              version: .Config.Labels["org.opencontainers.image.version"]}' > "$ARCH.identity.json"
 
       - uses: actions/upload-artifact@v4
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'feature/vless-reality-forwarding') || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         with:
           name: tested-image-${{ matrix.arch }}
           path: |
@@ -708,7 +768,7 @@ jobs:
 
   publish:
     if: >-
-      always() && needs.container.result == 'success' && (needs.compatibility.result == 'success' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization')) &&
+      always() && needs.container.result == 'success' && (github.ref_name == 'feature/vless-reality-forwarding' || needs.compatibility.result == 'success' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization')) &&
       github.repository == 'mingeven/Forwardmax' &&
       ((github.event_name == 'push' && github.ref_name == 'feature/phase-06-delivery' &&
       needs.phase06-checks.result == 'success' && needs.phase06-artifacts.result == 'success' && needs.phase06-l3.result == 'success') ||
@@ -717,7 +777,8 @@ jobs:
       (github.event_name == 'push' && github.ref_name == 'release/panel-help' && needs.panel-help.result == 'success') ||
       (github.event_name == 'push' && github.ref_name == 'release/simplified-operations' && needs.simplified-operations.result == 'success' && needs.panel-help.result == 'success') ||
       (github.event_name == 'push' && (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') && needs.https-proxy-phase01.result == 'success' && (github.ref_name != 'release/final-stabilization' || needs.simplified-operations.result == 'success')) ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization') ||
+      (github.event_name == 'push' && github.ref_name == 'feature/vless-reality-forwarding') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name != 'feature/vless-reality-forwarding' && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization') ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))
@@ -826,6 +887,12 @@ jobs:
           name: https-proxy-phase01
           path: ${{ runner.temp }}/https-proxy-phase01
 
+      - uses: actions/download-artifact@v4
+        if: github.ref_name == 'feature/vless-reality-forwarding'
+        with:
+          pattern: reality-*
+          path: ${{ runner.temp }}/reality
+
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -879,7 +946,7 @@ jobs:
           printf 'Source commit: `%s`\n\nDeployment reference: `%s`\n' "$GITHUB_SHA" "$ref" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare verified release assets and corresponding source
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'feature/vless-reality-forwarding') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
@@ -958,6 +1025,19 @@ jobs:
               done
               cp scripts/panel-release-upgrade.sh "$assets/"
               ;;
+            "feature/vless-reality-forwarding")
+              for arch in amd64 arm64; do
+                input="$RUNNER_TEMP/reality/reality-$arch"
+                grep -Fx "source=$GITHUB_SHA" "$input/qualification.txt"
+                grep -F -- '--- PASS: TestNativeRealityFixedTarget' "$input/qualification.txt"
+                grep -F -- '--- PASS: TestNativeComponentInstallAndReuse' "$input/qualification.txt"
+                cp "$input/qualification.txt" "$assets/reality-$arch-qualification.txt"
+              done
+              input="$RUNNER_TEMP/reality/reality-amd64"
+              grep -F 'PASS: VLESS resource picker' "$input/browser.txt"
+              cp "$input"/{panel-tests.txt,browser.txt,vless-reality-create.png} "$assets/"
+              cp scripts/panel-release-upgrade.sh "$assets/"
+              ;;
             "release/autonomy-$version") ;;
             *) exit 1 ;;
           esac
@@ -970,6 +1050,13 @@ jobs:
           docker cp "$container:/app/dist/agent/." "$assets/"
           (cd "$assets"; sha256sum -c SHA256SUMS)
           rm "$assets/SHA256SUMS"
+          if [[ "$GITHUB_REF_NAME" == feature/vless-reality-forwarding ]]; then
+            version_xray="$(sed -nE 's/^export const REALITY_XRAY_VERSION = "([^"]+)".*/\1/p' shared/reality.ts)"
+            mv "$assets/v$version_xray/"* "$assets/"
+            rmdir "$assets/v$version_xray"
+          else
+            rm -rf -- "$assets/v26.11.9"
+          fi
           cp "$RUNNER_TEMP"/tested-images/*.spdx.json "$assets/"
           bundle="$RUNNER_TEMP/panel-bundle"
           mkdir -p "$bundle/client"
@@ -985,14 +1072,14 @@ jobs:
           (cd "$assets"; sha256sum -- * > SHA256SUMS)
 
       - name: Attest the release checksum manifest
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'feature/vless-reality-forwarding') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         continue-on-error: true
         with:
           subject-path: ${{ runner.temp }}/release-assets/SHA256SUMS
 
       - name: Publish verified release
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'feature/vless-reality-forwarding') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
@@ -1018,6 +1105,8 @@ jobs:
             release_tag="v$version-https-platform-rc.${GITHUB_SHA:0:8}"
           elif [[ "$GITHUB_REF" == refs/heads/release/final-stabilization ]]; then
             release_tag="v$version-final-rc.${GITHUB_SHA:0:8}"
+          elif [[ "$GITHUB_REF" == refs/heads/feature/vless-reality-forwarding ]]; then
+            release_tag="v$version-reality-rc.${GITHUB_SHA:0:8}"
           fi
           channel="$(jq -er '.channel' "$assets/forwardmax-release.json")"
           if [[ "$GITHUB_REF_NAME" == release/phase-04-* ]]; then

@@ -1,3 +1,4 @@
+import { RealityResourceForm, RealityResources } from "@/components/RealityForwarding";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { APP_VERSION } from "@shared/versions";
 import { copyTextToClipboard } from "@/lib/clipboard";
@@ -784,6 +785,8 @@ export function ForwardGroupsContent({
   const { data: tunnels } = trpc.tunnels.options.useQuery();
   const { data: settings } = trpc.system.getSettings.useQuery();
   const [showDialog, setShowDialog] = useState(false);
+  const [portTool, setPortTool] = useState("gost");
+  useEffect(() => { if (!showDialog) setPortTool("gost"); }, [showDialog]);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<GroupForm>(makeDefaultForm());
   const toolPreflight = trpc.forwardGroups.toolPreflight.useQuery({
@@ -1788,6 +1791,18 @@ export function ForwardGroupsContent({
   const dialogTitle = editingId ? translateText("编辑{0}", [currentModeMeta.title]) : translateText("添加{0}", [currentModeMeta.title]);
   const contentTransitionKey = `${activeGroupMode}-${viewMode}-${normalizedSearchQuery || "all"}`;
 
+  const portToolSelect = isPortMode && !editingId && user?.role === "admin" && (
+    <div className="space-y-2">
+      <Label id="port-forwarding-tool">{translateText("转发工具")}</Label>
+      <Select value={portTool} onValueChange={setPortTool}>
+        <SelectTrigger aria-labelledby="port-forwarding-tool"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="gost">{translateText("GOST 普通转发")}</SelectItem>
+          <SelectItem value="reality">VLESS + REALITY</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
+  );
   return (
     <div className="space-y-6">
       <div className={`${embedded ? "" : "pearl-page-header "}flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between`}>
@@ -2119,16 +2134,24 @@ export function ForwardGroupsContent({
         </Card>
         )}
       </ForwardGroupViewTransition>
+      {isPortMode && <RealityResources search={searchQuery} />}
 
       <Dialog
         open={showDialog}
         onOpenChange={handleDialogOpenChange}
       >
-        <DialogContent className={"max-h-[92svh] w-[calc(100vw-1rem)] max-w-[95vw] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-4 sm:p-5 " + (isChainMode || isPortMode ? "sm:max-w-xl" : "sm:max-w-2xl")}>
+        {isPortMode && !editingId && portTool === "reality" ? (
+          <DialogContent className="max-h-[92svh] grid-rows-[auto_auto_minmax(0,1fr)] gap-3 overflow-hidden sm:max-w-xl">
+            <DialogHeader><DialogTitle>{dialogTitle}</DialogTitle></DialogHeader>
+            {portToolSelect}
+            <RealityResourceForm onClose={closeDialog} />
+          </DialogContent>
+        ) : <DialogContent className={"max-h-[92svh] w-[calc(100vw-1rem)] max-w-[95vw] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden p-4 sm:p-5 " + (isChainMode || isPortMode ? "sm:max-w-xl" : "sm:max-w-2xl")}>
           <DialogHeader>
             <DialogTitle>{dialogTitle}</DialogTitle>
           </DialogHeader>
           <div className="min-h-0 touch-pan-y space-y-3 overflow-y-auto overscroll-contain pb-2 pr-1">
+            {portToolSelect}
             <div className={"grid gap-3 " + (isPortMode ? "sm:grid-cols-2" : isChainMode ? "sm:grid-cols-1" : "sm:grid-cols-2")}>
               <div className="space-y-2">
                 <Label>{isPortMode ? translateText("端口转发名称") : isChainMode ? translateText("转发链名称") : translateText("组名称")}</Label>
@@ -2703,7 +2726,7 @@ export function ForwardGroupsContent({
             <Button variant="outline" onClick={closeDialog}>{translateText("取消")}</Button>
             <Button onClick={handleSubmit} disabled={isPending}>{isPending ? translateText("保存中...") : editingId ? translateText("保存") : translateText("创建")}</Button>
           </DialogFooter>
-        </DialogContent>
+        </DialogContent>}
       </Dialog>
       {latencyGroup && (
         <ForwardGroupLatencyDialog

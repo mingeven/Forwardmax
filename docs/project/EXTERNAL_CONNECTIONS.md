@@ -11,6 +11,8 @@
 | 地理补全 → `ipapi.co` | `FORWARDMAX_EXTERNAL_GEO=1` | 节点公开 IP | 默认关闭。保留本地地理库和缓存。Agent 不再调用 ipify、icanhazip 或 ident.me。NAT 节点可在面板配置管理地址。 |
 | 开发者公告 → `raw.githubusercontent.com/mingeven/Forwardmax` | `FORWARDMAX_DEVELOPER_FEED=1` 且后台读取消息 | 公开公告文件请求 | 默认关闭。面板运营者可继续发布本地公告。 |
 | DNS、DDNS、ACME | 解析配置域名、签发 HTTPS、启用 DDNS | 查询域名、验证请求、DDNS 凭据和更新 IP | 使用系统或代理配置。面板证书由现有 Caddy 管理，DNS 服务商由运营者配置。 |
+| VLESS + REALITY → 指定的 IPv4:443 掩护站点 | 启用 VLESS 规则及传输握手时 | 掩护域名的 TLS SNI、连接源 IPv4 及常规 TLS 记录 | 掩护站点由管理员授权和指定，部署检查验证证书。REALITY 未通过认证的握手可以进入固定掩护站点的回落路径。 |
+| VLESS + REALITY → 规则指定的落地 IPv4:TCP | Agent 部署探测和经认证的规则连接 | 部署探测只建立 TCP，业务连接携带原有落地协议数据 | 每条规则只有一个数字 IPv4 和端口。节点按需通过自有主控下载固定版 Xray，不直接访问上游下载源。 |
 | HTTPS 正向代理 → `acme-v02.api.letsencrypt.org` 或 `acme-staging-v02.api.letsencrypt.org` | 已创建并启用的代理申请证书或续期 | 代理域名、CSR、ACME 挑战数据和节点出口 IP | 按资源启用。仅 IPv4 HTTPS 请求及对应的入站 ACME 挑战。删除资源后停止。 |
 | HTTPS 正向代理 → `api.ipify.org` | 部署后首次实际验证、定期检查、手动点击检测 | 目标收到代理 IPv4 出站和普通 HTTPS 请求。代理认证信息只用于外层 TLS 内的代理握手 | 仅已启用的正式环境资源触发。使用真实认证 CONNECT 和目标证书校验。 |
 | 平台公共域名 → `api.cloudflare.com` | 超级管理员配置或测试 Zone，创建、重试或删除公共域名代理 | Zone ID、密封存储的 Zone Token 在 TLS 内的授权头、代理域名、主机公网 IPv4、记录 ID 和随机资源标记 | IPv4 HTTPS。可停用新增。停用后已运行代理和 DNS 保留，清理需要原 Zone 权限。 |

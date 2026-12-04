@@ -3965,7 +3965,8 @@ function TunnelsContent() {
   const canCreateTunnel = !!hosts?.length
     && hosts.length >= 2
     && (forwardProtocolSettings.forwardx !== false || enabledGostTunnelModes.length > 0 || enabledNginxTunnelModes.length > 0);
-  const canCreatePort = !!hosts?.length && allowedForwardTypes.includes("gost") && forwardProtocolSettings.gost !== false;
+  const canCreatePort = user?.role === "admin" ||
+    (!!hosts?.length && allowedForwardTypes.includes("gost") && forwardProtocolSettings.gost !== false);
   const canCreateChain = !!hosts?.length && hosts.length >= 2 && availableChainForwardTypes.length > 0;
   const canCreateGroup = !!hosts?.length && hosts.length >= 1;
   const activeSectionCreatesGroup = activeSection === "ports" || activeSection === "groups" || activeSection === "entries" || activeSection === "exits";

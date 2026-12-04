@@ -1908,6 +1908,10 @@ export async function getUsedPortsOnHost(
     const port = Number(value);
     if (Number.isInteger(port) && port >= 1 && port <= 65535) used.add(port);
   };
+  if (String(protocol ?? "both").toLowerCase() !== "udp") {
+    const realityPorts = await queryRaw<{ port: number }>(`SELECT ${quoteIdentifier("port")} FROM ${quoteIdentifier("reality_rules")} WHERE ${quoteIdentifier("hostId")} = ?`, [hostId]);
+    realityPorts.forEach(row => addPort(row.port));
+  }
   usedRules.forEach((row: any) => addPort(row.port));
   usedPrimaryExits.forEach((row: any) => addPort(row.port));
   usedMappedExits.forEach((row: any) => addPort(row.port));
@@ -1947,6 +1951,8 @@ export async function isPortUsedOnHost(
   if (String(protocol ?? "both").toLowerCase() !== "udp") {
     const [proxy] = await queryRaw(`SELECT id FROM ${quoteIdentifier("https_proxies")} WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("port")} = ? LIMIT 1`, [hostId, sourcePort]);
     if (proxy) return true;
+    const [reality] = await queryRaw(`SELECT id FROM ${quoteIdentifier("reality_rules")} WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("port")} = ? LIMIT 1`, [hostId, sourcePort]);
+    if (reality) return true;
   }
   const excludedIds = Array.from(new Set(
     (Array.isArray(excludeRuleId) ? excludeRuleId : [excludeRuleId])

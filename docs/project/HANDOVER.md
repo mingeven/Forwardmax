@@ -53,3 +53,7 @@ Phase 06 交付分支基于 Phase 05.1 的 `597578f`，提供主控和出口节�
 ## 最终收尾
 
 收尾候选 v2.3.323-final-rc.9db5a3c5 已发布，对应 9db5a3c5。最终文档汇总发布与镜像校验、短时转发及重启、主控和节点恢复命令及真实环境放行条件。 [最终交接](FINAL_HANDOVER.md)
+
+### 单台入口 VLESS + REALITY
+
+独立分支 feature/vless-reality-forwarding。资源入口、客户端加密范围、Xray 双架构工件和维护边界见 [VLESS + REALITY](VLESS_REALITY.md)。

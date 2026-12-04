@@ -1,3 +1,4 @@
+import { resources as realityResources, rules as realityRules, realityView } from "../realityService";
 import { quoteIdentifier } from "../dbCompat";
 import { proxyRows } from "../httpsProxyService";
 import { readHostBandwidth, readMonitoringCapacity } from "../repositories/monitoringRepository";
@@ -24,7 +25,7 @@ import { displayQueries } from "../displayQueryCache";
 import { latencyHistoryQueryCache } from "../ruleLatencyQueryCache";
 import { latencyHistoryWindowInput, resolveLatencyHistoryWindow } from "../latencyHistoryWindow";
 import { getHostAvailability } from "../repositories/hostAvailabilityRepository";
-import { describePortPolicy, normalizePortAllowlist, portPolicyFrom, portPolicyHasRestriction } from "../portPolicy";
+import { describePortPolicy, isPortAllowedByPolicy, normalizePortAllowlist, portPolicyFrom, portPolicyHasRestriction } from "../portPolicy";
 import { isValidHostOrIp as isValidNetworkHostOrIp } from "../networkAddress";
 import { planAgentUpgradeWaves } from "../agentUpgradeRollout";
 import { billingCalendarParts } from "@shared/billingTime";
@@ -1271,7 +1272,7 @@ export const hostsRouter = router({
         blockSocks: z.boolean().optional(),
         blockTls: z.boolean().optional(),
       }))
-      .mutation(async ({ input, ctx }) => {
+      .mutation(({ input, ctx }) => withKeyedTaskLock(`https-proxy-host:${input.id}`, async () => {
         const host = await db.getHostById(input.id);
         if (!host) throw new Error("主机不存在");
         if (ctx.user.role !== "admin" && host.userId !== ctx.user.id) throw new Error("无权操作此主机");
@@ -1394,6 +1395,15 @@ export const hostsRouter = router({
         const entryChanged = ["entryIp", "tunnelEntryIp", "ip", "ipv4", "ipv6"].some((key) =>
           (data as any)[key] !== undefined && String((data as any)[key] || "") !== String((host as any)[key] || "")
         );
+        if (portRangeChanged || protocolPolicyChanged) {
+          const policy = portPolicyFrom({ ...host, ...data });
+          const blocked = hostProtocolPolicyFields.some(key => !!(data[key] ?? host[key]));
+          const reality = await realityRules(`WHERE ${quoteIdentifier("hostId")} = ?`, [id]);
+          if (reality.some(rule => (rule.state !== "stopped" || realityView(rule).phase !== "stopped") &&
+              (blocked || !isPortAllowedByPolicy(Number(rule.port), policy)))) {
+            throw new TRPCError({ code: "CONFLICT", message: "请先停止受影响的 VLESS 规则，并等待 Agent 确认。" });
+          }
+        }
         if (entryChanged) {
           Object.assign(data as any, {
             geoCountryCode: null,
@@ -1444,7 +1454,7 @@ export const hostsRouter = router({
           await refreshHostPolicyRuntime(id, "host-protocol-policy-updated");
         }
         return { success: true };
-      }),
+      })),
     prepareDelete: adminProcedure
       .input(z.object({ id: z.number().int().positive() }))
       .mutation(async ({ input, ctx }) => {
@@ -1469,6 +1479,9 @@ export const hostsRouter = router({
         if (ctx.user.role !== "admin" && host.userId !== ctx.user.id) throw new Error("无权操作此主机");
         if ((await proxyRows('WHERE ' + quoteIdentifier("hostId") + ' = ? LIMIT 1', [input.id])).length) {
           throw new TRPCError({ code: "CONFLICT", message: "请先删除这台主机的 HTTPS 代理，并等待 Agent 确认清理。" });
+        }
+        if ((await realityResources('WHERE ' + quoteIdentifier("hostId") + ' = ? LIMIT 1', [input.id])).length) {
+          throw new TRPCError({ code: "CONFLICT", message: "请先删除这台主机的 VLESS + REALITY 规则和资源。" });
         }
         return deleteHostWithImpact(input.id, input.confirmOfflineCleanup);
       })),

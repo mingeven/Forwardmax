@@ -1,3 +1,4 @@
+import { realityPresence } from "./realityService";
 import { proxyAgentPresence } from "./httpsProxyService";
 import { Router, Request, Response } from "express";
 import { isDatabaseBusyError } from "./databaseHealthState";
@@ -1478,9 +1479,11 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
       : undefined;
     const httpsProxy = req.secure && hasClocklessAgentAuth(req)
       ? await proxyAgentPresence(Number(host.id), req.body).catch(() => undefined) : undefined;
+    const reality = req.secure && hasClocklessAgentAuth(req)
+      ? await realityPresence(Number(host.id), req.body).catch(() => undefined) : undefined;
     res.json({
-      ...presence, httpsProxy, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
-      nextPresenceInterval: monitoringLive.active(Number(host.id)) ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,
+      ...presence, httpsProxy, reality, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
+      nextPresenceInterval: monitoringLive.active(Number(host.id)) || req.body?.realityReports?.length ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,
       tcpExitPolicies,
     });
   } catch (error) {

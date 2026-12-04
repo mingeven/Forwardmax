@@ -14,6 +14,7 @@ const profile = mkdtempSync(join(tmpdir(), "fmx-help-chrome-"));
 const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", timeout: 30_000 }).trim();
 const id = "fmx-help-" + randomBytes(6).toString("hex");
 const finishing = process.env.FORWARDMAX_BROWSER_FINISH;
+const reality = process.env.FORWARDMAX_BROWSER_REALITY === "1";
 const httpsProxy = process.env.FORWARDMAX_BROWSER_HTTPS_PROXY;
 const shareFile = process.env.FORWARDMAX_V2RAYN_LINK_FILE;
 const admin = nativeOrigin ? JSON.parse(process.env.FORWARDMAX_BROWSER_FIXTURE_ADMIN)
@@ -150,7 +151,7 @@ try {
   if (!nativeOrigin) await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source: "if (!localStorage.getItem('forwardx-theme')) localStorage.setItem('forwardx-theme','light');" +
-      (finishing || httpsProxy ? "localStorage.setItem('forwardx.language','zh-CN');" : ""),
+      (finishing || httpsProxy || reality ? "localStorage.setItem('forwardx.language','zh-CN');" : ""),
   });
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 980, deviceScaleFactor: 1, mobile: false });
 
@@ -159,7 +160,24 @@ try {
   await eventually(`location.pathname === "/login" && !document.querySelector("[data-help-center]")`);
   assert.equal(await signIn(admin), "admin");
 
-  if (httpsProxy === "create") {
+  if (reality) {
+    stage = "port forwarding defaults and VLESS resource screen";
+    await visit("/tunnels?tab=ports");
+    await click(button("新增"));
+    const tool = `${dialog}.querySelector('[aria-labelledby="port-forwarding-tool"]')`;
+    await eventually(`${tool}?.textContent.trim() === "GOST 普通转发"`);
+    await click(tool);
+    await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === "VLESS + REALITY")`);
+    await eventually(`!!${dialog}?.querySelector('input[name="cover"]') && ${dialog}.querySelector('input[name="rate"]').value === "0"`);
+    await screenshot("vless-reality-create.png");
+    await click(button("取消", dialog));
+    await click(button("新增"));
+    await eventually(`${tool}?.textContent.trim() === "GOST 普通转发"`);
+    await click(button("取消", dialog));
+    await visit("/help#vless-reality");
+    await eventually(`!!document.querySelector("#vless-reality")`);
+    console.log("PASS: VLESS resource picker, GOST default, limits and local help");
+  } else if (httpsProxy === "create") {
     stage = "actual HTTPS proxy creation in the panel";
     await visit("/https-proxy");
     await click(button("创建代理"));
@@ -367,7 +385,7 @@ try {
     console.log("PASS: sidebar, anonymous and user access, chapters, search, clipboard, themes, mobile and local help");
   }
 } catch (error) {
-  console.error("::error title=Help browser test::" + (stage + ": " + String(error.message).split("\n")[0]).replaceAll("%", "%25"));
+  console.error("::error title=Panel browser test::" + (stage + ": " + String(error.message).split("\n")[0]).replaceAll("%", "%25"));
   process.exitCode = 1;
 } finally {
   ws?.close();

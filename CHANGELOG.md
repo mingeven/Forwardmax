@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.324] - 2026-12-04
+
+- 新增单台 IPv4 入口的 VLESS + REALITY 固定 TCP 目标、规则监控及独立 Xray 按需部署。
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.323] - 2026-12-04
 
 - 修复 HTTPS 代理定期实际连通性复测及过期成功状态。

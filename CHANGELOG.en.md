@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.324] - 2026-12-04
+
+- Add per-rule VLESS + REALITY for a fixed IPv4 TCP destination, with on-demand Xray installation and rule metrics.
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.323] - 2026-12-04
 
 - Restore periodic authenticated HTTPS proxy verification and expire stale success states.

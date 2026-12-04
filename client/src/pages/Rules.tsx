@@ -1,3 +1,4 @@
+import { RealityRuleList } from "@/components/RealityForwarding";
 import { getFormatLocale } from "@/i18n";
 import { t as translateText } from "@/i18n";
 import { HintSwitch } from "@/components/ui/hint-switch";
@@ -6705,6 +6706,8 @@ function RulesContent() {
           )}
         </div>
       </div>
+
+      <RealityRuleList />
 
       {!canAdd && !rulePermissionLoading && (
         <div className="flex items-center gap-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-sm text-amber-700 dark:text-amber-400">

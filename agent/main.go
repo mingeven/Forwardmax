@@ -35,11 +35,12 @@ import (
 	"time"
 
 	"github.com/poouo/Forwardx/agent/httpsproxy"
+	"github.com/poouo/Forwardx/agent/reality"
 	"golang.org/x/time/rate"
 	"os/signal"
 )
 
-var Version = "2.2.225"
+var Version = "2.2.226"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -856,6 +857,7 @@ func (e agentHTTPStatusError) Error() string {
 
 type heartbeatResp struct {
 	HTTPSProxy                 *httpsproxy.Instructions `json:"httpsProxy,omitempty"`
+	Reality                    *reality.Instructions    `json:"reality,omitempty"`
 	verifiedHTTPSProxyResponse bool
 	TrafficShutdownCheck       bool                     `json:"trafficShutdownCheck,omitempty"`
 	Actions                    []action                 `json:"actions"`
@@ -2728,6 +2730,7 @@ type guardRule struct {
 }
 
 var httpsProxyManager *httpsproxy.Manager
+var realityManager *reality.Manager
 
 func main() {
 	if len(os.Args) == 3 && os.Args[1] == "--https-proxy-service" {
@@ -2784,6 +2787,12 @@ func main() {
 		go httpsProxyManager.Run(context.Background())
 	} else {
 		logf("HTTPS proxy state unavailable")
+	}
+	realityManager, err = reality.NewManager(filepath.Join(trafficStateDir, "vless-reality"), func() string { return currentPanelURL(cfg) }, agentSyncHTTPClient)
+	if err == nil {
+		go realityManager.Run(context.Background())
+	} else {
+		logf("VLESS REALITY state unavailable")
 	}
 	restoreCountingChainStates(agentBootID)
 
@@ -4265,6 +4274,12 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 			payload["httpsProxyReports"], payload["httpsProxyCheck"] = reports, check
 		}
 	}
+	if realityManager != nil && strings.HasPrefix(currentPanelURL(cfg), "https://") {
+		payload["realityVersion"] = 1
+		if reports := realityManager.Snapshot(); len(reports) > 0 {
+			payload["realityReports"] = reports
+		}
+	}
 	production := productionExitExecution && strings.HasPrefix(currentPanelURL(cfg), "https://")
 	if production {
 		payload["productionExitExecution"] = true
@@ -4325,6 +4340,9 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 	agentPresenceSupported.Store(true)
 	if httpsProxyManager != nil && resp.HTTPSProxy != nil && resp.verifiedHTTPSProxyResponse {
 		httpsProxyManager.Enqueue(*resp.HTTPSProxy)
+	}
+	if realityManager != nil && resp.Reality != nil && resp.verifiedHTTPSProxyResponse {
+		realityManager.Enqueue(*resp.Reality)
 	}
 	monitoringRequested.Store(resp.MonitoringRequested)
 	monitoringContinuous.Store(resp.MonitoringContinuous)

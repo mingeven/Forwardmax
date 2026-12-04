@@ -186,7 +186,7 @@ const MIGRATION_RUNTIME_TIMEOUT_MS = Math.max(
     : 15 * 60 * 1000,
 );
 const MIGRATION_RUNTIME_POLL_MS = 2_000;
-const DIRECT_SQLITE_OPTIONAL_SOURCE_TABLES = new Set(["https_proxies", "https_proxy_domains", "https_proxy_domain_grants", "https_proxy_traffic", "host_email_deliveries", "agent_traffic_reports", "operations_traffic_daily", "operations_source_daily", "operations_source_status", "operations_ip_geo"]);
+const DIRECT_SQLITE_OPTIONAL_SOURCE_TABLES = new Set(["reality_resources", "reality_rules", "https_proxies", "https_proxy_domains", "https_proxy_domain_grants", "https_proxy_traffic", "host_email_deliveries", "agent_traffic_reports", "operations_traffic_daily", "operations_source_daily", "operations_source_status", "operations_ip_geo"]);
 
 function normalizePanelUrl(url: string) {
   const value = url.trim().replace(/\/+$/, "");
@@ -719,6 +719,8 @@ const IMPORT_TABLE_ORDER = [
   "host_probe_services",
   "https_proxies",
   "https_proxy_traffic",
+  "reality_resources",
+  "reality_rules",
   "host_email_deliveries",
   "agent_installations",
   "host_groups",
@@ -1188,6 +1190,17 @@ async function prepareImportRow(table: string, source: Record<string, any>, maps
 
     case "host_email_deliveries":
       return { row, existingWhere: { eventKey: row.eventKey } };
+
+    case "reality_resources":
+      row.userId = mapRequiredId(maps, "users", source.userId);
+      row.hostId = mapRequiredId(maps, "hosts", source.hostId);
+      return { row, existingWhere: { hostId: row.hostId, userId: row.userId, name: row.name, coverIP: row.coverIP, serverName: row.serverName } };
+
+    case "reality_rules":
+      row.userId = mapRequiredId(maps, "users", source.userId);
+      row.hostId = mapRequiredId(maps, "hosts", source.hostId);
+      row.resourceId = mapRequiredId(maps, "reality_resources", source.resourceId);
+      return { row, existingWhere: { ruleKey: row.ruleKey, userId: row.userId, hostId: row.hostId } };
 
     case "https_proxies":
       row.userId = mapRequiredId(maps, "users", source.userId);

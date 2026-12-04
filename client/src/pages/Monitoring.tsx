@@ -1,3 +1,4 @@
+import { RealityRuleList } from "@/components/RealityForwarding";
 import OperationsMonitorPanel from "@/components/OperationsMonitorPanel";
 import { useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
@@ -414,6 +415,7 @@ export default function Monitoring() {
         <Link href={monitorLink(page.key)} aria-current={view === page.key ? "page" : undefined}>{t(page.label)}</Link>
       </Button>)}
     </nav>
+    {view === "rules" && !focus.ruleId && !focus.businessId && <RealityRuleList monitoring hostId={focus.hostId} />}
     {snapshot.error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{t("监控数据更新失败")} · {snapshot.error.message}</p>}
     {!data ? (!snapshot.error && <p className="text-sm text-muted-foreground" role="status">{t("加载中")}</p>) : <>
       {data.limited && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{t("部分节点未进入当前采样范围")}</p>}

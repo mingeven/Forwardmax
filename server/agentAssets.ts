@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import { REALITY_XRAY_VERSION } from "../shared/reality";
 import { AGENT_VERSION, APP_VERSION } from "../shared/versions";
 
 
@@ -13,6 +14,8 @@ export const AGENT_ASSET_NAMES = [
   "forwardx-runtime-linux-amd64",
   "forwardx-runtime-linux-arm64",
 ] as const;
+
+export const REALITY_ASSET_NAMES = ["forwardmax-xray-linux-amd64", "forwardmax-xray-linux-arm64"] as const;
 
 export const AGENT_ASSET_NAME_SET = new Set<string>(AGENT_ASSET_NAMES);
 
@@ -85,9 +88,14 @@ function getAgentAssetCandidates(version: string, asset: string) {
   return Array.from(new Set(candidates));
 }
 
+export function isBundledAssetName(version: string, asset: string) {
+  return AGENT_ASSET_NAME_SET.has(asset) ||
+    (version === REALITY_XRAY_VERSION && REALITY_ASSET_NAMES.some(name => name === asset));
+}
+
 export function getBundledAgentAssetPath(version: string, asset: string) {
   const normalized = normalizeVersion(version);
-  if (!isSemver(normalized) || !AGENT_ASSET_NAME_SET.has(asset)) return null;
+  if (!isSemver(normalized) || !isBundledAssetName(normalized, asset)) return null;
 
   for (const candidate of getAgentAssetCandidates(normalized, asset)) {
     try {
