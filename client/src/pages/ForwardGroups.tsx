@@ -2389,8 +2389,8 @@ export function ForwardGroupsContent({
                   <p className="text-sm font-medium">{translateText("运行配置")}</p>
                   <p id="forward-group-rate-limit-help" className="text-xs text-muted-foreground">{translateText("0 表示不限速")}</p>
                 </div>
-                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(132px,160px)_112px] sm:items-end">
-                  <div className="space-y-2">
+                <div className={portToolSelect ? "grid gap-3 sm:grid-cols-2 sm:items-end" : "grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(132px,160px)_112px] sm:items-end"}>
+                  {!portToolSelect && <div className="space-y-2">
                     <Label>{translateText("转发工具")}</Label>
                     {isPortMode && editingId === null
                       ? <div className="flex h-10 items-center rounded-md border border-input px-3 text-sm">{FORWARD_TYPE_LABELS.gost}</div>
@@ -2422,7 +2422,7 @@ export function ForwardGroupsContent({
                           </SelectContent>
                         </Select>
                       )}
-                  </div>
+                  </div>}
                   <div className="space-y-2">
                     <Label htmlFor="forward-group-rate-limit">{translateText("资源限速")}</Label>
                     <div className="flex h-10 min-w-0 overflow-hidden rounded-md border border-input bg-background focus-within:border-ring focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
