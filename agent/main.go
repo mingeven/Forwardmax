@@ -40,7 +40,7 @@ import (
 	"os/signal"
 )
 
-var Version = "2.2.226"
+var Version = "2.2.227"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -4276,6 +4276,7 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 	}
 	if realityManager != nil && strings.HasPrefix(currentPanelURL(cfg), "https://") {
 		payload["realityVersion"] = 1
+		payload["hysteriaVersion"] = 1
 		if reports := realityManager.Snapshot(); len(reports) > 0 {
 			payload["realityReports"] = reports
 		}

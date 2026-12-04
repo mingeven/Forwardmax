@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.325] - 2026-12-05
+
+- Unify port rule creation, add authorized REALITY cover selection and native single-host Hysteria2 forwarding.
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.324] - 2026-12-04
 
 - Add per-rule VLESS + REALITY for a fixed IPv4 TCP destination, with on-demand Xray installation and rule metrics.

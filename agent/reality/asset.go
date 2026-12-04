@@ -17,6 +17,7 @@ import (
 )
 
 const XrayVersion = "26.11.9"
+const HysteriaVersion = "2.14.0"
 const maxComponentBytes = 96 << 20
 
 func componentDigest() string {
@@ -44,13 +45,30 @@ func verifiedBinary(path, digest string) bool {
 	return err == nil && hex.EncodeToString(sum.Sum(nil)) == digest
 }
 
+func hysteriaDigest() string {
+	switch runtime.GOARCH {
+	case "amd64":
+		return "fc25edff9948708cb00a4ff01f3bccde677660aca050133bb1ad46c6860362d2"
+	case "arm64":
+		return "e7c52241299fe85aba11e9d36e85d8d88ddbb5799ac0e33d272219d20e313bab"
+	}
+	return ""
+}
+
 func installComponent(ctx context.Context, root, panel string, httpClient *http.Client) (string, error) {
-	digest := componentDigest()
+	return installVerified(ctx, root, panel, httpClient, "xray", XrayVersion, componentDigest())
+}
+
+func installHysteria(ctx context.Context, root, panel string, httpClient *http.Client) (string, error) {
+	return installVerified(ctx, root, panel, httpClient, "hysteria", HysteriaVersion, hysteriaDigest())
+}
+
+func installVerified(ctx context.Context, root, panel string, httpClient *http.Client, name, version, digest string) (string, error) {
 	if runtime.GOOS != "linux" || digest == "" {
 		return "", errors.New("component_unsupported")
 	}
-	dir := filepath.Join(root, "components", XrayVersion)
-	binary := filepath.Join(dir, "xray")
+	dir := filepath.Join(root, "components", version)
+	binary := filepath.Join(dir, name)
 	if verifiedBinary(binary, digest) {
 		return binary, nil
 	}
@@ -61,7 +79,7 @@ func installComponent(ctx context.Context, root, panel string, httpClient *http.
 	if err != nil || origin.Scheme != "https" || origin.Hostname() == "" || origin.User != nil {
 		return "", errors.New("component_https_required")
 	}
-	endpoint := strings.TrimRight(panel, "/") + "/api/agent/assets/v" + XrayVersion + "/forwardmax-xray-linux-" + runtime.GOARCH
+	endpoint := strings.TrimRight(panel, "/") + "/api/agent/assets/v" + version + "/forwardmax-" + name + "-linux-" + runtime.GOARCH
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -93,7 +111,11 @@ func installComponent(ctx context.Context, root, panel string, httpClient *http.
 	probeCtx, stop := context.WithTimeout(ctx, 4*time.Second)
 	defer stop()
 	output, err := exec.CommandContext(probeCtx, file.Name(), "version").Output()
-	if err != nil || !strings.HasPrefix(string(output), "Xray "+XrayVersion+" ") {
+	valid := strings.HasPrefix(string(output), "Xray "+version+" ")
+	if name == "hysteria" {
+		valid = strings.Contains(string(output), "\nVersion:\tv"+version+"\n")
+	}
+	if err != nil || !valid {
 		return "", errors.New("component_execution")
 	}
 	if err := os.Rename(file.Name(), binary); err != nil {

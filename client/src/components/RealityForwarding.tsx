@@ -8,18 +8,20 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { t } from "@/i18n";
-import { copyTextToClipboard } from "@/lib/clipboard";
+import { encryptedForwardLabels, type EncryptedForwardProtocol } from "@shared/reality";
 import { trpc } from "@/lib/trpc";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 
 type Outputs = inferRouterOutputs<AppRouter>["reality"];
 type Rule = Outputs["listRules"][number];
+export type EncryptedResource = Outputs["listResources"][number];
 type Action = "enable" | "stop" | "delete" | "rotate" | "retry";
 
 const phases: Record<string, string> = {
   queued: "等待部署", installing: "正在安装组件", applying: "正在应用配置", checking: "正在检测",
-  running: "正常运行", error: "部署异常", stopped: "已停止", offline: "主机离线", deleted: "已删除",
+  certificate: "正在申请或核验证书",
+  running: "本机协议正常", error: "部署异常", stopped: "已停止", offline: "主机离线", deleted: "已删除",
 };
 const errors: Record<string, string> = {
   invalid_config: "配置无效或无法读取凭据。", state_storage: "检查节点状态目录权限及磁盘空间。",
@@ -30,68 +32,136 @@ const errors: Record<string, string> = {
   cover_tls: "检查掩护站点 IPv4、SNI、TLS 1.3 及证书链。",
   listener_unavailable: "检查监听端口占用及绑定权限。", relay_unavailable: "检查节点本机 TCP 监听权限。",
   xray_config: "Xray 未通过配置校验。", xray_start: "Xray 启动失败。", probe_listener: "本机客户端检测未启动。",
-  protocol_or_target: "REALITY 握手或固定目标连接未通过。请检查掩护站点和目标 TCP 端口。",
+  protocol_or_target: "协议认证或固定目标连接未通过。请检查入口 TLS 和目标 TCP 端口。",
+  certificate_failed: "检查域名 IPv4 解析、证书验证端口及节点到 CA 的 HTTPS 连通性。",
+  hysteria_start: "Hysteria2 启动失败。", hysteria_exit: "Hysteria2 进程已退出。",
   xray_exit: "Xray 已退出。检查节点内存和系统日志。",
 };
 
 const handleError = (error: { message: string }) => toast.error(error.message);
 
-export function RealityResourceForm({ onClose }: { onClose: () => void }) {
-  const hosts = trpc.reality.hosts.useQuery();
+function RealitySiteLibrary({ close }: { close: () => void }) {
+  const sites = trpc.reality.sites.useQuery(undefined, { retry: false });
   const utils = trpc.useUtils();
+  const save = trpc.reality.saveSite.useMutation({ onError: handleError, onSuccess: () => utils.reality.sites.invalidate() });
+  return <Dialog open onOpenChange={open => !open && close()}><DialogContent>
+    <DialogHeader><DialogTitle>{t("REALITY 已授权站点")}</DialogTitle>
+      <DialogDescription>{t("仅登记自管或已明确授权的站点。停用只影响新建资源。")}</DialogDescription></DialogHeader>
+    {sites.error && <p role="alert" className="text-sm text-destructive">{sites.error.message}</p>}
+    <ul className="max-h-52 space-y-1 overflow-y-auto text-sm">
+      {sites.data?.map(site => <li key={site.id} className="flex flex-wrap items-center justify-between gap-2">
+        <span className="break-all">{site.serverName}</span>
+        <Button size="sm" variant="outline" disabled={save.isPending} onClick={() =>
+          save.mutate({ serverName: site.serverName, enabled: !site.enabled, authorized: true })}>
+          {t(site.enabled ? "停用" : "启用")}
+        </Button>
+      </li>)}
+    </ul>
+    <form className="space-y-2" onSubmit={event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      save.mutate({ serverName: String(data.get("site")), enabled: true, authorized: true });
+      event.currentTarget.reset();
+    }}>
+      <label className="block space-y-1"><span>{t("站点域名")}</span><Input name="site" required maxLength={253} /></label>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" required />{t("此站点由我管理或已获明确授权")}</label>
+      <DialogFooter><Button disabled={save.isPending}>{t("添加站点")}</Button></DialogFooter>
+    </form>
+  </DialogContent></Dialog>;
+}
+
+export function RealityResourceForm({ protocol, onClose }: { protocol: EncryptedForwardProtocol; onClose: () => void }) {
+  const hosts = trpc.reality.hosts.useQuery({ protocol });
+  const domains = trpc.reality.platformDomains.useQuery(undefined, { enabled: protocol === "hysteria", retry: false });
+  const utils = trpc.useUtils();
+  const [domainSource, setDomainSource] = useState("custom");
+  const [library, setLibrary] = useState(false);
   const create = trpc.reality.createResource.useMutation({
     onError: handleError,
-    onSuccess: async () => {
+    onSuccess: async ({ dnsError }) => {
       await utils.reality.listResources.invalidate();
-      toast.success(t("端口转发已添加，请在转发规则中配置固定目标。"));
+      if (dnsError) toast.warning(dnsError);
+      else toast.success(t("端口转发已添加，请在转发规则中配置固定目标。"));
       onClose();
     },
   });
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
+    const coverIP = String(fields.get("cover") || "").trim();
+    const serverName = String(fields.get("serverName") || "").trim();
+    if (coverIP && !fields.has("coverAuthorized")) return toast.error(t("请确认已获得手动站点的使用授权"));
+    if (Boolean(coverIP) !== Boolean(serverName)) return toast.error(t("高级配置需同时填写掩护站点 IPv4 和 SNI"));
     create.mutate({
-      name: String(fields.get("name")), hostId: Number(fields.get("host")), coverIP: String(fields.get("cover")),
-      serverName: String(fields.get("serverName")), rateMbps: Number(fields.get("rate")),
+      protocol, name: String(fields.get("name")), hostId: Number(fields.get("host")), rateMbps: Number(fields.get("rate")),
+      ...(protocol === "reality" && coverIP && serverName ? { manual: { coverIP, serverName, authorized: true as const } } : {}),
+      ...(protocol === "hysteria" && (domainSource === "platform"
+        ? { platform: { id: Number(fields.get("zone")), prefix: String(fields.get("prefix")) } }
+        : { domain: String(fields.get("domain")) })),
     });
   }
-  return <form onSubmit={submit} className="min-h-0 space-y-3 overflow-y-auto px-0.5">
-    <div className="grid gap-3 sm:grid-cols-2">
-      <label className="space-y-2"><Label asChild><span>{t("端口转发名称")}</span></Label>
-        <Input name="name" maxLength={100} required />
-      </label>
-      <label className="space-y-2"><Label asChild><span>{t("所属主机")} · {t("单台主机")}</span></Label>
-        <select name="host" required defaultValue="" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
-          <option value="" disabled>{t("选择所属主机")}</option>
-          {hosts.data?.hosts.map(host => <option key={host.id} value={host.id} disabled={!host.available}>
-            {host.name} · {host.address}{host.available ? "" : ` · ${t("未就绪")}`}
-          </option>)}
-        </select>
-      </label>
-      <label className="space-y-2"><Label asChild><span>{t("掩护站点 IPv4")}</span></Label>
-        <Input name="cover" required inputMode="decimal" autoComplete="off" />
-      </label>
-      <label className="space-y-2"><Label asChild><span>{t("掩护站点域名（SNI）")}</span></Label>
-        <Input name="serverName" maxLength={253} required autoComplete="off" />
-      </label>
-      <label className="space-y-2"><Label asChild><span>{t("每条规则限速（Mbps，0 为不限速）")}</span></Label>
-        <Input name="rate" type="number" min={0} max={10000} step={0.01} defaultValue={0} required />
-      </label>
-      <label className="space-y-2"><Label asChild><span>{t("流量倍率（固定 1 倍，按实测字节计量）")}</span></Label>
-        <Input defaultValue="1" disabled />
-      </label>
-    </div>
-    <p className="text-xs text-muted-foreground">{t("请使用已获授权的 TLS 1.3 站点及其 IPv4，端口固定为 443。Agent 在第一条规则部署时下载并校验 Xray。")}</p>
-    {hosts.error && <p role="alert" className="text-sm text-destructive">{hosts.error.message}</p>}
-    {hosts.data && !hosts.data.bundled && <p role="alert" className="text-sm text-destructive">{t("当前主控缺少 AMD64 或 ARM64 Xray 工件。")}</p>}
-    {hosts.data && !hosts.data.hosts.some(host => host.available) && <p className="text-sm text-muted-foreground">
-      {t("请通过 HTTPS 接入主控，并将所需节点升级至 Agent {0}。", [hosts.data.minimumAgent])}
-    </p>}
-    <DialogFooter>
-      <Button type="button" variant="outline" onClick={onClose}>{t("取消")}</Button>
-      <Button disabled={!hosts.data?.bundled || !hosts.data.hosts.some(host => host.available) || create.isPending}>{t("创建")}</Button>
-    </DialogFooter>
-  </form>;
+  const selectClass = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
+  return <>
+    <form onSubmit={submit} className="min-h-0 space-y-3 overflow-y-auto px-0.5">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="space-y-2"><span className="text-sm font-medium">{t("端口转发名称")}</span>
+          <Input name="name" maxLength={100} required />
+        </label>
+        <label className="space-y-2"><span className="text-sm font-medium">{t("所属主机")} · {t("单台主机")}</span>
+          <select name="host" required defaultValue="" className={selectClass}>
+            <option value="" disabled>{t("选择所属主机")}</option>
+            {hosts.data?.hosts.map(host => <option key={host.id} value={host.id} disabled={!host.available}>
+              {host.name} · {host.address}{host.available ? "" : ` · ${t("未就绪")}`}
+            </option>)}
+          </select>
+        </label>
+        <label className="space-y-2"><span className="text-sm font-medium">{t("每条规则限速（Mbps，0 为不限速）")}</span>
+          <Input name="rate" type="number" min={0} max={10000} step={0.01} defaultValue={0} required />
+        </label>
+        <label className="space-y-2"><span className="text-sm font-medium">{t("流量倍率（固定 1 倍）")}</span><Input defaultValue="1" disabled /></label>
+      </div>
+      {protocol === "reality" ? <>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm">{t("自动从已授权站点库选择并固定 IPv4 和 SNI")}</span>
+          <Button type="button" size="sm" variant="outline" onClick={() => setLibrary(true)}>{t("管理站点库")}</Button>
+        </div>
+        <details className="rounded-md border p-2">
+          <summary className="cursor-pointer text-sm">{t("高级手动配置")}</summary>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <label className="space-y-1">{t("掩护站点 IPv4")}<Input name="cover" inputMode="decimal" /></label>
+            <label className="space-y-1">{t("掩护站点域名（SNI）")}<Input name="serverName" maxLength={253} /></label>
+          </div>
+          <label className="mt-2 flex items-center gap-2 text-sm"><input name="coverAuthorized" type="checkbox" />{t("此站点由我管理或已获明确授权")}</label>
+        </details>
+      </> : <>
+        <label className="block space-y-1 text-sm">{t("域名来源")}
+          <select className={selectClass} value={domainSource} onChange={event => setDomainSource(event.target.value)}>
+            <option value="custom">{t("自定义域名")}</option>
+            <option value="platform" disabled={!domains.data?.length}>{t("平台公共域名")}</option>
+          </select>
+        </label>
+        {domainSource === "platform" ? <div className="grid gap-2 sm:grid-cols-2">
+          <label className="space-y-1 text-sm">{t("子域名前缀")}<Input name="prefix" maxLength={63} required /></label>
+          <label className="space-y-1 text-sm">{t("平台公共域名")}<select name="zone" required className={selectClass}>
+            {domains.data?.map(zone => <option key={zone.id} value={zone.id}>{zone.domain}</option>)}
+          </select></label>
+        </div> : <label className="block space-y-1 text-sm">{t("域名")}
+          <Input name="domain" maxLength={253} required />
+        </label>}
+        <p className="text-xs text-muted-foreground">{t("域名的 A 记录需指向所属主机 IPv4。首次启用规则会使用空闲 TCP 80 或 443 签发证书。业务走规则的 UDP 端口。")}</p>
+      </>}
+      {hosts.error && <p role="alert" className="text-sm text-destructive">{hosts.error.message}</p>}
+      {hosts.data && !hosts.data.bundled && <p role="alert" className="text-sm text-destructive">{t("当前主控缺少对应组件的双架构工件。")}</p>}
+      {hosts.data && !hosts.data.hosts.some(host => host.available) && <p className="text-sm text-muted-foreground">
+        {t("请通过 HTTPS 接入主控，并将所需节点升级至 Agent {0}。", [hosts.data.minimumAgent])}
+      </p>}
+      <DialogFooter>
+        <Button type="button" variant="outline" onClick={onClose}>{t("取消")}</Button>
+        <Button disabled={!hosts.data?.bundled || !hosts.data.hosts.some(host => host.available) || create.isPending}>{t("创建")}</Button>
+      </DialogFooter>
+    </form>
+    {library && <RealitySiteLibrary close={() => setLibrary(false)} />}
+  </>;
 }
 
 export function RealityResources({ search }: { search: string }) {
@@ -101,34 +171,37 @@ export function RealityResources({ search }: { search: string }) {
   const remove = trpc.reality.deleteResource.useMutation({
     onError: handleError, onSuccess: () => utils.reality.listResources.invalidate(),
   });
+  const dns = trpc.reality.retryDNS.useMutation({ onError: handleError, onSuccess: () => utils.reality.listResources.invalidate() });
   const visible = resources.data?.filter(resource =>
-    [resource.name, resource.coverIP, resource.serverName].some(part => part.toLowerCase().includes(search.toLowerCase())));
+    [resource.name, resource.coverIP ?? "", resource.serverName].some(part => part.toLowerCase().includes(search.toLowerCase())));
   if (!visible?.length) return null;
-  return <section className="grid gap-3 md:grid-cols-2" aria-label="VLESS + REALITY">
+  return <section className="grid gap-3 md:grid-cols-2" aria-label={t("加密转发资源")}>
     {visible.map(resource => {
-      const related = rules.data?.filter(rule => rule.resourceId === resource.id) ?? [];
+      const related = rules.data?.filter(rule => rule.protocol === resource.protocol && rule.resourceId === resource.id) ?? [];
       const running = related.filter(rule => rule.phase === "running").length;
-      return <Card key={resource.id}><CardContent className="space-y-2 p-3">
+      return <Card key={resource.protocol + resource.id}><CardContent className="space-y-2 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="break-all font-medium">{resource.name}</h3>
-          <Badge variant="outline">VLESS + REALITY</Badge>
+          <Badge variant="outline">{encryptedForwardLabels[resource.protocol]}</Badge>
         </div>
         <p className="text-xs text-muted-foreground">
-          Xray {resource.xrayVersion} · {resource.available ? t("Agent 已就绪") : t("Agent 离线或需要升级")} · {related.length ? t("{0} 条运行 / {1} 条规则", [running, related.length]) : t("等待添加规则")}
+          {resource.protocol === "reality" ? "Xray" : "Hysteria2"} {resource.componentVersion} · {resource.available ? t("Agent 已就绪") : t("Agent 离线或需要升级")} · {related.length ? t("{0} 条运行 / {1} 条规则", [running, related.length]) : t("等待添加规则")}
         </p>
-        <p className="text-xs text-muted-foreground">{resource.serverName} · {resource.coverIP}:443 · {resource.rateMbps ? `${resource.rateMbps} Mbps` : t("不限速")}</p>
+        <p className="text-xs text-muted-foreground">{resource.serverName} · {resource.coverIP ? `${resource.coverIP}:443 · ` : ""} {resource.rateMbps ? `${resource.rateMbps} Mbps` : t("不限速")}</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" asChild><Link href="/rules">{t("转发规则")}</Link></Button>
+          {resource.pendingDNS && <Button size="sm" variant="outline" disabled={dns.isPending}
+            onClick={() => dns.mutate({ id: resource.id })}>{t("重试 DNS")}</Button>}
           <Button size="sm" variant="ghost" disabled={!!related.length || remove.isPending}
-            onClick={() => remove.mutate({ id: resource.id })}>{t("删除")}</Button>
+            onClick={() => remove.mutate({ id: resource.id, protocol: resource.protocol })}>{t("删除")}</Button>
         </div>
       </CardContent></Card>;
     })}
   </section>;
 }
 
-function RuleForm({ initial, onClose, resourceList }: {
-  initial: Rule | null; onClose: () => void; resourceList: Outputs["listResources"];
+export function EncryptedRuleForm({ initial = null, onClose, resource }: {
+  initial?: Rule | null; onClose: () => void; resource?: EncryptedResource;
 }) {
   const utils = trpc.useUtils();
   const complete = async () => {
@@ -143,19 +216,14 @@ function RuleForm({ initial, onClose, resourceList }: {
     const input = { name: String(fields.get("name")), port: Number(fields.get("port") ?? initial?.port),
       targetIP: String(fields.get("ip")), targetPort: Number(fields.get("targetPort")) };
     if (initial) update.mutate({ ...input, id: initial.id });
-    else create.mutate({ ...input, resourceId: Number(fields.get("resource")) });
+    else if (resource) create.mutate({ ...input, resourceId: Number(resource.id), protocol: resource.protocol });
   }
   return <form className="space-y-3" onSubmit={submit}>
-    {!initial && <label className="block space-y-2"><Label asChild><span>{t("端口转发资源")}</span></Label>
-      <select name="resource" required className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
-        {resourceList.map(resource => <option key={resource.id} value={resource.id}>{resource.name}</option>)}
-      </select>
-    </label>}
     <label className="block space-y-2"><Label asChild><span>{t("规则名称")}</span></Label>
       <Input name="name" defaultValue={initial?.name} required maxLength={100} />
     </label>
     <div className="grid gap-3 sm:grid-cols-2">
-      <label className="space-y-2"><Label asChild><span>{t("入口监听端口")}</span></Label>
+      <label className="space-y-2"><Label asChild><span>{t((initial?.protocol ?? resource?.protocol) === "hysteria" ? "入口 UDP 端口" : "入口 TCP 端口")}</span></Label>
         <Input name="port" type="number" min={1} max={65535} defaultValue={initial?.port} required
           disabled={!!initial && !(initial.state === "stopped" && initial.phase === "stopped")} />
       </label>
@@ -173,11 +241,10 @@ function RuleForm({ initial, onClose, resourceList }: {
   </form>;
 }
 
-export function RealityRuleList({ monitoring = false, hostId }: { monitoring?: boolean; hostId?: number }) {
+export function RealityRuleList({ monitoring = false, hostId, search = "" }: { monitoring?: boolean; hostId?: number; search?: string }) {
   const utils = trpc.useUtils();
   const rules = trpc.reality.listRules.useQuery(undefined, { refetchInterval: 3000, retry: false });
-  const resources = trpc.reality.listResources.useQuery(undefined, { enabled: !monitoring, retry: false });
-  const [editor, setEditor] = useState<{ rule: Rule | null } | null>(null);
+  const [editor, setEditor] = useState<Rule | null>(null);
   const [details, setDetails] = useState<{ name: string; connection: Outputs["connection"] } | null>(null);
   const [confirm, setConfirm] = useState<{ rule: Rule; action: Action; label: string } | null>(null);
   const change = trpc.reality.changeRule.useMutation({ onError: handleError, onSuccess: async () => {
@@ -188,39 +255,38 @@ export function RealityRuleList({ monitoring = false, hostId }: { monitoring?: b
     setDetails({ name: rules.data?.find(rule => rule.id === input.id)?.name ?? "", connection: data });
     connection.reset();
   } });
-  const visible = (rules.data ?? []).filter(rule => !hostId || hostId === rule.hostId);
-  const canCreate = !monitoring && (resources.data?.length ?? 0) > 0;
-  if (!visible.length && !canCreate) return null;
-  return <section className="space-y-2" aria-label="VLESS + REALITY">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-semibold">VLESS + REALITY</h2>
-      {canCreate && <Button size="sm" onClick={() => setEditor({ rule: null })}>{t("添加 VLESS 规则")}</Button>}
-    </div>
+  const visible = (rules.data ?? []).filter(rule => (!hostId || hostId === rule.hostId) &&
+    [rule.name, rule.resourceName ?? "", rule.publicIp, rule.targetIP, String(rule.port)].some(value => value.toLowerCase().includes(search.trim().toLowerCase())));
+  if (!visible.length) return null;
+  return <section className="space-y-2" aria-label={t("加密转发规则")}>
     {rules.error && <p className="text-sm text-destructive" role="alert">{rules.error.message}</p>}
     <div className="grid gap-3 lg:grid-cols-2">
       {visible.map(rule => <Card key={rule.id}><CardContent className="space-y-2 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="break-all font-medium">{rule.name}</h3>
+          <h3 className="break-all font-medium">{rule.name} <Badge variant="outline">{encryptedForwardLabels[rule.protocol]}</Badge></h3>
           <Badge variant={rule.phase === "error" ? "destructive" : "outline"}>
             {t(rule.state === "delete" && rule.phase !== "offline" ? "等待节点确认删除" : phases[rule.phase] ?? "等待部署")}
           </Badge>
         </div>
-        <p className="break-all text-xs text-muted-foreground">{rule.publicIp}:{rule.port} → {rule.targetIP}:{rule.targetPort} · TCP</p>
+        <p className="break-all text-xs text-muted-foreground">{rule.publicIp}:{rule.port} → {rule.targetIP}:{rule.targetPort} · {rule.protocol === "hysteria" ? "UDP → TCP" : "TCP"}</p>
+        <p className="text-xs text-muted-foreground">{rule.resourceName} · {t("公网连通性未验证")}</p>
         {rule.error && <p className="text-xs text-destructive">{t(errors[rule.error] ?? "部署检测失败。")}</p>}
-        {monitoring ? <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+        <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
           {([
             [t("入向"), rule.rx == null ? null : `${rule.rx.toFixed(2)} Mbps`],
             [t("出向"), rule.tx == null ? null : `${rule.tx.toFixed(2)} Mbps`],
             [t("当前连接数"), rule.connections],
             [t("今日流量"), rule.today == null ? null : `${(rule.today / 1048576).toFixed(2)} MiB`],
             [t("本月流量"), rule.month == null ? null : `${(rule.month / 1048576).toFixed(2)} MiB`],
+            [t("历史累计流量"), rule.total == null ? null : `${(rule.total / 1048576).toFixed(2)} MiB`],
             [t("历史峰值"), rule.peak == null ? null : `${rule.peak.toFixed(2)} Mbps`],
             [t("最后上报时间"), rule.lastReport == null ? null : new Date(rule.lastReport).toLocaleString()],
           ] as const).map(([label, value]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd>{value ?? t("未上报")}</dd></div>)}
-        </dl> : rule.state !== "delete" && <div className="flex flex-wrap gap-1">
+        </dl>
+        {!monitoring && rule.state !== "delete" && <div className="flex flex-wrap gap-1">
           <Button size="sm" variant="outline" disabled={rule.phase !== "running" || connection.isPending}
             onClick={() => connection.mutate({ id: rule.id })}>{t("连接信息")}</Button>
-          <Button size="sm" variant="ghost" onClick={() => setEditor({ rule })}>{t("编辑")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setEditor(rule)}>{t("编辑")}</Button>
           {([
             rule.state === "enabled" ? ["stop", "停止"] : ["enable", "启用"],
             ["rotate", "轮换凭据"], ["delete", "删除"],
@@ -232,34 +298,32 @@ export function RealityRuleList({ monitoring = false, hostId }: { monitoring?: b
     </div>
     <Dialog open={!!editor} onOpenChange={open => !open && setEditor(null)}>
       {editor && <DialogContent>
-        <DialogHeader><DialogTitle>{t(editor.rule ? "编辑 VLESS 规则" : "添加 VLESS 规则")}</DialogTitle>
+        <DialogHeader><DialogTitle>{t("编辑规则")}</DialogTitle>
           <DialogDescription>{t("只放行指定的公网 IPv4 和 TCP 端口。变更目标会重启这条规则并断开它的现有连接。")}</DialogDescription>
         </DialogHeader>
-        <RuleForm initial={editor.rule} resourceList={resources.data ?? []} onClose={() => setEditor(null)} />
+        <EncryptedRuleForm initial={editor} onClose={() => setEditor(null)} />
       </DialogContent>}
     </Dialog>
     <Dialog open={!!details} onOpenChange={open => !open && setDetails(null)}>
       {details && <DialogContent>
         <DialogHeader><DialogTitle>{t("连接信息")} · {details.name}</DialogTitle>
-          <DialogDescription>{t("链接包含认证凭据，请只分享给获授权的用户。")}</DialogDescription>
+          <DialogDescription>{t("这些认证参数只供获授权的客户端使用。")}</DialogDescription>
         </DialogHeader>
         <dl className="space-y-1 break-all text-sm">
           <div><dt className="text-muted-foreground">{t("入口地址")}</dt><dd>{details.connection.address}:{details.connection.port}</dd></div>
-          {(["serverName", "uuid", "publicKey", "shortID"] as const).map(key =>
-            <div key={key}><dt className="text-muted-foreground">{{ serverName: "SNI", uuid: "UUID", publicKey: "Public Key", shortID: "Short ID" }[key]}</dt>
-              <dd className="font-mono">{details.connection[key]}</dd></div>)}
+          <div><dt className="text-muted-foreground">SNI</dt><dd>{details.connection.serverName}</dd></div>
+          {details.connection.protocol === "hysteria" ? (
+            <div><dt className="text-muted-foreground">{t("认证密码")}</dt><dd className="font-mono">{details.connection.password}</dd></div>
+          ) : (["uuid", "publicKey", "shortID"] as const).map(key =>
+            <div key={key}><dt className="text-muted-foreground">{{ uuid: "UUID", publicKey: "Public Key", shortID: "Short ID" }[key]}</dt>
+              <dd className="font-mono">{details.connection.protocol === "reality" ? details.connection[key] : ""}</dd></div>)}
         </dl>
-        <DialogFooter><Button onClick={async () => {
-          const copied = await copyTextToClipboard(details.connection.url);
-          if (copied) toast.success(t("已复制"));
-          else toast.error(t("复制失败"));
-        }}>{t("复制 VLESS 链接")}</Button></DialogFooter>
       </DialogContent>}
     </Dialog>
     <Dialog open={!!confirm} onOpenChange={open => !open && setConfirm(null)}>
       {confirm && <DialogContent>
         <DialogHeader><DialogTitle>{t(confirm.label)} · {confirm.rule.name}</DialogTitle>
-          <DialogDescription>{t("操作可能断开此规则的现有连接。轮换后，客户端需要重新导入链接。")}</DialogDescription>
+          <DialogDescription>{t("操作可能断开此规则的现有连接。轮换后，请在客户端更新认证参数。")}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={() => setConfirm(null)}>{t("取消")}</Button>

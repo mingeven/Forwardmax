@@ -15,6 +15,7 @@ const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", tim
 const id = "fmx-help-" + randomBytes(6).toString("hex");
 const finishing = process.env.FORWARDMAX_BROWSER_FINISH;
 const reality = process.env.FORWARDMAX_BROWSER_REALITY === "1";
+const hysteria = process.env.FORWARDMAX_BROWSER_HYSTERIA === "1";
 const httpsProxy = process.env.FORWARDMAX_BROWSER_HTTPS_PROXY;
 const shareFile = process.env.FORWARDMAX_V2RAYN_LINK_FILE;
 const admin = nativeOrigin ? JSON.parse(process.env.FORWARDMAX_BROWSER_FIXTURE_ADMIN)
@@ -47,6 +48,19 @@ try {
     await rpc("setup.createAdmin", { email: admin.username, password: admin.password, name: "帮助验收" });
     await rpc("auth.login", admin);
     await rpc("users.create", { ...reader, name: "文档读者" });
+    if (hysteria) {
+      // Only saved resource definitions are seeded. No monitored rule,
+      // throughput sample, credential or online node is simulated.
+      docker("exec", id, "node", "-e", `
+        const db = require('better-sqlite3')('/data/forwardx.db');
+        const user = db.prepare("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1").get();
+        db.prepare('INSERT INTO reality_resources (userId,hostId,name,serverName,coverIP,rateMbps) VALUES (?,?,?,?,?,?)')
+          .run(user.id, 1, '隔离测试入口', 'cover.fixture.example', '11.77.55.82', 0);
+        db.prepare('INSERT INTO hysteria_resources (resourceKey,userId,hostId,name,serverName,publicIp,rateMbps) VALUES (?,?,?,?,?,?,?)')
+          .run('f'.repeat(32), user.id, 1, '隔离测试 QUIC', 'hy.fixture.example','11.77.55.80', 0);
+        db.close();
+      `);
+    }
   }
 
   stage = "start Chromium";
@@ -151,7 +165,7 @@ try {
   if (!nativeOrigin) await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source: "if (!localStorage.getItem('forwardx-theme')) localStorage.setItem('forwardx-theme','light');" +
-      (finishing || httpsProxy || reality ? "localStorage.setItem('forwardx.language','zh-CN');" : ""),
+      (finishing || httpsProxy || reality || hysteria ? "localStorage.setItem('forwardx.language','zh-CN');" : ""),
   });
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 980, deviceScaleFactor: 1, mobile: false });
 
@@ -160,7 +174,43 @@ try {
   await eventually(`location.pathname === "/login" && !document.querySelector("[data-help-center]")`);
   assert.equal(await signIn(admin), "admin");
 
-  if (reality) {
+  if (hysteria) {
+    stage = "three port forwarding choices";
+    await visit("/tunnels?tab=ports");
+    await click(button("新增"));
+    const tool = `${dialog}?.querySelector('[aria-labelledby="port-forwarding-tool"]')`;
+    await eventually(`${tool}?.textContent.trim() === "GOST 普通转发"`);
+    await click(tool);
+    await eventually(`(() => {
+      const options = [...document.querySelectorAll('[role="option"]')].map(node => node.textContent.trim());
+      return ["GOST 普通转发","VLESS + REALITY","Hysteria2"].every(option => options.includes(option));
+    })()`);
+    await screenshot("encrypted-port-tools.png");
+    await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === "VLESS + REALITY")`);
+    await eventually(`!!${dialog}?.querySelector("details:not([open]) input[name=cover]") && ${dialog}.innerText.includes("自动从已授权站点库")`);
+    await screenshot("vless-reality-create.png");
+    await click(tool);
+    await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === "Hysteria2")`);
+    await eventually(`!!${dialog}?.querySelector('input[name=domain]') && !${dialog}.querySelector('input[name=cover]')`);
+    await screenshot("hysteria-resource.png");
+
+    stage = "the existing forwarding rule dialog";
+    await visit("/rules");
+    await click(button("添加规则"));
+    await eventually(`!!${dialog}?.querySelector('[aria-labelledby="rule-port-resource"]')`);
+    const resources = `${dialog}?.querySelector('[aria-labelledby="rule-port-resource"]')`;
+    await click(resources);
+    await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.includes("隔离测试 QUIC"))`);
+    await eventually(`${dialog}?.innerText.includes("入口 UDP 端口") && !${dialog}.innerText.includes("分享链接")`);
+    for (const [name,value] of Object.entries({name:"隔离规则示例",port:"24443",ip:"11.77.55.81",targetPort:"8081"})) {
+      await evaluate(`${dialog}.querySelector('input[name="${name}"]').focus()`);
+      await send("Input.insertText", { text: value });
+    }
+    await screenshot("encrypted-rule-create.png");
+    await visit("/help#vless-reality");
+    await eventually(`!!document.querySelector("#vless-reality") && !!document.querySelector("#hysteria-forwarding")`);
+    console.log("PASS: three forwarding tools, automatic REALITY, unified rule creation and local help");
+  } else if (reality) {
     stage = "port forwarding defaults and VLESS resource screen";
     await visit("/tunnels?tab=ports");
     await click(button("新增"));

@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.325] - 2026-12-05
+
+- 单台端口转发支持 Hysteria2，统一规则创建，自动选择已授权的 REALITY 站点。
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.324] - 2026-12-04
 
 - 新增单台 IPv4 入口的 VLESS + REALITY 固定 TCP 目标、规则监控及独立 Xray 按需部署。

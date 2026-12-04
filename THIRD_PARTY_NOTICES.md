@@ -29,6 +29,13 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Hysteria
+
+- Upstream: <https://github.com/apernet/hysteria>, v2.14.0, source commit `c2b181e0b0e72b077e4b0b7297735af14d1f9929`.
+- License: MIT. Corresponding source: <https://github.com/apernet/hysteria/tree/app/v2.14.0>.
+- Unmodified Linux AMD64 and ARM64 binaries. Build downloads and runtime installs verify pinned SHA-256 values. The upstream license is distributed as `HYSTERIA_LICENSE.txt`.
+- The runtime connects exclusively to the rule's authenticated loopback relay. IPv4 authorization, TCP limits and accounting are enforced by the Agent. Upstream runtime update checks are disabled.
+
 ## Xray-core
 
 - Upstream: <https://github.com/XTLS/Xray-core>, version 26.11.9, source commit `676eaf66f8f05d4d558ee7a74b4736623d3feeb9`.

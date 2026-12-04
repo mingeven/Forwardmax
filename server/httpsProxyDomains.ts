@@ -127,13 +127,16 @@ export async function testSavedPlatformDomain(id: number) {
 }
 
 type DnsRecord = { id: string; name: string; type: string; content: string; proxied: boolean; comment?: string };
-const marker = (node: ProxyNode) => `forwardmax-https-proxy:${node.resourceKey}`;
-function matches(node: ProxyNode, record: DnsRecord) {
+type DNSOwner = Pick<ProxyNode, "resourceKey" | "domain" | "publicIp" | "platformDomainId" | "dnsRecordId"> & {
+  dnsOwner?: "hysteria";
+};
+const marker = (node: DNSOwner) => `forwardmax-${node.dnsOwner === "hysteria" ? "hysteria" : "https-proxy"}:${node.resourceKey}`;
+function matches(node: DNSOwner, record: DnsRecord) {
   return idSchema.safeParse(record.id).success && record.name === node.domain &&
     record.type === "A" && record.content === node.publicIp && record.proxied === false && record.comment === marker(node);
 }
 
-async function domainRecords(node: ProxyNode, group: PlatformDomain, token: string) {
+async function domainRecords(node: DNSOwner, group: PlatformDomain, token: string) {
   if (!node.domain.endsWith("." + group.domain) || node.domain.slice(0, -group.domain.length - 1).includes(".")) {
     throw new CloudflareDnsError("cloudflare_zone");
   }
@@ -145,7 +148,7 @@ async function domainRecords(node: ProxyNode, group: PlatformDomain, token: stri
   return result.result.filter(record => record.name === node.domain);
 }
 
-export async function ensureProxyDns(node: ProxyNode) {
+export async function ensureProxyDns(node: DNSOwner) {
   const [group] = await platformDomains(Number(node.platformDomainId));
   if (!group?.enabled) throw new CloudflareDnsError("platform_domain_disabled");
   const token = unseal(group);
@@ -163,7 +166,7 @@ export async function ensureProxyDns(node: ProxyNode) {
   return created.result.id;
 }
 
-export async function removeProxyDns(node: ProxyNode) {
+export async function removeProxyDns(node: DNSOwner) {
   const [group] = await platformDomains(Number(node.platformDomainId));
   if (!group) throw new CloudflareDnsError("cloudflare_zone");
   const token = unseal(group);
@@ -173,7 +176,7 @@ export async function removeProxyDns(node: ProxyNode) {
   if (owned.length !== 1 || !matches(node, owned[0]) || (node.dnsRecordId && node.dnsRecordId !== owned[0].id)) {
     throw new CloudflareDnsError("cloudflare_conflict");
   }
-  if (!node.dnsRecordId) {
+  if (!node.dnsRecordId && node.dnsOwner !== "hysteria") {
     await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("dnsRecordId")}=? WHERE ${q("resourceKey")}=?`, [owned[0].id, node.resourceKey]);
   }
   await cloud(token, `${cloudflareRecordsUrl(group.zoneId)}/${owned[0].id}`, "DELETE");

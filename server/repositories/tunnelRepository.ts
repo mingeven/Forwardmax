@@ -1912,6 +1912,11 @@ export async function getUsedPortsOnHost(
     const realityPorts = await queryRaw<{ port: number }>(`SELECT ${quoteIdentifier("port")} FROM ${quoteIdentifier("reality_rules")} WHERE ${quoteIdentifier("hostId")} = ?`, [hostId]);
     realityPorts.forEach(row => addPort(row.port));
   }
+  if (String(protocol ?? "both").toLowerCase() !== "tcp") {
+    const hysteriaPorts = await queryRaw<{ port: number }>(`SELECT ${quoteIdentifier("reservedPort")} AS port FROM ${quoteIdentifier("hysteria_rules")}
+      WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("reservedPort")} IS NOT NULL`, [hostId]);
+    hysteriaPorts.forEach(row => addPort(row.port));
+  }
   usedRules.forEach((row: any) => addPort(row.port));
   usedPrimaryExits.forEach((row: any) => addPort(row.port));
   usedMappedExits.forEach((row: any) => addPort(row.port));
@@ -1953,6 +1958,11 @@ export async function isPortUsedOnHost(
     if (proxy) return true;
     const [reality] = await queryRaw(`SELECT id FROM ${quoteIdentifier("reality_rules")} WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("port")} = ? LIMIT 1`, [hostId, sourcePort]);
     if (reality) return true;
+  }
+  if (String(protocol ?? "both").toLowerCase() !== "tcp") {
+    const [hysteria] = await queryRaw(`SELECT id FROM ${quoteIdentifier("hysteria_rules")}
+      WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("reservedPort")} = ? LIMIT 1`, [hostId, sourcePort]);
+    if (hysteria) return true;
   }
   const excludedIds = Array.from(new Set(
     (Array.isArray(excludeRuleId) ? excludeRuleId : [excludeRuleId])

@@ -44,6 +44,7 @@ type Manager struct {
 	panel   func() string
 	client  *http.Client
 	assetMu sync.Mutex
+	certMu  sync.Mutex
 	mu      sync.Mutex
 	rules   map[string]*deployment
 	inbox   chan Instructions
@@ -151,7 +152,12 @@ func (m *Manager) apply(parent context.Context, spec Spec) {
 			return
 		}
 		for attempt := 0; attempt < 3 && ctx.Err() == nil; attempt++ {
-			err := m.serve(ctx, current, config)
+			var err error
+			if spec.Protocol == "hysteria" {
+				err = m.serveHysteria(ctx, current, config)
+			} else {
+				err = m.serve(ctx, current, config)
+			}
 			if ctx.Err() != nil {
 				return
 			}

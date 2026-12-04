@@ -37,10 +37,11 @@ RUN --mount=type=secret,id=build_ca,mode=0444 \
   && bash scripts/build-agent-release.sh
 
 FROM node-build AS xray-assets
-COPY scripts/fetch-xray.sh ./scripts/fetch-xray.sh
+COPY scripts/fetch-xray.sh scripts/fetch-hysteria.sh ./scripts/
 RUN --mount=type=secret,id=build_ca,mode=0444 \
   if [ -f /run/secrets/build_ca ]; then export CURL_CA_BUNDLE=/run/secrets/build_ca; fi \
-  && bash scripts/fetch-xray.sh /opt/xray-assets/v26.11.9
+  && bash scripts/fetch-xray.sh /opt/xray-assets/v26.11.9 \
+  && bash scripts/fetch-hysteria.sh /opt/xray-assets/v2.14.0
 
 FROM node-build AS prod-deps
 RUN --mount=type=secret,id=build_ca,mode=0444 \

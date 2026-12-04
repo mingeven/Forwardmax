@@ -14,19 +14,24 @@ import (
 const MaxRules = 16
 
 type Spec struct {
-	ID         string  `json:"id"`
-	Revision   int     `json:"revision"`
-	State      string  `json:"state"`
-	HostIP     string  `json:"hostIP"`
-	Port       int     `json:"port"`
-	TargetIP   string  `json:"targetIP"`
-	TargetPort int     `json:"targetPort"`
-	CoverIP    string  `json:"coverIP"`
-	ServerName string  `json:"serverName"`
-	UUID       string  `json:"uuid"`
-	PrivateKey string  `json:"privateKey"`
-	ShortID    string  `json:"shortID"`
-	RateMbps   float64 `json:"rateMbps"`
+	Protocol    string  `json:"protocol,omitempty"`
+	ResourceKey string  `json:"resourceKey,omitempty"`
+	Password    string  `json:"password,omitempty"`
+	AllowHTTP   bool    `json:"allowHTTP,omitempty"`
+	AllowTLS    bool    `json:"allowTLS,omitempty"`
+	ID          string  `json:"id"`
+	Revision    int     `json:"revision"`
+	State       string  `json:"state"`
+	HostIP      string  `json:"hostIP"`
+	Port        int     `json:"port"`
+	TargetIP    string  `json:"targetIP"`
+	TargetPort  int     `json:"targetPort"`
+	CoverIP     string  `json:"coverIP"`
+	ServerName  string  `json:"serverName"`
+	UUID        string  `json:"uuid"`
+	PrivateKey  string  `json:"privateKey"`
+	ShortID     string  `json:"shortID"`
+	RateMbps    float64 `json:"rateMbps"`
 }
 
 var (
@@ -44,7 +49,7 @@ func (s Spec) valid() bool {
 	}
 	if s.State != "enabled" || s.Port < 1 || s.Port > 65535 ||
 		s.TargetPort < 1 || s.TargetPort > 65535 || s.RateMbps < 0 || s.RateMbps > 10000 ||
-		!clientID.MatchString(s.UUID) || !shortID.MatchString(s.ShortID) || !httpsproxy.Domain(s.ServerName) {
+		!httpsproxy.Domain(s.ServerName) {
 		return false
 	}
 	local := map[string]bool{s.HostIP: true}
@@ -55,14 +60,27 @@ func (s Spec) valid() bool {
 			}
 		}
 	}
-	for _, value := range []string{s.HostIP, s.TargetIP, s.CoverIP} {
+	for _, value := range []string{s.HostIP, s.TargetIP} {
 		ip, err := netip.ParseAddr(value)
 		if err != nil || !httpsproxy.IsPublicIPv4(ip) {
 			return false
 		}
 	}
-	_, ok := s.publicKey()
-	return ok && !local[s.TargetIP] && !local[s.CoverIP]
+	if local[s.TargetIP] {
+		return false
+	}
+	switch s.Protocol {
+	case "hysteria":
+		password, err := base64.RawURLEncoding.DecodeString(s.Password)
+		return err == nil && len(password) == 32 && resourceID.MatchString(s.ResourceKey)
+	case "", "reality":
+		cover, err := netip.ParseAddr(s.CoverIP)
+		_, key := s.publicKey()
+		return err == nil && httpsproxy.IsPublicIPv4(cover) && !local[s.CoverIP] &&
+			key && clientID.MatchString(s.UUID) && shortID.MatchString(s.ShortID)
+	default:
+		return false
+	}
 }
 
 func (s Spec) publicKey() (string, bool) {

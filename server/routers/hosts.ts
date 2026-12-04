@@ -1398,10 +1398,13 @@ export const hostsRouter = router({
         if (portRangeChanged || protocolPolicyChanged) {
           const policy = portPolicyFrom({ ...host, ...data });
           const blocked = hostProtocolPolicyFields.some(key => !!(data[key] ?? host[key]));
-          const reality = await realityRules(`WHERE ${quoteIdentifier("hostId")} = ?`, [id]);
+          const reality = (await Promise.all([
+            realityRules(`WHERE ${quoteIdentifier("hostId")} = ?`, [id]),
+            realityRules(`WHERE ${quoteIdentifier("hostId")} = ?`, [id], "hysteria"),
+          ])).flat();
           if (reality.some(rule => (rule.state !== "stopped" || realityView(rule).phase !== "stopped") &&
               (blocked || !isPortAllowedByPolicy(Number(rule.port), policy)))) {
-            throw new TRPCError({ code: "CONFLICT", message: "请先停止受影响的 VLESS 规则，并等待 Agent 确认。" });
+            throw new TRPCError({ code: "CONFLICT", message: "请先停止受影响的加密转发规则，并等待 Agent 确认。" });
           }
         }
         if (entryChanged) {
@@ -1482,6 +1485,9 @@ export const hostsRouter = router({
         }
         if ((await realityResources('WHERE ' + quoteIdentifier("hostId") + ' = ? LIMIT 1', [input.id])).length) {
           throw new TRPCError({ code: "CONFLICT", message: "请先删除这台主机的 VLESS + REALITY 规则和资源。" });
+        }
+        if ((await realityResources(`WHERE ${quoteIdentifier("hostId")} = ? LIMIT 1`, [input.id], "hysteria")).length) {
+          throw new TRPCError({ code: "CONFLICT", message: "请先删除这台主机的 Hysteria2 规则和资源。" });
         }
         return deleteHostWithImpact(input.id, input.confirmOfflineCleanup);
       })),

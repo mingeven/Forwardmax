@@ -1,3 +1,4 @@
+import { resources as encryptedResources } from "../realityService";
 import { randomBytes } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { isPlatformAdministrator, requirePlatformAdministrator } from "../platformAdministrator";
@@ -173,42 +174,45 @@ export const httpsProxyRouter = router({
         : input.domain;
       const publicRoot = !isPublic && (await platformDomains()).some(row => domain === row.domain || domain.endsWith("." + row.domain));
       if (publicRoot) throw new TRPCError({ code: "FORBIDDEN", message: "该域名属于平台公共域名范围，请使用公共域名模式。" });
-      const reservation = await reserveSpecificHostPort({ hostId: input.hostId, port: input.port, protocol: "tcp",
-        isUsed: port => db.isPortUsedOnHost(input.hostId, port, undefined, "tcp") });
-      if (!reservation) throw new TRPCError({ code: "CONFLICT", message: proxyErrors.proxy_port_reserved });
-      try {
-        const [existing] = await proxyRows(`WHERE ${q("domain")} = ?`, [domain]);
-        if (existing) throw new TRPCError({ code: "CONFLICT", message: "该域名已有代理，请在原节点上继续检测或编辑。" });
-        const preflight = isPublic ? null : await proxyPreflight(ctx.user, { ...input, domain }, true);
-        const publicIp = preflight ? assertPreflight(preflight) : proxyHostIPv4(host);
-        if (!publicIp || (isPublic && (!isHostStatusOnline(host) || !proxyAgentAvailable(input.hostId)))) {
-          throw new TRPCError({ code: "PRECONDITION_FAILED", message: proxyErrors.agent_unavailable });
-        }
-        // Serialize global domain ownership across simultaneous per-host requests.
-        const id = randomBytes(16).toString("hex");
-        const credential = sealProxyCredentials(id, {
-          username: input.username ?? "fmx-" + randomBytes(6).toString("hex"),
-          password: input.password ?? randomBytes(24).toString("base64url"),
-        });
-        const columns = ["resourceKey", "userId", "hostId", "name", "domain", "port", "publicIp", "credential", "environment", "challengeMethod", "allowHttp", "allowTls", "platformDomainId", "dnsState", "dnsRetryAt"];
+      return withKeyedTaskLock(`https-proxy-domain:${domain}`, async () => {
+        const reservation = await reserveSpecificHostPort({ hostId: input.hostId, port: input.port, protocol: "tcp",
+          isUsed: port => db.isPortUsedOnHost(input.hostId, port, undefined, "tcp") });
+        if (!reservation) throw new TRPCError({ code: "CONFLICT", message: proxyErrors.proxy_port_reserved });
         try {
-          await executeRaw(`INSERT INTO ${q("https_proxies")} (${columns.map(q).join(",")}) VALUES (${columns.map(() => "?").join(",")})`, [
-            id, ctx.user.id, input.hostId, input.name, domain, input.port, publicIp, credential,
-            process.env.FORWARDMAX_HTTPS_PROXY_ACME === "staging" ? "staging" : "production",
-            preflight?.method ?? null, preflight?.allowHttp ?? false, preflight?.allowTls ?? false,
-            isPublic ? input.platformDomainId : null, isPublic ? "pending" : null, isPublic ? Math.floor(Date.now() / 1000) : null,
-          ]);
-        } catch (error) {
-          if ((await proxyRows(`WHERE ${q("domain")} = ? OR (${q("hostId")}=? AND ${q("port")} = ?)`,
-            [domain, input.hostId, input.port])).length) {
-            throw new TRPCError({ code: "CONFLICT", message: "域名或监听端口已经被占用。" });
+          const [existing] = await proxyRows(`WHERE ${q("domain")} = ?`, [domain]);
+          const inUse = (await encryptedResources(`WHERE ${q("serverName")} = ? LIMIT 1`, [domain], "hysteria")).length;
+          if (existing || inUse) throw new TRPCError({ code: "CONFLICT", message: "该域名已有代理，请在原节点上继续检测或编辑。" });
+          const preflight = isPublic ? null : await proxyPreflight(ctx.user, { ...input, domain }, true);
+          const publicIp = preflight ? assertPreflight(preflight) : proxyHostIPv4(host);
+          if (!publicIp || (isPublic && (!isHostStatusOnline(host) || !proxyAgentAvailable(input.hostId)))) {
+            throw new TRPCError({ code: "PRECONDITION_FAILED", message: proxyErrors.agent_unavailable });
           }
-          throw error;
-        }
-        invalidateProxyHosts();
-        if (isPublic) void scheduleProxyDns(id).catch(() => {});
-        return { id };
-      } finally { reservation.release(); }
+          // Serialize global domain ownership across simultaneous per-host requests.
+          const id = randomBytes(16).toString("hex");
+          const credential = sealProxyCredentials(id, {
+            username: input.username ?? "fmx-" + randomBytes(6).toString("hex"),
+            password: input.password ?? randomBytes(24).toString("base64url"),
+          });
+          const columns = ["resourceKey", "userId", "hostId", "name", "domain", "port", "publicIp", "credential", "environment", "challengeMethod", "allowHttp", "allowTls", "platformDomainId", "dnsState", "dnsRetryAt"];
+          try {
+            await executeRaw(`INSERT INTO ${q("https_proxies")} (${columns.map(q).join(",")}) VALUES (${columns.map(() => "?").join(",")})`, [
+              id, ctx.user.id, input.hostId, input.name, domain, input.port, publicIp, credential,
+              process.env.FORWARDMAX_HTTPS_PROXY_ACME === "staging" ? "staging" : "production",
+              preflight?.method ?? null, preflight?.allowHttp ?? false, preflight?.allowTls ?? false,
+              isPublic ? input.platformDomainId : null, isPublic ? "pending" : null, isPublic ? Math.floor(Date.now() / 1000) : null,
+            ]);
+          } catch (error) {
+            if ((await proxyRows(`WHERE ${q("domain")} = ? OR (${q("hostId")}=? AND ${q("port")} = ?)`,
+              [domain, input.hostId, input.port])).length) {
+              throw new TRPCError({ code: "CONFLICT", message: "域名或监听端口已经被占用。" });
+            }
+            throw error;
+          }
+          invalidateProxyHosts();
+          if (isPublic) void scheduleProxyDns(id).catch(() => {});
+          return { id };
+        } finally { reservation.release(); }
+      });
     });
   }),
   reveal: httpsProcedure.input(idInput).mutation(async ({ ctx, input }) => {

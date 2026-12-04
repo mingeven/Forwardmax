@@ -1791,7 +1791,7 @@ export function ForwardGroupsContent({
   const dialogTitle = editingId ? translateText("编辑{0}", [currentModeMeta.title]) : translateText("添加{0}", [currentModeMeta.title]);
   const contentTransitionKey = `${activeGroupMode}-${viewMode}-${normalizedSearchQuery || "all"}`;
 
-  const createReality = isPortMode && !editingId && portTool === "reality";
+  const createReality = isPortMode && !editingId && (portTool === "reality" || portTool === "hysteria");
   const portToolSelect = isPortMode && !editingId && user?.role === "admin" && (
     <div className="space-y-2">
       <Label id="port-forwarding-tool">{translateText("转发工具")}</Label>
@@ -1800,6 +1800,7 @@ export function ForwardGroupsContent({
         <SelectContent>
           <SelectItem value="gost">{translateText("GOST 普通转发")}</SelectItem>
           <SelectItem value="reality">VLESS + REALITY</SelectItem>
+          <SelectItem value="hysteria">Hysteria2</SelectItem>
         </SelectContent>
       </Select>
     </div>
@@ -2147,7 +2148,7 @@ export function ForwardGroupsContent({
           </DialogHeader>
           <div className="min-h-0 touch-pan-y space-y-3 overflow-y-auto overscroll-contain pb-2 pr-1">
             {portToolSelect}
-            {createReality ? <RealityResourceForm onClose={closeDialog} /> : <>
+            {createReality ? <RealityResourceForm key={portTool} protocol={portTool === "hysteria" ? "hysteria" : "reality"} onClose={closeDialog} /> : <>
             <div className={"grid gap-3 " + (isPortMode ? "sm:grid-cols-2" : isChainMode ? "sm:grid-cols-1" : "sm:grid-cols-2")}>
               <div className="space-y-2">
                 <Label>{isPortMode ? translateText("端口转发名称") : isChainMode ? translateText("转发链名称") : translateText("组名称")}</Label>

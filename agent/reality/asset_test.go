@@ -37,11 +37,20 @@ func TestComponentRejectsUntrustedAndCorrupt(t *testing.T) {
 }
 
 func TestNativeComponentInstallAndReuse(t *testing.T) {
-	binary := os.Getenv("FORWARDMAX_TEST_XRAY")
-	if binary == "" || os.Getenv("FORWARDMAX_TEST_XRAY_INSTALL") != "1" {
-		t.Skip("set FORWARDMAX_TEST_XRAY and FORWARDMAX_TEST_XRAY_INSTALL")
+	testNativeInstall(t, "FORWARDMAX_TEST_XRAY", componentDigest(), installComponent)
+}
+
+func TestNativeHysteriaInstallAndReuse(t *testing.T) {
+	testNativeInstall(t, "FORWARDMAX_TEST_HYSTERIA", hysteriaDigest(), installHysteria)
+}
+
+func testNativeInstall(t *testing.T, pathVar, digest string, install func(context.Context, string, string, *http.Client) (string, error)) {
+	t.Helper()
+	binary := os.Getenv(pathVar)
+	if binary == "" || os.Getenv(pathVar+"_INSTALL") != "1" {
+		t.Skip("set " + pathVar + " and " + pathVar + "_INSTALL")
 	}
-	if !verifiedBinary(binary, componentDigest()) {
+	if !verifiedBinary(binary, digest) {
 		t.Fatal("unexpected test archive digest")
 	}
 	var requests atomic.Int32
@@ -51,12 +60,12 @@ func TestNativeComponentInstallAndReuse(t *testing.T) {
 	}))
 	defer server.Close()
 	root := t.TempDir()
-	installed, err := installComponent(context.Background(), root, server.URL, server.Client())
-	if err != nil || !verifiedBinary(installed, componentDigest()) {
+	installed, err := install(context.Background(), root, server.URL, server.Client())
+	if err != nil || !verifiedBinary(installed, digest) {
 		t.Fatalf("runtime install failed: %v", err)
 	}
 	server.Close()
-	reused, err := installComponent(context.Background(), root, server.URL, server.Client())
+	reused, err := install(context.Background(), root, server.URL, server.Client())
 	if err != nil || reused != installed || requests.Load() != 1 {
 		t.Fatalf("runtime was not reused: %v; requests %d", err, requests.Load())
 	}

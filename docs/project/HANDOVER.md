@@ -57,3 +57,7 @@ Phase 06 交付分支基于 Phase 05.1 的 `597578f`，提供主控和出口节�
 ### 单台入口 VLESS + REALITY
 
 独立分支 feature/vless-reality-forwarding。资源入口、客户端加密范围、Xray 双架构工件和维护边界见 [VLESS + REALITY](VLESS_REALITY.md)。
+
+### Phase 04.2 单机加密转发
+
+独立分支 feature/hysteria2-forwarding。VLESS 自动站点与 Hysteria2 的统一流程、证书归属及回滚见 [单机加密转发](ENCRYPTED_FORWARDING.md)。
