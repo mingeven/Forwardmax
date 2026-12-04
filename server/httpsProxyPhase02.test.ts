@@ -56,6 +56,16 @@ test("Phase 02 database, public-domain roles, traffic and persistent mail reserv
     assert.equal(summarizeProxyTraffic([], 9, true).status, "unsupported");
     assert.equal(summarizeProxyTraffic([], 9, true).monthTotal, null);
 
+    const { appliesToProxy } = await import("./httpsProxyDomestic");
+    const target = { hostId: 1, publicIp: "11.77.31.21", port: 18443 };
+    const allowedProbe = { hostIds: [2], hostScope: "specific", method: "tcping", targetIp: target.publicIp,
+      targetPort: target.port, isEnabled: true };
+    assert.equal(appliesToProxy(allowedProbe as any, target), true);
+    assert.equal(appliesToProxy({ ...allowedProbe, targetIp: "::1" } as any, target), false);
+    assert.equal(appliesToProxy({ ...allowedProbe, targetPort: 443 } as any, target), false);
+    assert.equal(appliesToProxy({ ...allowedProbe, hostIds: [1] } as any, target), false);
+    assert.equal(appliesToProxy({ ...allowedProbe, hostScope: "all" } as any, target), false);
+
     const { deliverHostEmail, hostEmailEvents } = await import("./hostEmailReminders");
     const host = { id: 10, name: "测试主机", emailRenewalReminderEnabled: true, emailTrafficAlertEnabled: true,
       stoppedAt: new Date(now + 86400_000), renewalReminderDays: 3, lastTrafficReset: new Date(now), trafficLimit: 1000,

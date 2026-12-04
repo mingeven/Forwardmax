@@ -388,3 +388,7 @@ sudo scripts/forwardmax-delivery.sh rollback "$BACKUP_ID"
 ## HTTPS 正向代理试用
 
 [独立测试 VPS 接入、域名与 ACME、备份和回退](HTTPS_PROXY_PHASE01.md)
+
+## HTTPS 代理平台化管理
+
+[Phase 02 运维与验收](HTTPS_PROXY_PHASE02.md) · [v2rayN 专用链接](HTTPS_PROXY_V2RAYN.md)

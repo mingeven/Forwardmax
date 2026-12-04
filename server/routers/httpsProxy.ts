@@ -123,7 +123,7 @@ export const httpsProxyRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     const all = ctx.user.role === "admin";
     const [nodes, hosts] = await Promise.all([
-      proxyRows(all ? "ORDER BY id DESC LIMIT 512" : `WHERE ${q("userId")}= ? ORDER BY id DESC LIMIT 128`, all ? [] : [ctx.user.id]),
+      proxyRows(all ? "ORDER BY id DESC" : `WHERE ${q("userId")}= ? ORDER BY id DESC`, all ? [] : [ctx.user.id]),
       db.getHosts() as Promise<Host[]>,
     ]);
     const byHost = new Map(hosts.map(host => [Number(host.id), host]));
@@ -156,7 +156,7 @@ export const httpsProxyRouter = router({
         agentOnline: online, canReveal: Number(node.userId) === ctx.user.id,
         certificateExpiry: node.certificateExpiry ? Number(node.certificateExpiry) : null,
         challengeMethod: node.challengeMethod, error: node.lastError, checkError: node.checkError,
-        lastCheckedAt: node.lastCheckedAt ? Number(node.lastCheckedAt) : null, egressIp: verified ? node.egressIp : null,
+        lastCheckedAt: node.lastCheckedAt ? Number(node.lastCheckedAt) : null, egressIp: verified && online ? node.egressIp : null,
       };
     });
   }),
@@ -164,11 +164,11 @@ export const httpsProxyRouter = router({
   create: httpsProcedure.input(createInput).mutation(async ({ ctx, input }) => {
     const isPublic = "platformDomainId" in input;
     return withKeyedTaskLock(`https-proxy-host:${input.hostId}`, async () => {
+      const host = await proxyHost(ctx.user, input.hostId);
       const hostRows = await proxyRows(`WHERE ${q("hostId")}= ?`, [input.hostId]);
       if (hostRows.length >= HTTPS_PROXY_MAX_PER_HOST) {
         throw new TRPCError({ code: "CONFLICT", message: "该主机的 HTTPS 代理数量已达上限。" });
       }
-      const host = await proxyHost(ctx.user, input.hostId);
       const domain = isPublic
         ? await resolvePlatformProxyDomain(ctx.user, input.platformDomainId, input.prefix)
         : input.domain;

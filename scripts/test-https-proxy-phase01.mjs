@@ -36,6 +36,7 @@ const phase02 = process.env.FORWARDMAX_HTTPS_PROXY_PHASE02 === "1";
 const v2rayNBinary = process.env.FORWARDMAX_V2RAYN_BINARY;
 const sharedLink = join(fixture, "v2rayn-link");
 let v2rayN;
+let phase02Lifetime = 0;
 let cookie = "";
 let stage = "fixture setup";
 let retained;
@@ -399,6 +400,7 @@ try {
       assert.deepEqual(delivered, { messages: 3, renewal: 1, traffic: 1, tests: 1 });
       return delivered;
     }, 15, 800);
+    phase02Lifetime = totals;
     record("phase02-smtp-and-traffic-verified", { smtp: "isolated-implicit-tls", mail, observedLifetimeBytes: totals });
   }
 
@@ -417,7 +419,20 @@ try {
     stage = "Agent restart, restored active proxy and cleanup";
     docker("restart", agent);
     await retry(async () => assert.equal(await curlProxy("https://api.ipify.org"), nodeIP + "\n200"), 20, 700);
-    assert.ok((await rpc("httpsProxy.hosts")).some(row => row.id === host.id && row.ready));
+    const restored = await retry(async () => {
+      const [row] = await list();
+      assert.ok((await rpc("httpsProxy.hosts")).some(item => item.id === host.id && item.ready));
+      assert.equal(row.phase, "running");
+      return row;
+    }, 16, 500);
+    if (phase02) {
+      assert.ok(restored.traffic.lifetime >= phase02Lifetime);
+      assert.ok((await post("httpsProxy.check", { id: created.id })).ip === nodeIP);
+      const [checked] = await list();
+      assert.equal(checked.tcp.status, "ok");
+      assert.equal(checked.tls.status, "ok");
+      record("phase02-live-ipv4-tcp-tls-check-and-meter-restart", { beforeBytes: phase02Lifetime, afterBytes: checked.traffic.lifetime });
+    }
     record("agent-restart-restored-proxy-and-preserved-registration");
     await lifecycle(created.id, "delete");
     await retry(async () => assert.equal((await list()).length, 0), 20, 600);

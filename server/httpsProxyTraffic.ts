@@ -65,8 +65,12 @@ export async function ingestProxyTraffic(resourceIds: Set<string>, body: unknown
 }
 
 export async function proxyTrafficRows(ids: string[]) {
-  if (!ids.length) return [];
-  return queryRaw<Row>(`SELECT * FROM ${table} WHERE ${q("resourceKey")} IN (${ids.map(() => "?").join(",")})`, ids);
+  const rows: Row[] = [];
+  for (let offset = 0; offset < ids.length; offset += 400) {
+    const batch = ids.slice(offset, offset + 400);
+    rows.push(...await queryRaw<Row>(`SELECT * FROM ${table} WHERE ${q("resourceKey")} IN (${batch.map(() => "?").join(",")})`, batch));
+  }
+  return rows;
 }
 
 export function summarizeProxyTraffic(rows: Row[], hostId: number, online: boolean, now = Date.now()) {

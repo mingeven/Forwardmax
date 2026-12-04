@@ -50,7 +50,7 @@ export async function hostEmailSettings() {
   return { ready: smtpReady && recipients.length > 0, smtpReady, recipients };
 }
 
-export async function deliverHostEmail(key: string, mail: MailPayload, now: number, send = sendMail) {
+export async function deliverHostEmail(key: string, mail: MailPayload, now: number, send = (payload: MailPayload) => sendMail(payload, { ipv4Only: true })) {
   const eventKey = createHash("sha256").update(`${key}:email:${mail.to.toLowerCase()}`).digest("hex");
   const table = q("host_email_deliveries");
   const [previous] = await queryRaw<{ status: string; attempts: number; updatedAt: number }>(

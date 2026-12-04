@@ -29,6 +29,7 @@ const phases: Record<string, string> = {
 const actions: Record<Action, string> = { start: "启动", stop: "停止", restart: "重启", delete: "删除" };
 const errorLabel = (value: string) => t(proxyErrors[value] ?? value);
 const certificateStatus = (node: Proxy) => {
+  if (!node.agentOnline) return t("证书状态待确认");
   if (node.environment === "staging") return t("测试证书");
   if (node.phase === "certificate") return t("申请中");
   if (!node.certificateExpiry) return t(node.error?.startsWith("acme_") ? "证书异常" : "待部署");
@@ -47,7 +48,10 @@ const trafficLabel = (value: number | null) => value === null ? t("未上报") :
 
 export default function HttpsProxy() {
   const utils = trpc.useUtils();
-  const nodes = trpc.httpsProxy.list.useQuery(undefined, { refetchInterval: 4000 });
+  const nodes = trpc.httpsProxy.list.useQuery(undefined, { refetchInterval: 8000 });
+  const { data: session } = trpc.auth.me.useQuery();
+  const [visibleHostId, setVisibleHostId] = useState<number | null>(null);
+  const hostDetails = trpc.hosts.getById.useQuery({ id: visibleHostId ?? 0 }, { enabled: visibleHostId !== null });
   const platform = trpc.httpsProxy.publicDomains.useQuery();
   const [showPlatform, setShowPlatform] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -217,7 +221,10 @@ export default function HttpsProxy() {
                   <Badge variant="outline">{certificateStatus(row)}</Badge>
                 </div>
                 <p className="mt-1 break-all text-sm text-muted-foreground">
-                  {row.hostName ? <Link href={`/hosts?hostId=${row.hostId}`} className="text-primary hover:underline">{row.hostName}</Link> : t("主机未知")} · {row.domain}:{row.port}
+                  {row.hostName ? session?.role === "admin"
+                    ? <Link href={`/hosts?hostId=${row.hostId}`} className="text-primary hover:underline">{row.hostName}</Link>
+                    : <button type="button" className="text-primary hover:underline" onClick={() => setVisibleHostId(row.hostId)}>{row.hostName}</button>
+                    : t("主机未知")} · {row.domain}:{row.port}
                 </p>
                 <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                   <span>TCP {checkLabel(row.tcp.status)}</span><span>{t("国内")} {checkLabel(row.domestic.status)}</span>
@@ -241,6 +248,21 @@ export default function HttpsProxy() {
           </ul>}
       </CardContent>
     </Card>
+
+    <Dialog open={visibleHostId !== null} onOpenChange={open => { if (!open) setVisibleHostId(null); }}>
+      <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("主机详情")}</DialogTitle>
+          <DialogDescription>{t("显示当前账号可查看的主机信息。")}</DialogDescription>
+        </DialogHeader>
+        {hostDetails.data ? <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+          <dt>{t("主机名称")}</dt><dd>{hostDetails.data.name}</dd>
+          <dt>{t("状态")}</dt><dd>{t(hostDetails.data.isOnline ? "在线" : "离线")}</dd>
+          <dt>IPv4</dt><dd>{hostDetails.data.ipv4 || "—"}</dd>
+          <dt>{t("Agent 版本")}</dt><dd>{hostDetails.data.agentVersion || t("未上报")}</dd>
+        </dl> : <p className="text-sm text-muted-foreground">{t(hostDetails.isPending ? "正在加载…" : "无权查看或主机已移除")}</p>}
+      </DialogContent>
+    </Dialog>
 
     <Dialog open={creating || !!editing} onOpenChange={open => { if (!open && !busy) { setCreating(false); setEditing(null); setForm(empty); } }}>
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-lg">

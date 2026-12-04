@@ -1,3 +1,5 @@
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 import * as db from "./db";
 import {
   buildSmtpTransportOptions,
@@ -60,13 +62,20 @@ export function parseAdminCopyRecipients(raw: unknown) {
   return { valid: valid.slice(0, MAX_ADMIN_COPY_RECIPIENTS), invalid };
 }
 
-export async function sendMail(payload: MailPayload) {
+export async function sendMail(payload: MailPayload, options?: { ipv4Only?: boolean }) {
   const config = await getEmailConfig();
   if (!config.enabled) return { skipped: true, reason: "email disabled" };
   if (!config.host || !config.from) throw new Error("邮件服务未配置完整");
 
   const nodemailer = (await import("nodemailer")).default;
-  const transporter = nodemailer.createTransport(buildSmtpTransportOptions(config));
+  const transport = buildSmtpTransportOptions(config);
+  let transporter;
+  if (options?.ipv4Only) {
+    if (isIP(config.host) === 6) throw new Error("主机运维邮件需要 IPv4 SMTP 服务");
+    const address = isIP(config.host) === 4 ? config.host : (await withSmtpOperationTimeout(lookup(config.host, { family: 4 }), 8_000)).address;
+    transporter = nodemailer.createTransport({ ...transport, host: address,
+      ...(address !== config.host ? { tls: { servername: config.host } } : {}) });
+  } else transporter = nodemailer.createTransport(transport);
   try {
     const result = await withSmtpOperationTimeout(
       transporter.sendMail({

@@ -65,9 +65,12 @@ export function cloudflareFixture(address, proxy, zoneId, token) {
           if (line === ".") {
             inData = false;
             mail.messages++;
-            const subjectLine = message.split("\n").find(item => item.startsWith("Subject:")) ?? "";
-            const encoded = subjectLine.match(/=\?UTF-8\?B\?([^?]+)\?=/i);
-            const subject = encoded ? Buffer.from(encoded[1], "base64").toString("utf8") : subjectLine;
+            const subjectLine = message.replace(/\n[ \t]+/g, " ").split("\n").find(item => item.startsWith("Subject:")) ?? "";
+            const subject = subjectLine.replace(/\?=\s+(?==\?UTF-8\?)/gi, "?=").replace(/=\?UTF-8\?([BQ])\?([^?]+)\?=/gi, (_, encoding, word) => {
+              if (encoding.toUpperCase() === "B") return Buffer.from(word, "base64").toString("utf8");
+              const bytes = word.replaceAll("_", " ").replace(/=([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+              return Buffer.from(bytes, "latin1").toString("utf8");
+            });
             if (subject.includes("服务器即将到期")) mail.renewal++;
             else if (subject.includes("服务器剩余流量不足")) mail.traffic++;
             else mail.tests++;
