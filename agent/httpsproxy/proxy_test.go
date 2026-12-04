@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -96,7 +97,9 @@ func TestTLSForwardHTTPAndHTTPS(t *testing.T) {
 
 	// Both destinations live on loopback in this fixture. Production uses the
 	// verified numeric public IPv4 dialer, which is exercised separately.
+	var connections atomic.Int32
 	dial := func(ctx context.Context, network, address string) (net.Conn, error) {
+		connections.Add(1)
 		if address != httpTarget.Listener.Addr().String() && address != httpsTarget.Listener.Addr().String() {
 			if strings.HasPrefix(address, "target.fixture.example:") {
 				address = httpsTarget.Listener.Addr().String()
@@ -106,7 +109,11 @@ func TestTLSForwardHTTPAndHTTPS(t *testing.T) {
 		}
 		return (&net.Dialer{}).DialContext(ctx, "tcp4", address)
 	}
-	handler, closeIdle := proxyHandler(sha256.Sum256([]byte(username+":"+password)), dial)
+	meter, err := initTraffic(t.TempDir(), "11111111111111111111111111111111")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, closeIdle := meteredProxyHandler(sha256.Sum256([]byte(username+":"+password)), dial, meter)
 	defer closeIdle()
 	server := httptest.NewUnstartedServer(handler)
 	server.TLS = &tls.Config{Certificates: []tls.Certificate{*proxyCert}, MinVersion: tls.VersionTLS12}
@@ -146,6 +153,12 @@ func TestTLSForwardHTTPAndHTTPS(t *testing.T) {
 			t.Fatalf("request status %d, body %q", resp.StatusCode, body)
 		}
 	}
+	meter.flush(time.Now(), false)
+	before, err := readTraffic(meter.path)
+	if err != nil || before.Total.In == 0 || before.Total.Out <= uint64(len("plain origin")+len("TLS origin")) {
+		t.Fatalf("real proxy payload was not counted: %+v %v", before, err)
+	}
+	beforeRejected := connections.Load()
 	for _, creds := range []*url.Userinfo{nil, url.UserPassword(username, "wrong")} {
 		tr := transport(creds, domain)
 		resp, err := (&http.Client{Transport: tr, Timeout: 5 * time.Second}).Get(httpTarget.URL)
@@ -157,6 +170,9 @@ func TestTLSForwardHTTPAndHTTPS(t *testing.T) {
 		if resp.StatusCode != 407 {
 			t.Fatalf("invalid credentials accepted: %d", resp.StatusCode)
 		}
+	}
+	if connections.Load() != beforeRejected {
+		t.Fatal("rejected credentials reached an upstream target")
 	}
 	badTLS := transport(url.UserPassword(username, password), "other.fixture.example")
 	if _, err := (&http.Client{Transport: badTLS, Timeout: 5 * time.Second}).Get(httpTarget.URL); err == nil {

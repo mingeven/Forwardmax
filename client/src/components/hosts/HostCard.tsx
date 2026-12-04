@@ -19,6 +19,7 @@ import {
   Activity,
   ArrowDownToLine,
   ArrowUpFromLine,
+  ChartNoAxesCombined,
   Clock,
   Cpu,
   Download,
@@ -358,47 +359,21 @@ export default function HostCard({
     translateText("上行 {0}", [systemTrafficOutLabel]),
     translateText("合计 {0}", [formatOptionalBytes(systemNetworkTotal)]),
   ].join("\n");
-  const renderTrafficRow = (Icon: typeof ArrowDownToLine, value: string) => (
-    <div className="flex min-w-0 items-center justify-between gap-2 text-xs">
-      <span className="inline-flex shrink-0 items-center text-muted-foreground">
-        <Icon className="h-3 w-3 shrink-0" />
-      </span>
-      <span className="min-w-0 truncate text-right font-medium tabular-nums" title={value}>{value}</span>
-    </div>
-  );
-  const renderTrafficColumn = ({
-    label,
-    inValue,
-    outValue,
-    title,
-    className = "",
-  }: {
-    label: string;
-    inValue: string;
-    outValue: string;
-    title: string;
-    className?: string;
-  }) => (
-    <div className={`min-w-0 ${className}`} title={title}>
-      <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-        <Activity className="h-3 w-3 shrink-0" />
-        <span className="min-w-0 truncate">{label}</span>
-      </div>
-      <div className={compact ? "mt-1.5 space-y-1" : "mt-2 space-y-1.5"}>
-        {renderTrafficRow(ArrowDownToLine, inValue)}
-        {renderTrafficRow(ArrowUpFromLine, outValue)}
-      </div>
+  const renderTrafficPair = (label: string, inValue: string, outValue: string, title: string, strong = false) => (
+    <div className={cn("grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 text-xs", strong && "font-semibold")} title={title}>
+      <span className="text-muted-foreground">{label}</span>
+      <span className="flex min-w-0 items-center justify-end gap-1 tabular-nums"><ArrowDownToLine className="h-3 w-3 shrink-0" aria-label={translateText("入向")} /><span className="truncate">{inValue}</span></span>
+      <span className="flex min-w-0 items-center justify-end gap-1 tabular-nums"><ArrowUpFromLine className="h-3 w-3 shrink-0" aria-label={translateText("出向")} /><span className="truncate">{outValue}</span></span>
     </div>
   );
   const renderTrafficSplitBox = () => (
-    <div className={`pearl-readout rounded-xl border px-2.5 py-2 ${trafficPanelClass}`}>
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1fr)] divide-x divide-border/40">
-        {renderTrafficColumn({ label: translateText("当前"), inValue: currentTrafficInLabel, outValue: currentTrafficOutLabel, title: currentTrafficTitle, className: "pr-2" })}
-        {onViewBandwidth && <button type="button" className="self-center rounded px-1 text-xs text-primary hover:underline"
-          onClick={() => onViewBandwidth(host)}>{translateText("带宽详情")}</button>}
-        {renderTrafficColumn({ label: translateText("累计"), inValue: systemTrafficInLabel, outValue: systemTrafficOutLabel, title: systemTrafficTitle, className: "pl-2" })}
-      </div>
-    </div>
+    <section aria-label={translateText("网络流量")} className={`pearl-readout space-y-1 rounded-xl border px-2.5 py-2 ${trafficPanelClass}`}>
+      <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground"><Activity className="h-3 w-3" />{translateText("网络流量")}</div>
+      {renderTrafficPair(translateText("实时"), currentTrafficInLabel, currentTrafficOutLabel, currentTrafficTitle, true)}
+      {renderTrafficPair(translateText("累计"), systemTrafficInLabel, systemTrafficOutLabel, systemTrafficTitle)}
+      {onViewBandwidth && <Button type="button" variant="ghost" size="sm" className="h-6 px-1 text-xs text-primary"
+        onClick={() => onViewBandwidth(host)}><ChartNoAxesCombined className="h-3 w-3" />{translateText("查看带宽详情")}</Button>}
+    </section>
   );
   const remainingTimeLabel = formatRemainingTime(host.purchasedAt, host.stoppedAt);
   const hostName = String(host.name || "-").trim() || "-";

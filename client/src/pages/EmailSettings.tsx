@@ -34,6 +34,15 @@ export function EmailSettingsContent() {
   const utils = trpc.useUtils();
   const { data: settings, isLoading } = trpc.system.getSettings.useQuery();
   const email = settings?.email;
+  const { data: operations } = trpc.system.hostOperationsEmail.useQuery();
+  const [operationsRecipients, setOperationsRecipients] = useState("");
+  const saveOperations = trpc.system.saveHostOperationsEmail.useMutation({
+    onSuccess: () => { void utils.system.hostOperationsEmail.invalidate(); toast.success(translateText("运维收件邮箱已保存")); },
+    onError: error => toast.error(error.message),
+  });
+  useEffect(() => {
+    if (operations?.canConfigure) setOperationsRecipients(operations.recipients.join(", "));
+  }, [operations]);
   const [form, setForm] = useState({
     enabled: false,
     host: "",
@@ -335,6 +344,20 @@ export function EmailSettingsContent() {
           </div>
         </CardContent>
       </Card>
+
+      {operations?.canConfigure && <Card className="border-border/40 bg-card/60">
+        <CardHeader><CardTitle className="text-base">{translateText("主机运维邮件")}</CardTitle>
+          <CardDescription>{translateText("仅填写有权查看主机运维信息的收件人。多个地址请用逗号分隔。此处适用于所有启用邮件提醒的主机。")}</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Badge variant="outline">{translateText(operations.smtpReady ? "SMTP 已配置" : "SMTP 未配置")}</Badge>
+          <Label className="block" htmlFor="host-operations-email">{translateText("默认运维收件邮箱")}</Label>
+          <Input id="host-operations-email" value={operationsRecipients} onChange={e => setOperationsRecipients(e.target.value)} />
+          <AsyncButton pending={saveOperations.isPending} onClick={() => saveOperations.mutate({ recipients: operationsRecipients })}>
+            {translateText("保存运维收件邮箱")}
+          </AsyncButton>
+        </CardContent>
+      </Card>}
 
       <Card className="border-border/40 bg-card/60 backdrop-blur-md">
         <CardHeader>

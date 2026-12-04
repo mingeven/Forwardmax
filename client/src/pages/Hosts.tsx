@@ -573,6 +573,8 @@ type HostFormData = {
   billingDay: number;
   expiryHandling: HostExpiryAction;
   hostStatusNotifyEnabled: boolean;
+  emailTrafficAlertEnabled: boolean;
+  emailRenewalReminderEnabled: boolean;
   telegramTrafficAlertEnabled: boolean;
   trafficAlertThresholdPercent: number;
   telegramRenewalReminderEnabled: boolean;
@@ -617,6 +619,8 @@ const defaultFormData: HostFormData = {
   billingDay: 1,
   expiryHandling: "none",
   hostStatusNotifyEnabled: true,
+  emailTrafficAlertEnabled: false,
+  emailRenewalReminderEnabled: false,
   telegramTrafficAlertEnabled: false,
   trafficAlertThresholdPercent: 20,
   telegramRenewalReminderEnabled: false,
@@ -1378,7 +1382,7 @@ function HostsContent() {
   const ddnsProviderEnabled = Boolean(systemSettings?.ddns?.enabled && systemSettings?.ddns?.provider && systemSettings.ddns.provider !== "disabled");
   const notificationConfig = systemSettings?.notificationChannel === "discord" ? systemSettings.discord : systemSettings?.telegram;
   const telegramBotReady = Boolean(notificationConfig?.enabled && notificationConfig?.configured);
-  const telegramBotSettingsLoaded = Boolean(systemSettings?.telegram);
+  const { data: hostEmail } = trpc.system.hostOperationsEmail.useQuery(undefined, { enabled: user?.role === "admin" });
   const upgradingHosts = useRef<Map<number, string | null>>(new Map());
 
   const [showDialog, setShowDialog] = useState(false);
@@ -1547,18 +1551,6 @@ function HostsContent() {
   const lastAgentUpdateCheck = useRef(0);
   const [form, setForm] = useState<HostFormData>(defaultFormData);
   const watchMetricsMutation = trpc.hosts.watchMetrics.useMutation();
-
-  useEffect(() => {
-    if (!telegramBotSettingsLoaded || telegramBotReady) return;
-    setForm((current) => {
-      if (!current.telegramTrafficAlertEnabled && !current.telegramRenewalReminderEnabled) return current;
-      return {
-        ...current,
-        telegramTrafficAlertEnabled: false,
-        telegramRenewalReminderEnabled: false,
-      };
-    });
-  }, [telegramBotSettingsLoaded, telegramBotReady]);
 
   const handleViewModeChange = (mode: HostViewMode) => {
     setViewMode((current) => {
@@ -1761,9 +1753,11 @@ function HostsContent() {
       billingDay: clampBillingDay(host.billingDay),
       expiryHandling: normalizeHostExpiryAction(host.expiryHandling),
       hostStatusNotifyEnabled: host.hostStatusNotifyEnabled ?? true,
-      telegramTrafficAlertEnabled: (!telegramBotSettingsLoaded || telegramBotReady) && !!host.telegramTrafficAlertEnabled,
+      emailTrafficAlertEnabled: !!host.emailTrafficAlertEnabled,
+      emailRenewalReminderEnabled: !!host.emailRenewalReminderEnabled,
+      telegramTrafficAlertEnabled: !!host.telegramTrafficAlertEnabled,
       trafficAlertThresholdPercent: clampTrafficAlertThresholdPercent(host.trafficAlertThresholdPercent),
-      telegramRenewalReminderEnabled: (!telegramBotSettingsLoaded || telegramBotReady) && !!host.telegramRenewalReminderEnabled,
+      telegramRenewalReminderEnabled: !!host.telegramRenewalReminderEnabled,
       renewalReminderDays: clampRenewalReminderDays(host.renewalReminderDays),
       trafficAutoReset: !!host.trafficAutoReset,
       trafficResetDay: clampMonthlyResetDay(host.trafficResetDay || 1),
@@ -1897,7 +1891,6 @@ function HostsContent() {
       return;
     }
     const renewalReminderDays = clampRenewalReminderDays(form.renewalReminderDays);
-    const canSaveTelegramReminder = telegramBotSettingsLoaded ? telegramBotReady : true;
     const trafficConfigPayload = user?.role === "admin"
       ? {
           agentPanelUrlEnabled: form.agentPanelUrlEnabled,
@@ -1916,9 +1909,11 @@ function HostsContent() {
           billingDay: clampBillingDay(form.billingDay),
           expiryHandling: normalizeHostExpiryAction(form.expiryHandling),
           hostStatusNotifyEnabled: form.hostStatusNotifyEnabled,
-          telegramTrafficAlertEnabled: canSaveTelegramReminder && form.telegramTrafficAlertEnabled,
+          emailTrafficAlertEnabled: form.emailTrafficAlertEnabled,
+          emailRenewalReminderEnabled: form.emailRenewalReminderEnabled,
+          telegramTrafficAlertEnabled: form.telegramTrafficAlertEnabled,
           trafficAlertThresholdPercent,
-          telegramRenewalReminderEnabled: canSaveTelegramReminder && form.telegramRenewalReminderEnabled,
+          telegramRenewalReminderEnabled: form.telegramRenewalReminderEnabled,
           renewalReminderDays,
           trafficAutoReset: form.trafficAutoReset,
           trafficResetDay: clampMonthlyResetDay(form.trafficResetDay),
@@ -2303,15 +2298,19 @@ function HostsContent() {
       case "network": {
         const bandwidth = metric?.bandwidth;
         const status = host.isOnline ? bandwidth?.status : "offline";
-        return <button type="button" className="w-full rounded text-left hover:bg-muted/40" onClick={() => setBandwidthHost(host)}
-          aria-label={translateText("带宽详情")}>
+        return <div className="space-y-1">
+          <span className="sr-only">{translateText("实时带宽")}</span>
           <HostListFlowPair inValue={formatLiveMbps(host.isOnline ? bandwidth?.rx : null, status)}
             outValue={formatLiveMbps(host.isOnline ? bandwidth?.tx : null, status)}
             inTitle={[translateText("实时入向"), bandwidth?.interface,
               bandwidth?.capacity.rx.usedPercent != null ? translateText("占用 {0}%", [bandwidth.capacity.rx.usedPercent.toFixed(1)]) : ""].filter(Boolean).join(" · ")}
             outTitle={[translateText("实时出向"), bandwidth?.interface,
               bandwidth?.capacity.tx.usedPercent != null ? translateText("占用 {0}%", [bandwidth.capacity.tx.usedPercent.toFixed(1)]) : ""].filter(Boolean).join(" · ")} />
-        </button>;
+          <HostListFlowPair inValue={formatOptionalBytes(metric?.networkIn)} outValue={formatOptionalBytes(metric?.networkOut)}
+            inTitle={translateText("累计入向")} outTitle={translateText("累计出向")} />
+          <Button type="button" variant="ghost" size="sm" className="h-auto px-0 py-0.5 text-xs text-primary"
+            onClick={() => setBandwidthHost(host)}>{translateText("查看带宽详情")}</Button>
+        </div>;
       }
       case "system": return <HostListFlowPair inValue={formatOptionalBytes(metric?.networkIn)} outValue={formatOptionalBytes(metric?.networkOut)} inTitle={systemNetworkTotalTitle(metric)} outTitle={systemNetworkTotalTitle(metric)} />;
       case "actions": return <HostActionButtons
@@ -3390,6 +3389,9 @@ function HostsContent() {
                         <HostStatusNotificationSetting checked={form.hostStatusNotifyEnabled} onChange={(checked) => setForm({ ...form, hostStatusNotifyEnabled: checked })} />
                       </div>
                       <HostReminderSettings channelReady={telegramBotReady}
+                        emailReady={!!hostEmail?.ready} trafficEmailEnabled={form.emailTrafficAlertEnabled} renewalEmailEnabled={form.emailRenewalReminderEnabled}
+                        onTrafficEmailChange={checked => setForm({ ...form, emailTrafficAlertEnabled: checked })}
+                        onRenewalEmailChange={checked => setForm({ ...form, emailRenewalReminderEnabled: checked })}
                         trafficEnabled={form.telegramTrafficAlertEnabled} trafficPercent={form.trafficAlertThresholdPercent}
                         renewalEnabled={form.telegramRenewalReminderEnabled} renewalDays={form.renewalReminderDays}
                         onTrafficEnabledChange={checked => setForm({ ...form, telegramTrafficAlertEnabled: checked })}

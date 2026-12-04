@@ -305,6 +305,8 @@ export const hosts = table("hosts", {
   trafficShutdownTriggered: boolean("trafficShutdownTriggered").notNull().default(false),
   hostStatusNotifyEnabled: boolean("hostStatusNotifyEnabled").notNull().default(true),
   resourceAlertConfig: text("resourceAlertConfig"),
+  emailTrafficAlertEnabled: boolean("emailTrafficAlertEnabled").notNull().default(false),
+  emailRenewalReminderEnabled: boolean("emailRenewalReminderEnabled").notNull().default(false),
   telegramTrafficAlertEnabled: boolean("telegramTrafficAlertEnabled").notNull().default(false),
   trafficAlertThresholdPercent: int("trafficAlertThresholdPercent").notNull().default(20),
   telegramRenewalReminderEnabled: boolean("telegramRenewalReminderEnabled").notNull().default(false),

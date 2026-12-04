@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { domainToASCII } from "node:url";
 import * as db from "./db";
+import { requestCloudflare, cloudflareRecordsUrl } from "./cloudflareDns";
 import { withKeyedTaskLock } from "./keyedTaskLock";
 
 export type DdnsProvider = "disabled" | "cloudflare" | "webhook" | "huaweicloud" | "aliyun" | "tencentcloud";
@@ -254,7 +255,7 @@ async function resolveCloudflareZoneId(input: {
   const candidates = cloudflareZoneCandidates(input.domain);
   for (const candidate of candidates) {
     const query = new URLSearchParams({ name: candidate, status: "active", per_page: "50" });
-    const resp = await fetch(`https://api.cloudflare.com/client/v4/zones?${query.toString()}`, { headers });
+    const resp = await requestCloudflare(`https://api.cloudflare.com/client/v4/zones?${query.toString()}`, { headers });
     const body = await readJson(resp, "Cloudflare 查询 Zone 失败");
     if (body?.success === false) {
       throw new Error(extractJsonError(body, "Cloudflare 查询 Zone 失败"));
@@ -280,10 +281,10 @@ async function updateCloudflare(input: {
     "Content-Type": "application/json",
   };
   const zoneId = await resolveCloudflareZoneId(input);
-  const base = `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(zoneId)}/dns_records`;
+  const base = cloudflareRecordsUrl(zoneId);
   const recordName = normalizeDnsName(input.domain);
   const query = new URLSearchParams({ type: input.recordType, name: recordName, per_page: "50" });
-  const findResp = await fetch(`${base}?${query.toString()}`, { headers });
+  const findResp = await requestCloudflare(`${base}?${query.toString()}`, { headers });
   const findBody = await readJson(findResp, "Cloudflare 查询记录失败");
   if (findBody?.success === false) {
     throw new Error(extractJsonError(findBody, "Cloudflare 查询记录失败"));
@@ -301,7 +302,7 @@ async function updateCloudflare(input: {
     proxied: !!record?.proxied,
   };
   if (typeof record?.comment === "string" && record.comment) payload.comment = record.comment;
-  const resp = await fetch(record?.id ? `${base}/${encodeURIComponent(String(record.id))}` : base, {
+  const resp = await requestCloudflare(record?.id ? `${base}/${encodeURIComponent(String(record.id))}` : base, {
     method: record?.id ? "PUT" : "POST",
     headers,
     body: JSON.stringify(payload),
@@ -715,11 +716,11 @@ async function updateCloudflareValues(input: {
     "Content-Type": "application/json",
   };
   const zoneId = await resolveCloudflareZoneId(input);
-  const base = "https://api.cloudflare.com/client/v4/zones/" + encodeURIComponent(zoneId) + "/dns_records";
+  const base = cloudflareRecordsUrl(zoneId);
   const recordName = normalizeDnsName(input.domain);
   const recordType = input.recordType.toUpperCase();
   const query = new URLSearchParams({ type: recordType, name: recordName, per_page: "100" });
-  const findResp = await fetch(base + "?" + query.toString(), { headers });
+  const findResp = await requestCloudflare(base + "?" + query.toString(), { headers });
   const findBody = await readJson(findResp, "Cloudflare 查询记录失败");
   if (findBody?.success === false) throw new Error(extractJsonError(findBody, "Cloudflare 查询记录失败"));
 
@@ -745,7 +746,7 @@ async function updateCloudflareValues(input: {
 
   for (const change of plan.updates) {
     const id = String((change.record as any)?.id || "");
-    const resp = await fetch(base + "/" + encodeURIComponent(id), {
+    const resp = await requestCloudflare(base + "/" + encodeURIComponent(id), {
       method: "PUT",
       headers,
       body: JSON.stringify(payloadFor(change.value, change.record)),
@@ -756,14 +757,14 @@ async function updateCloudflareValues(input: {
 
   for (const value of plan.creates) {
     const payload = payloadFor(value);
-    const resp = await fetch(base, { method: "POST", headers, body: JSON.stringify(payload) });
+    const resp = await requestCloudflare(base, { method: "POST", headers, body: JSON.stringify(payload) });
     const body = await readJson(resp, "Cloudflare 创建记录失败");
     if (body?.success === false) throw new Error(extractJsonError(body, "Cloudflare 创建记录失败"));
   }
 
   for (const record of plan.removals) {
     const id = String((record as any)?.id || "");
-    const resp = await fetch(base + "/" + encodeURIComponent(id), { method: "DELETE", headers });
+    const resp = await requestCloudflare(base + "/" + encodeURIComponent(id), { method: "DELETE", headers });
     const body = await readJson(resp, "Cloudflare 删除记录失败");
     if (body?.success === false) throw new Error(extractJsonError(body, "Cloudflare 删除记录失败"));
   }

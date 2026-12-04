@@ -140,6 +140,10 @@ func removeHopHeaders(headers http.Header) {
 }
 
 func proxyHandler(digest [32]byte, dial func(context.Context, string, string) (net.Conn, error)) (http.Handler, func()) {
+	return meteredProxyHandler(digest, dial, nil)
+}
+
+func meteredProxyHandler(digest [32]byte, dial func(context.Context, string, string) (net.Conn, error), meter *trafficMeter) (http.Handler, func()) {
 	transport := &http.Transport{
 		DialContext: dial, MaxIdleConns: 16, MaxIdleConnsPerHost: 2,
 		IdleConnTimeout: 20 * time.Second, ResponseHeaderTimeout: 10 * time.Second,
@@ -163,7 +167,7 @@ func proxyHandler(digest [32]byte, dial func(context.Context, string, string) (n
 			return
 		}
 		if r.Method == http.MethodConnect {
-			connect(w, r, dial)
+			connect(w, r, dial, meter)
 			return
 		}
 		if !r.URL.IsAbs() || r.URL.Scheme != "http" || r.URL.User != nil || r.URL.Hostname() == "" || r.URL.Opaque != "" {
@@ -173,6 +177,9 @@ func proxyHandler(digest [32]byte, dial func(context.Context, string, string) (n
 		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 		defer cancel()
 		out := r.Clone(ctx)
+		if out.Body != nil && out.Body != http.NoBody && meter != nil {
+			out.Body = meteredBody{out.Body, meter}
+		}
 		out.RequestURI = ""
 		out.Host = r.URL.Host
 		out.Header = r.Header.Clone()
@@ -191,14 +198,14 @@ func proxyHandler(digest [32]byte, dial func(context.Context, string, string) (n
 			w.Header()[name] = values
 		}
 		w.WriteHeader(res.StatusCode)
-		if _, err := io.Copy(w, res.Body); err != nil {
+		if _, err := io.Copy(meteredWriter{Writer: w, meter: meter}, res.Body); err != nil {
 			panic(http.ErrAbortHandler)
 		}
 	})
 	return handler, transport.CloseIdleConnections
 }
 
-func connect(w http.ResponseWriter, r *http.Request, dial func(context.Context, string, string) (net.Conn, error)) {
+func connect(w http.ResponseWriter, r *http.Request, dial func(context.Context, string, string) (net.Conn, error), meter *trafficMeter) {
 	host, port, err := net.SplitHostPort(r.RequestURI)
 	n, portErr := strconv.Atoi(port)
 	if err != nil || portErr != nil || n < 1 || n > 65535 || host == "" || r.URL.User != nil ||
@@ -229,13 +236,13 @@ func connect(w http.ResponseWriter, r *http.Request, dial func(context.Context, 
 	}
 	done := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(upstream, buffer)
+		_, _ = io.Copy(meteredWriter{Writer: upstream, meter: meter, in: true}, buffer)
 		if conn, ok := upstream.(*net.TCPConn); ok {
 			_ = conn.CloseWrite()
 		}
 		close(done)
 	}()
-	_, _ = io.Copy(client, upstream)
+	_, _ = io.Copy(meteredWriter{Writer: client, meter: meter}, upstream)
 	_ = client.SetReadDeadline(time.Now())
 	_ = upstream.SetWriteDeadline(time.Now())
 	<-done

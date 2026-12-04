@@ -39,7 +39,7 @@ import (
 	"os/signal"
 )
 
-var Version = "2.2.224"
+var Version = "2.2.225"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -4256,6 +4256,10 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 	}
 	if httpsProxyManager != nil && strings.HasPrefix(currentPanelURL(cfg), "https://") {
 		payload["httpsProxyVersion"] = 1
+		payload["httpsProxyTrafficVersion"] = 1
+		if traffic := httpsProxyManager.TrafficSnapshot(); len(traffic) > 0 {
+			payload["httpsProxyTraffic"] = traffic
+		}
 		reports, check := httpsProxyManager.Snapshot()
 		if len(reports) > 0 || check != nil {
 			payload["httpsProxyReports"], payload["httpsProxyCheck"] = reports, check

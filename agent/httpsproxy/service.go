@@ -64,6 +64,30 @@ func Serve(ctx context.Context, dir string) error {
 	if err != nil || config.State != "enabled" {
 		return errors.New("invalid HTTPS proxy configuration")
 	}
+	// Accounting failure must not stop an already configured proxy.
+	meter, _ := initTraffic(dir, config.ID)
+	if meter != nil {
+		flushDone := make(chan struct{})
+		stopFlush := make(chan struct{})
+		go func() {
+			defer close(flushDone)
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case now := <-ticker.C:
+					meter.flush(now, false)
+				case <-stopFlush:
+					return
+				}
+			}
+		}()
+		defer func() {
+			close(stopFlush)
+			<-flushDone
+			meter.flush(time.Now(), true)
+		}()
+	}
 	report := Report{ID: config.ID, Revision: config.Revision, Phase: "config"}
 	save := func() { _ = writeJSON(filepath.Join(dir, "status.json"), report) }
 	listener, err := net.Listen("tcp4", "0.0.0.0:"+portString(config.Port))
@@ -77,7 +101,7 @@ func Serve(ctx context.Context, dir string) error {
 	var current, challenge atomic.Pointer[tls.Certificate]
 	parsed, _ := netip.ParseAddr(config.PublicIP)
 	digest, _ := hex.DecodeString(config.AuthDigest)
-	handler, closeIdle := proxyHandler([32]byte(digest), targetDial(parsed))
+	handler, closeIdle := meteredProxyHandler([32]byte(digest), targetDial(parsed), meter)
 	defer closeIdle()
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 8 * time.Second, IdleTimeout: 45 * time.Second,
 		MaxHeaderBytes: 32 << 10, TLSConfig: &tls.Config{MinVersion: tls.VersionTLS12,

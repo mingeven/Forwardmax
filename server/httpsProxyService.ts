@@ -9,13 +9,20 @@ import { executeRaw, queryRaw } from "./dbRuntime";
 import { quoteIdentifier as q } from "./dbCompat";
 import * as db from "./db";
 import { isHostStatusOnline } from "./hostStatusNotifier";
-import { publicProxyIPv4, verifyHttpsProxy } from "./httpsProxyProbe";
+import { publicProxyIPv4, tcpProxyStatus, tlsProxyStatus, verifyHttpsProxy } from "./httpsProxyProbe";
 import { setBoundedMapValue } from "./boundedCache";
+import { withKeyedTaskLock } from "./keyedTaskLock";
+import { ingestProxyTraffic, proxyTrafficCapability } from "./httpsProxyTraffic";
+import { canUseProxyDomains, CloudflareDnsError, ensureProxyDns, removeProxyDns } from "./httpsProxyDomains";
 
 export type ProxyActor = { id: number; role: string };
 export type ProxyCredentials = { username: string; password: string };
 export type ProxyNode = {
   resourceKey: string; userId: number; hostId: number; name: string; domain: string; port: number; publicIp: string;
+  tcpStatus: string | null; tcpAt: number | null; tlsStatus: string | null; tlsAt: number | null;
+  domesticProbeId: number | null; domesticProbeAssignedAt: number | null;
+  platformDomainId: number | null; dnsRecordId: string | null; dnsState: string | null;
+  dnsError: string | null; dnsRetryAt: number | null;
   credential: string; environment: "production" | "staging"; state: "enabled" | "stopped" | "deleting";
   allowHttp: boolean | number; allowTls: boolean | number; revision: number; localPhase: string | null; lastError: string | null; challengeMethod: string | null;
   certificateExpiry: number | null; checkRevision: number | null; lastCheckedAt: number | null;
@@ -141,6 +148,59 @@ export async function ownedProxy(actor: ProxyActor, id: string) {
   return node;
 }
 
+export function scheduleProxyDns(id: string, retry = false) {
+  return withKeyedTaskLock(`https-proxy:${id}`, async () => {
+    const [node] = await proxyRows(`WHERE ${q("resourceKey")}=?`, [id]);
+    if (!node?.platformDomainId) return;
+    const now = Math.floor(Date.now() / 1000);
+    const cleanup = node.state === "deleting" && node.localPhase === "deleted";
+    const waiting = node.state === "enabled" && node.dnsState === "pending";
+    if (!cleanup && !waiting) return;
+    if (!retry && (node.dnsRetryAt === null || Number(node.dnsRetryAt) > now)) return;
+    try {
+      if (cleanup) {
+        await removeProxyDns(node);
+        await executeRaw(`DELETE FROM ${q("https_proxies")} WHERE ${q("resourceKey")}=? AND ${q("state")}=?`, [id, "deleting"]);
+        console.info(`[HttpsProxyDns] removed resource=${id}`);
+      } else {
+        const current = await db.getHostById(Number(node.hostId));
+        if (!current || proxyHostIPv4(current) !== node.publicIp) throw new CloudflareDnsError("dns_a_mismatch");
+        const owner = await db.getUserById(Number(node.userId));
+        if (!owner || owner.accountEnabled === false) throw new CloudflareDnsError("platform_domain_unauthorized");
+        if (!node.dnsRecordId) {
+          if (!await canUseProxyDomains(owner)) throw new CloudflareDnsError("platform_domain_unauthorized");
+          // DNS Only provisioning happens only on a durable, globally reserved proxy row.
+          const record = await ensureProxyDns(node);
+          await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("dnsRecordId")}=? WHERE ${q("resourceKey")}=?`, [record, id]);
+        } else if (retry) {
+          await ensureProxyDns(node);
+        }
+        const result = await proxyPreflight(owner, {
+          hostId: Number(node.hostId), domain: node.domain, port: Number(node.port),
+        }, true);
+        if (result.error || !result.method) throw new CloudflareDnsError(result.error ?? "agent_unavailable");
+        await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("dnsState")}=?, ${q("dnsError")}=NULL, ${q("dnsRetryAt")}=NULL,
+          ${q("localPhase")}=NULL, ${q("challengeMethod")}=?, ${q("allowHttp")}=?, ${q("allowTls")}=? WHERE ${q("resourceKey")}=?`,
+          ["ready", result.method, result.allowHttp, result.allowTls, id]);
+      }
+      invalidateProxyHosts();
+    } catch (error) {
+      const code = error instanceof CloudflareDnsError ? error.code : "dns_provision_failed";
+      if (node.dnsError !== code) console.warn(`[HttpsProxyDns] resource=${id} cleanup=${cleanup} status=${code}`);
+      const automatic = ["dns_a_missing", "dns_a_mismatch", "dns_lookup", "agent_unavailable", "cloudflare_unreachable"].includes(code);
+      await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("dnsError")}=?, ${q("dnsRetryAt")}=? WHERE ${q("resourceKey")}=?`,
+        [code, automatic ? now + 60 : null, id]);
+    }
+  });
+}
+
+export async function runProxyDomainMaintenance() {
+  const rows = await proxyRows(`WHERE ${q("platformDomainId")} IS NOT NULL AND ${q("dnsRetryAt")} <= ?
+    AND ((${q("state")}=? AND ${q("dnsState")} = ?) OR (${q("state")}=? AND ${q("localPhase")}=?))
+    ORDER BY ${q("dnsRetryAt")} LIMIT 4`, [Math.floor(Date.now() / 1000), "enabled", "pending", "deleting", "deleted"]);
+  await Promise.all(rows.map(node => scheduleProxyDns(node.resourceKey)));
+}
+
 let configuredHosts: { expires: number; ids: Set<number> } | undefined;
 let loadingHosts: Promise<Set<number>> | undefined;
 export function invalidateProxyHosts() { configuredHosts = undefined; }
@@ -159,6 +219,46 @@ async function proxyHostIds() {
 }
 
 const checking = new Map<string, Promise<{ ip: string | null; error: string | null }>>();
+const connectivityChecks = new Map<string, Promise<{ tcp: string; tls: string | null }>>();
+export function checkProxyConnectivity(node: ProxyNode, verifyTls: boolean) {
+  const pending = connectivityChecks.get(node.resourceKey);
+  if (pending) return pending;
+  if (connectivityChecks.size >= 16) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "连通性检测繁忙，请稍后重试。" });
+  const work = (async () => {
+    const dns = await proxyDNS(node.domain, node.publicIp);
+    const tcp = dns.error ? "dns_error" : await tcpProxyStatus(node.publicIp, Number(node.port));
+    const tls = tcp === "ok" && verifyTls ? await tlsProxyStatus(node) : null;
+    const now = Math.floor(Date.now() / 1000);
+    await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("tcpStatus")}=?, ${q("tcpAt")}=?,
+      ${q("tlsStatus")}=COALESCE(?, ${q("tlsStatus")}), ${q("tlsAt")}=COALESCE(?, ${q("tlsAt")})
+      WHERE ${q("resourceKey")}=? AND ${q("revision")}=? AND ${q("state")}=?`,
+      [tcp, now, tls, tls ? now : null, node.resourceKey, node.revision, "enabled"]);
+    return { tcp, tls };
+  })().finally(() => connectivityChecks.delete(node.resourceKey));
+  connectivityChecks.set(node.resourceKey, work);
+  return work;
+}
+
+export async function runProxyConnectivityChecks() {
+  const now = Math.floor(Date.now() / 1000);
+  const online = [...capability.keys()].filter(id => proxyAgentAvailable(id));
+  if (!online.length) return;
+  const rows = [];
+  for (let offset = 0; offset < online.length; offset += 400) {
+    const scoped = online.slice(offset, offset + 400);
+    rows.push(...await proxyRows(`WHERE ${q("state")}=? AND ${q("localPhase")} IN ('listening','certificate','failed')
+      AND ${q("hostId")} IN (${scoped.map(() => "?").join(",")})
+      AND (${q("tcpAt")} IS NULL OR ${q("tcpAt")} <= ?) ORDER BY COALESCE(${q("tcpAt")},0) LIMIT 12`,
+      ["enabled", ...scoped, now - 300]));
+  }
+  rows.sort((a, b) => Number(a.tcpAt) - Number(b.tcpAt));
+  await Promise.allSettled(rows.slice(0, 12).map(async node => {
+    const tls = now - Number(node.tlsAt) >= 1800;
+    const status = await checkProxyConnectivity(node, tls);
+    if (status.tls === "ok" && now - Number(node.lastCheckedAt) >= 3600) await checkProxy(node);
+  }));
+}
+
 export function checkProxy(node: ProxyNode) {
   const key = node.resourceKey + ":" + node.revision;
   const existing = checking.get(key);
@@ -196,6 +296,7 @@ const reportSchema = z.object({
 export async function proxyAgentPresence(hostId: number, body: any) {
   if (body?.httpsProxyVersion !== 1) return undefined;
   setBoundedMapValue(capability, hostId, Date.now(), 10_000);
+  proxyTrafficCapability(hostId, body.httpsProxyTrafficVersion === 1);
   const pending = pendingChecks.get(hostId);
   const reply = checkSchema.safeParse(body.httpsProxyCheck);
   if (pending && reply.success && reply.data.id === pending.id) pending.finish(reply.data);
@@ -206,8 +307,12 @@ export async function proxyAgentPresence(hostId: number, body: any) {
   const parsed = z.array(reportSchema).max(2 * HTTPS_PROXY_MAX_PER_HOST).safeParse(body.httpsProxyReports ?? []);
   const reports = new Map(parsed.success ? parsed.data.map(report => [report.id, report]) : []);
   const rows = await proxyRows(`WHERE ${q("hostId")} = ? ORDER BY ${q("id")} LIMIT ${HTTPS_PROXY_MAX_PER_HOST}`, [hostId]);
+  if (body.httpsProxyTrafficVersion === 1 && body.httpsProxyTraffic !== undefined) {
+    await ingestProxyTraffic(new Set(rows.map(row => row.resourceKey)), body.httpsProxyTraffic).catch(() => {});
+  }
   const changes = [];
   for (const row of rows) {
+    if (row.localPhase === "deleted" || (row.platformDomainId && row.dnsState !== "ready" && row.state !== "deleting")) continue;
     const report = reports.get(row.resourceKey);
     if (!report || report.revision !== Number(row.revision) || report.error === "state_write_failed") {
       if (row.state === "deleting") {
@@ -227,8 +332,13 @@ export async function proxyAgentPresence(hostId: number, body: any) {
       continue;
     }
     if (row.state === "deleting" && report.phase === "deleted") {
-      await executeRaw(`DELETE FROM ${q("https_proxies")} WHERE ${q("resourceKey")} = ? AND ${q("revision")} = ?`, [row.resourceKey, row.revision]);
-      invalidateProxyHosts();
+      if (row.platformDomainId) {
+        await executeRaw(`UPDATE ${q("https_proxies")} SET ${q("localPhase")}=?, ${q("dnsRetryAt")}=? WHERE ${q("resourceKey")}=? AND ${q("revision")}=? `,
+          ["deleted", Math.floor(Date.now() / 1000), row.resourceKey, row.revision]);
+      } else {
+        await executeRaw(`DELETE FROM ${q("https_proxies")} WHERE ${q("resourceKey")} = ? AND ${q("revision")} = ?`, [row.resourceKey, row.revision]);
+        invalidateProxyHosts();
+      }
       continue;
     }
     const expiry = report.expiresAt ?? null;

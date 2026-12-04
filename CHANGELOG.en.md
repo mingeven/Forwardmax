@@ -2,6 +2,15 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.322] - 2026-12-04
+
+### Managed HTTPS proxies
+
+- Add Cloudflare-managed domains and permissions, per-proxy usage, and IPv4 connectivity status.
+- Consolidate host traffic display and add independent SMTP renewal and traffic alerts.
+- Basic HTTPS proxies work with Agent `v2.2.224`. Proxy usage requires `v2.2.225`.
+- ForwardX FXP runtime: `v2.2.125`.
+
 ## [2.3.321] - 2026-12-03
 
 - HTTPS proxy details can copy a v2rayN share link and a standard HTTPS link.

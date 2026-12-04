@@ -4,6 +4,8 @@ import { pushAgentRefresh } from "./agentEvents";
 import { reconcileRuleLimits } from "./ruleLimits";
 import { appendPanelLog } from "./_core/panelLogger";
 import { parseSelfTestMeta } from "./agentRouteUtils";
+import { runProxyConnectivityChecks, runProxyDomainMaintenance } from "./httpsProxyService";
+import { runHostEmailReminders } from "./hostEmailReminders";
 import { runEmailReminderSweep } from "./emailReminders";
 import { sendUserNotification, notificationRecipientId } from "./notifications";
 import { notificationSettings } from "./notificationSettings";
@@ -663,6 +665,9 @@ export function startScheduler() {
     await recoverStaleProcessingPaymentOrders();
     await settleAffiliateCommissions();
   });
+  const proxyConnectivity = createNonOverlappingScheduledTask("HTTPS proxy connectivity", runProxyConnectivityChecks);
+  const proxyDomainMaintenance = createNonOverlappingScheduledTask("HTTPS proxy DNS maintenance", runProxyDomainMaintenance);
+  const hostEmailSweep = createNonOverlappingScheduledTask("host operations mail", runHostEmailReminders);
   const operationsDailyReport = createNonOverlappingScheduledTask("operations daily report", runOperationsDailyReport, { slowTaskMs: 15_000 });
 
   const repeatAfter = (task: () => Promise<boolean>, intervalMs: number, delayMs: number) => {
@@ -707,6 +712,9 @@ export function startScheduler() {
   repeatAfter(databasePoolSizing, 5 * 60 * 1000, 25_000);
   repeatAfter(paymentMaintenance, 60 * 1000, 35_000);
   repeatAfter(operationsDailyReport, 60_000, 40_000);
+  repeatAfter(proxyConnectivity, 30_000, 41_000);
+  repeatAfter(proxyDomainMaintenance, 30_000, 37_000);
+  repeatAfter(hostEmailSweep, 5 * 60_000, 45_000);
   repeatAfter(reminderSweep, 6 * 60 * 60 * 1000, 30_000);
   // Remote version/announcement checks are visit-triggered, not scheduled.
   // Short, paced passes catch up old backlogs without a single hourly burst.

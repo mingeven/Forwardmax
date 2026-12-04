@@ -27,6 +27,8 @@ import {
   startPanelMigration as beginPanelMigration,
 } from "../migration";
 import { parseAdminCopyRecipients, sendMail } from "../email";
+import { hostEmailSettings } from "../hostEmailReminders";
+import { isPlatformAdministrator, requirePlatformAdministrator } from "../platformAdministrator";
 import { SMTP_SECURITY_MODES, effectiveSmtpSecurityMode, resolveSmtpSecurityMode } from "../smtpTransport";
 import { refreshTelegramBotProfile, resetTelegramBotPolling, startTelegramBot } from "../telegramBot";
 import { refreshDiscordBotProfile, resetDiscordBot, startDiscordBot, discordConnectionStatus } from "../discordBot";
@@ -2815,6 +2817,22 @@ export const systemRouter = router({
   databaseSwitchJob: adminProcedure
     .input(z.object({ jobId: z.string().min(1) }))
     .query(({ input }) => getDatabaseSwitchJob(input.jobId)),
+
+  hostOperationsEmail: adminProcedure.query(async ({ ctx }) => {
+    const settings = await hostEmailSettings();
+    const canConfigure = !ctx.impersonation && await isPlatformAdministrator(ctx.user);
+    return { ...settings, canConfigure, recipients: canConfigure ? settings.recipients : [] };
+  }),
+
+  saveHostOperationsEmail: adminProcedure
+    .input(z.object({ recipients: z.string().max(2000) }))
+    .mutation(async ({ ctx, input }) => {
+      await requirePlatformAdministrator(ctx.user, ctx.impersonation);
+      const addresses = parseAdminCopyRecipients(input.recipients);
+      if (addresses.invalid.length) throw new Error("运维收件邮箱格式不正确");
+      await db.setSetting("hostOperationsEmailTo", addresses.valid.join(", "));
+      return { success: true };
+    }),
 
   sendTestEmail: adminProcedure
     .input(z.object({ to: z.string().email("请输入有效邮箱地址") }))

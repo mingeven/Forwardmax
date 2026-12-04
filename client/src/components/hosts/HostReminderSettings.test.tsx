@@ -18,12 +18,12 @@ test("reminders have separate backgrounds and disabled channel hints without per
         assert.equal((html.match(/type="number"/g) || []).length, 2);
         assert.equal((html.match(/<p\b/g) || []).length, 0);
         assert.equal((html.match(/bg-muted\/35/g) || []).length, 2);
-        assert.equal((html.match(/<button[^>]*\sdisabled=""/g) || []).length, channelReady ? 0 : 2);
-        assert.equal((html.match(/tabindex="0"/g) || []).length, channelReady ? 0 : 2);
+        assert.equal((html.match(/<button[^>]*\sdisabled=""/g) || []).length, channelReady ? 0 : 1);
+        assert.equal((html.match(/tabindex="0"/g) || []).length, channelReady ? 0 : 1);
         assert.match(html, /value="20"/);
         assert.match(html, /value="7"/);
         assert.match(html, /grid min-w-0 grid-cols-2 gap-2\.5/);
-        assert.match(html, new RegExp(`aria-checked="${channelReady}"`));
+        assert.match(html, /aria-checked="true"/);
         if (language === "en") assert.doesNotMatch(html, /\p{Script=Han}/u);
       }
     }

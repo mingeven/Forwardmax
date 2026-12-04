@@ -186,7 +186,7 @@ const MIGRATION_RUNTIME_TIMEOUT_MS = Math.max(
     : 15 * 60 * 1000,
 );
 const MIGRATION_RUNTIME_POLL_MS = 2_000;
-const DIRECT_SQLITE_OPTIONAL_SOURCE_TABLES = new Set(["https_proxies", "agent_traffic_reports", "operations_traffic_daily", "operations_source_daily", "operations_source_status", "operations_ip_geo"]);
+const DIRECT_SQLITE_OPTIONAL_SOURCE_TABLES = new Set(["https_proxies", "https_proxy_domains", "https_proxy_domain_grants", "https_proxy_traffic", "host_email_deliveries", "agent_traffic_reports", "operations_traffic_daily", "operations_source_daily", "operations_source_status", "operations_ip_geo"]);
 
 function normalizePanelUrl(url: string) {
   const value = url.trim().replace(/\/+$/, "");
@@ -714,7 +714,12 @@ const IMPORT_TABLE_ORDER = [
   "ai_bot_workflows",
   "users",
   "hosts",
+  "https_proxy_domains",
+  "https_proxy_domain_grants",
+  "host_probe_services",
   "https_proxies",
+  "https_proxy_traffic",
+  "host_email_deliveries",
   "agent_installations",
   "host_groups",
   "host_group_members",
@@ -733,7 +738,6 @@ const IMPORT_TABLE_ORDER = [
   "user_host_permissions",
   "user_tunnel_permissions",
   "user_forward_group_permissions",
-  "host_probe_services",
   "host_metrics",
   "host_availability_intervals",
   "host_probe_service_stats",
@@ -1172,10 +1176,27 @@ async function prepareImportRow(table: string, source: Record<string, any>, maps
       row.agentUpgradeRequestedAt = null;
       return { row, existingWhere: row.agentToken ? { agentToken: row.agentToken } : undefined };
 
+    case "https_proxy_domains":
+      return { row, existingWhere: { domain: row.domain, zoneId: row.zoneId } };
+
+    case "https_proxy_domain_grants":
+      row.userId = mapRequiredId(maps, "users", source.userId);
+      return { row, existingWhere: { userId: row.userId } };
+
+    case "https_proxy_traffic":
+      return { row, existingWhere: { resourceKey: row.resourceKey, epoch: row.epoch } };
+
+    case "host_email_deliveries":
+      return { row, existingWhere: { eventKey: row.eventKey } };
+
     case "https_proxies":
       row.userId = mapRequiredId(maps, "users", source.userId);
       row.hostId = mapRequiredId(maps, "hosts", source.hostId);
-      row.localPhase = null;
+      row.platformDomainId = mapOptionalId(maps, "https_proxy_domains", source.platformDomainId);
+      row.domesticProbeId = mapOptionalId(maps, "host_probe_services", source.domesticProbeId);
+      row.localPhase = row.state === "deleting" && source.localPhase === "deleted" ? "deleted" : null;
+      row.tcpAt = null;
+      row.tlsAt = null;
       row.lastError = null;
       row.checkRevision = null;
       row.checkError = null;

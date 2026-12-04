@@ -1,13 +1,42 @@
 import * as http from "node:http";
 import * as https from "node:https";
 import * as tls from "node:tls";
-import { isIP } from "node:net";
+import { connect, isIP } from "node:net";
 import { isRestrictedIp } from "./ssrf";
 
 const egressProbe = "api.ipify.org";
 
 export function publicProxyIPv4(ip: string) {
   return isIP(ip) === 4 && !isRestrictedIp(ip, false) && ip !== "168.63.129.16";
+}
+
+export function tcpProxyStatus(ip: string, port: number): Promise<string> {
+  if (!publicProxyIPv4(ip)) return Promise.resolve("dns_error");
+  return new Promise(resolve => {
+    const socket = connect({ host: ip, port, family: 4 });
+    const finish = (status: string) => { socket.destroy(); resolve(status); };
+    socket.setTimeout(3500, () => finish("timeout"));
+    socket.once("connect", () => finish("ok"));
+    socket.once("error", (error: NodeJS.ErrnoException) => finish(error.code === "ECONNREFUSED" ? "refused" :
+      error.code === "ETIMEDOUT" ? "timeout" : "unreachable"));
+  });
+}
+
+export function tlsProxyStatus(node: { publicIp: string; domain: string; port: number }): Promise<string> {
+  if (!publicProxyIPv4(node.publicIp)) return Promise.resolve("invalid");
+  return new Promise(resolve => {
+    const socket = tls.connect({
+      host: node.publicIp, port: Number(node.port), servername: node.domain, rejectUnauthorized: true,
+      checkServerIdentity: (_host, cert) => tls.checkServerIdentity(node.domain, cert), ALPNProtocols: ["http/1.1"],
+    });
+    const deadline = setTimeout(() => finish("unreachable"), 4000);
+    const finish = (status: string) => { clearTimeout(deadline); socket.destroy(); resolve(status); };
+    socket.once("error", () => finish("invalid"));
+    socket.once("secureConnect", () => {
+      const expiry = Date.parse(socket.getPeerCertificate().valid_to);
+      finish(!Number.isFinite(expiry) ? "invalid" : expiry - Date.now() <= 30 * 86_400_000 ? "expiring" : "ok");
+    });
+  });
 }
 
 /** Control-plane probe only. The browser data path never uses this connection. */

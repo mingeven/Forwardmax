@@ -6,6 +6,11 @@ import { HintSwitch } from "@/components/ui/hint-switch";
 
 export default function HostReminderSettings(props: {
   channelReady: boolean;
+  emailReady?: boolean;
+  trafficEmailEnabled?: boolean;
+  renewalEmailEnabled?: boolean;
+  onTrafficEmailChange?: (value: boolean) => void;
+  onRenewalEmailChange?: (value: boolean) => void;
   trafficEnabled: boolean;
   trafficPercent: number;
   renewalEnabled: boolean;
@@ -22,10 +27,18 @@ export default function HostReminderSettings(props: {
   ];
   return <div className="mt-2.5 grid min-w-0 grid-cols-2 gap-2.5">
       {reminders.map(reminder => <div key={reminder.key} className="min-w-0 space-y-2 rounded-md bg-muted/35 px-3 py-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <Label htmlFor={`${id}-${reminder.key}`} className="min-w-0 break-words text-sm font-medium">{reminder.label}</Label>
-          <HintSwitch id={`${id}-${reminder.key}`} className="shrink-0" checked={props.channelReady && reminder.enabled} disabled={!props.channelReady} hint={props.channelReady ? reminder.label : t("请先配置通知渠道。")} onCheckedChange={reminder.onEnabled} />
+        <div className="text-sm font-medium">{reminder.label}</div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label htmlFor={`${id}-${reminder.key}`} className="text-xs">Telegram / Discord</Label>
+          <HintSwitch id={`${id}-${reminder.key}`} checked={reminder.enabled} disabled={!props.channelReady && !reminder.enabled} hint={props.channelReady ? t("Telegram / Discord") : t("请先配置通知渠道。")} onCheckedChange={reminder.onEnabled} />
         </div>
+        {props.onTrafficEmailChange && props.onRenewalEmailChange && <div className="flex flex-wrap items-center justify-between gap-2">
+          <Label htmlFor={`${id}-${reminder.key}-email`} className="text-xs">{t("邮件")}</Label>
+          <HintSwitch id={`${id}-${reminder.key}-email`} checked={!!(reminder.key === "traffic" ? props.trafficEmailEnabled : props.renewalEmailEnabled)}
+            disabled={!props.emailReady && !(reminder.key === "traffic" ? props.trafficEmailEnabled : props.renewalEmailEnabled)}
+            hint={props.emailReady ? t("邮件") : t("请在邮箱设置中配置 SMTP 和运维收件邮箱。")}
+            onCheckedChange={reminder.key === "traffic" ? props.onTrafficEmailChange : props.onRenewalEmailChange} />
+        </div>}
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <Label htmlFor={`${id}-${reminder.key}-threshold`} className="shrink-0 text-xs text-muted-foreground">{reminder.prefix}</Label>
           <div className="flex h-8 w-20 shrink-0 overflow-hidden rounded-md border border-input bg-background focus-within:ring-2 focus-within:ring-ring">

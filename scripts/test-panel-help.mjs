@@ -185,6 +185,26 @@ try {
     }
     await click(button("创建代理", dialog));
     await retry(async () => assert.equal(await evaluate(`${dialog}?.innerText.includes("验收 · HTTPS 代理") === true`), true), 22, 400);
+  } else if (httpsProxy === "phase02") {
+    await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    stage = "public domains and delegated permissions";
+    await visit("/https-proxy");
+    await click(button("公共域名与授权"));
+    await eventually(`${dialog}?.innerText.includes("cc.fixture.example") && ${dialog}.innerText.includes("公共域名授权")`);
+    await screenshot("https-proxy-public-domains.png");
+    stage = "host card network group and bandwidth details";
+    await visit("/hosts");
+    await eventually(`!!document.querySelector('section[aria-label="网络流量"]')`);
+    await screenshot("hosts-network-traffic.png");
+    await click(button("查看带宽详情"));
+    await eventually(`${dialog}?.innerText.includes("带宽详情") === true`);
+    stage = "independent host email settings";
+    const hostId = await evaluate(`(async () => (await (await fetch("/api/trpc/httpsProxy.hosts")).json()).result.data.json[0].id)()`);
+    await visit("/hosts?hostId=" + hostId);
+    await click(`[...document.querySelectorAll('[role="tab"]')].find(item => item.textContent.includes("其他配置"))`);
+    await eventually(`[...${dialog}.querySelectorAll('label')].filter(item => item.textContent === "邮件").length === 2`);
+    await evaluate(`[...${dialog}.querySelectorAll('label')].find(item => item.textContent === "邮件").scrollIntoView({block:"center"})`);
+    await screenshot("host-email-reminders.png");
   } else if (httpsProxy === "share") {
     stage = "copy share links from the actual proxy details dialog";
     await visit("/https-proxy");

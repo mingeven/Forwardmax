@@ -6,6 +6,7 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
+import { cloudflareFixture, phase02Domain, phase02SmtpDomain, phase02Token, phase02ZoneId } from "./https-proxy-phase02-fixture.mjs";
 import { retry } from "./phase031-workload.mjs";
 
 const [image, evidence, source] = process.argv.slice(2);
@@ -31,6 +32,7 @@ const unrelated = { username: "unrelated@fixture.invalid", password: randomBytes
 const wanted = { username: "fixture@proxy", password: "safe:password@#?%+" };
 const arch = process.arch === "arm64" ? "arm64" : "amd64";
 const state = "/var/lib/forwardx-agent/https-proxy";
+const phase02 = process.env.FORWARDMAX_HTTPS_PROXY_PHASE02 === "1";
 const v2rayNBinary = process.env.FORWARDMAX_V2RAYN_BINARY;
 const sharedLink = join(fixture, "v2rayn-link");
 let v2rayN;
@@ -44,12 +46,13 @@ const record = (check, data = {}) => {
   console.log(check);
 };
 
-function dnsFixture() {
+function dnsFixture(cloudflare) {
   const server = require("node:dgram").createSocket("udp4");
-  const [bind, proxy, panel, target] = process.argv.slice(1);
+  const [bind, proxy, panel, target, zone, token] = process.argv.slice(1);
+  const records = zone && token ? cloudflare(bind, proxy, zone, token) : new Map();
   const entries = { "sg01.proxy.fixture.example": [proxy], "wrong.proxy.fixture.example": [target],
     "ipv6.proxy.fixture.example": [proxy, "::1"], "panel.fixture.example": [panel],
-    "api.ipify.org": [target], "origin.fixture.example": [target] };
+    "api.ipify.org": [target], "origin.fixture.example": [target], "api.cloudflare.com": [bind], "mail.fixture.example": [bind] };
   server.on("message", (packet, rinfo) => {
     try {
       if (packet.readUInt16BE(4) !== 1) return;
@@ -61,7 +64,9 @@ function dnsFixture() {
         end += count;
       }
       const recordType = packet.readUInt16BE(end + 1);
-      const found = entries[labels.join(".")];
+      const name = labels.join(".");
+      const managed = [...records.values()].find(record => record.name === name);
+      const found = managed ? [managed.content] : entries[name];
       const ip = recordType === 1 ? found?.[0] : recordType === 28 ? found?.[1] : undefined;
       const answer = !ip ? Buffer.alloc(0) : Buffer.concat([
         Buffer.from([0xc0, 0x0c, 0, recordType, 0, 1, 0, 0, 0, 1, 0, recordType === 1 ? 4 : 16]),
@@ -196,7 +201,9 @@ try {
   cert("panel", [panelDomain]);
   cert("proxy", [proxyDomain]);
   cert("target", ["api.ipify.org", "origin.fixture.example"]);
-  container("dns", dnsIP, [], ["node", "-e", "(" + dnsFixture.toString() + ")()", dnsIP, nodeIP, panelIP, targetIP]);
+  if (phase02) cert("services", ["api.cloudflare.com", phase02SmtpDomain]);
+  container("dns", dnsIP, phase02 ? useFixture : [], ["node", "-e", "(" + dnsFixture.toString() + ")(" + cloudflareFixture.toString() + ")",
+    dnsIP, nodeIP, panelIP, targetIP, ...(phase02 ? [phase02ZoneId, phase02Token] : [])]);
   const panel = container("panel", subnet + "12", [...useFixture, ...useIPv4DNS,
     "-e", "NODE_EXTRA_CA_CERTS=/fixture/ca.pem", "-e", "DATABASE_TYPE=sqlite", "-e", "FORWARDX_TRUST_PROXY=1"]);
   assert.equal(docker("inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', panel), source);
@@ -217,6 +224,13 @@ try {
   await post("setup.createAdmin", { email: admin.username, password: admin.password, name: "HTTPS 代理验收" });
   await login(admin);
   await post("users.create", { ...unrelated, name: "无主机授权" });
+  if (phase02) {
+    stage = "SMTP configuration and actual test message over IPv4 TLS";
+    await post("system.updateSettings", { email: { enabled: true, host: phase02SmtpDomain, port: 2465, security: "implicit-tls", from: "panel@fixture.example" } });
+    await post("system.saveHostOperationsEmail", { recipients: "ops@fixture.example" });
+    await post("system.sendTestEmail", { to: "ops@fixture.example" });
+    record("phase02-isolated-smtp-tls-test-message");
+  }
   stage = "register the real Agent over verified IPv4 HTTPS";
   const discovery = await post("agentTokens.configureDiscovery", { enabled: true });
   const { stdout: registered } = await insideCurl([...httpsClient, "-f", "-H", "content-type: application/json",
@@ -239,6 +253,19 @@ try {
     return ready;
   }, 35, 650);
   record("real-agent-enrolled-over-ipv4-https", { hostId: host.id });
+  if (phase02) {
+    const stoppedAt = new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10);
+    await post("hosts.update", { id: host.id, stoppedAt, trafficLimit: 1000000, emailRenewalReminderEnabled: true, emailTrafficAlertEnabled: true });
+    // Seed prior billed host usage in the isolated fixture. This does not feed the independent proxy meter.
+    docker("exec", panel, "node", "-e", `const db=require("better-sqlite3")("/data/forwardx.db");
+      db.pragma("busy_timeout = 2000");
+      db.prepare('INSERT INTO host_traffic_counters ("hostId", "bytesIn", "bytesOut") VALUES (?, ?, ?) ON CONFLICT ("hostId") DO UPDATE SET "bytesIn" = excluded."bytesIn", "bytesOut" = excluded."bytesOut"').run(Number(process.argv[1]), 350000, 550000);`, String(host.id));
+    const createdConfig = await post("httpsProxy.savePublicDomain", { domain: phase02Domain, zoneId: phase02ZoneId, token: phase02Token, enabled: true });
+    await post("httpsProxy.testPublicDomain", { id: createdConfig });
+    const rights = await rpc("httpsProxy.publicDomains");
+    assert.equal(rights.canManage, true);
+    assert.ok(!JSON.stringify(rights).includes(phase02Token));
+  }
 
   stage = "existing GOST stream and detection cases";
   docker("exec", "-d", agent, `/app/dist/agent/forwardx-runtime-linux-${arch}`, "-L", `tcp://0.0.0.0:20100/${targetIP}:15000`);
@@ -331,6 +358,50 @@ try {
     record("v2rayn-7.25.6-rotated-credentials-and-real-ipv4-tls", { egress: nodeIP });
   }
 
+  if (phase02) {
+    stage = "Cloudflare DNS ownership and asynchronous deployment";
+    await login(unrelated);
+    assert.equal((await rpc("httpsProxy.publicDomains")).canUse, false);
+    const settingsId = 1;
+    await post("httpsProxy.create", { name: "blocked", hostId: host.id, platformDomainId: settingsId, prefix: "unauthorised", port: 18444 }, 403);
+    await login(admin);
+    const [domain] = (await rpc("httpsProxy.publicDomains")).domains;
+    assert.equal(domain.domain, phase02Domain);
+    const createPlatform = (name, port) => post("httpsProxy.create", { name, hostId: host.id, platformDomainId: domain.id, prefix: name, port });
+    const blocked = await createPlatform("taken", 18444);
+    await retry(async () => assert.equal((await list()).find(row => row.id === blocked.id)?.dnsError, "cloudflare_conflict"), 14, 350);
+    await post("httpsProxy.create", { name: "duplicate", hostId: host.id, platformDomainId: domain.id, prefix: "taken", port: 18446 }, 409);
+    const publicNode = await createPlatform("new", 18445);
+    await retry(async () => assert.equal((await list()).find(row => row.id === publicNode.id)?.dnsState, "ready"), 30, 550);
+    await browser("phase02");
+    await login(admin);
+    await lifecycle(blocked.id, "delete");
+    await post("httpsProxy.retryPublicDomain", { id: blocked.id });
+    await lifecycle(publicNode.id, "delete");
+    await retry(async () => {
+      const row = (await list()).find(row => row.id === publicNode.id);
+      if (!row) return;
+      if (row.dnsCleanup) await post("httpsProxy.retryPublicDomain", { id: publicNode.id });
+      assert.ok(!(await list()).some(item => item.id === publicNode.id));
+    }, 24, 600);
+    const cloud = path => insideCurl(["-q", "-4fsS", "--noproxy", "*", "--max-time", "5", "--cacert", "/fixture/ca.pem",
+      "--resolve", "api.cloudflare.com:443:" + dnsIP, "-H", "Authorization: Bearer " + phase02Token, "https://api.cloudflare.com" + path])
+      .then(result => JSON.parse(result.stdout).result);
+    assert.deepEqual((await cloud("/client/v4/zones/" + phase02ZoneId + "/dns_records")).map(record => record.name), ["taken.cc.fixture.example"]);
+    record("phase02-dns-only-a-conflict-permissions-and-owned-cleanup", { cloudflare: "isolated-api" });
+    const totals = await retry(async () => {
+      const row = (await list()).find(row => row.id === created.id);
+      assert.ok(row.traffic.lifetime > 0, "waiting for persisted per-resource traffic");
+      return row.traffic.lifetime;
+    }, 80, 750);
+    const mail = await retry(async () => {
+      const delivered = await cloud("/fixture/mail-count");
+      assert.deepEqual(delivered, { messages: 3, renewal: 1, traffic: 1, tests: 1 });
+      return delivered;
+    }, 15, 800);
+    record("phase02-smtp-and-traffic-verified", { smtp: "isolated-implicit-tls", mail, observedLifetimeBytes: totals });
+  }
+
   stage = "ownership, restart and independent cleanup";
   await login(unrelated);
   assert.deepEqual(await list(), []);
@@ -354,7 +425,7 @@ try {
     assert.deepEqual(await list(), []);
     record("isolated-lifecycle-recovers-and-only-removes-proxy-files");
   }
-  record(v2rayNBinary ? "https-proxy-v2rayn-pass" : "https-proxy-phase01-pass");
+  record(phase02 ? "https-proxy-phase02-pass" : v2rayNBinary ? "https-proxy-v2rayn-pass" : "https-proxy-phase01-pass");
 } catch (error) {
   const message = String(error.stderr || error.message).replaceAll(/[a-f0-9]{32,}/g, "[redacted]").trim();
   const detail = message.split("\n").filter(Boolean).slice(0, 4).join(" ").slice(0, 530);

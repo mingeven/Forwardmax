@@ -2,6 +2,15 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.322] - 2026-12-04
+
+### HTTPS 代理平台化管理
+
+- 增加 Cloudflare 公共域名及授权、独立代理累计流量和 IPv4 连通性状态。
+- 主机流量集中展示，新增独立 SMTP 到期及流量提醒。
+- 基础 HTTPS 代理继续支持 Agent `v2.2.224`，累计流量需要 `v2.2.225`。
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.321] - 2026-12-03
 
 - HTTPS 代理详情支持复制 v2rayN 专用链接和标准 HTTPS 链接。

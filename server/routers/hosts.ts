@@ -279,6 +279,8 @@ function hostTrafficConfigPayload(input: {
   trafficFailoverThresholdPercent?: number;
   trafficShutdownEnabled?: boolean;
   trafficShutdownThresholdPercent?: number;
+  emailTrafficAlertEnabled?: boolean;
+  emailRenewalReminderEnabled?: boolean;
   telegramTrafficAlertEnabled?: boolean;
   trafficAlertThresholdPercent?: number;
   telegramRenewalReminderEnabled?: boolean;
@@ -303,6 +305,8 @@ function hostTrafficConfigPayload(input: {
     trafficFailoverThresholdPercent: input.trafficFailoverThresholdPercent ?? 100,
     trafficShutdownEnabled: !!input.trafficShutdownEnabled,
     trafficShutdownThresholdPercent: input.trafficShutdownThresholdPercent ?? 100,
+    emailTrafficAlertEnabled: !!input.emailTrafficAlertEnabled,
+    emailRenewalReminderEnabled: !!input.emailRenewalReminderEnabled,
     telegramTrafficAlertEnabled: !!input.telegramTrafficAlertEnabled,
     trafficAlertThresholdPercent: normalizeTrafficAlertThresholdPercent(input.trafficAlertThresholdPercent),
     telegramRenewalReminderEnabled: !!input.telegramRenewalReminderEnabled,
@@ -1139,6 +1143,8 @@ export const hostsRouter = router({
         trafficShutdownEnabled: z.boolean().optional(),
         trafficShutdownThresholdPercent: z.number().int().min(1).max(100).optional(),
         hostStatusNotifyEnabled: z.boolean().optional(),
+        emailTrafficAlertEnabled: z.boolean().optional(),
+        emailRenewalReminderEnabled: z.boolean().optional(),
         telegramTrafficAlertEnabled: z.boolean().optional(),
         trafficAlertThresholdPercent: z.number().int().min(1).max(99).optional(),
         telegramRenewalReminderEnabled: z.boolean().optional(),
@@ -1171,7 +1177,7 @@ export const hostsRouter = router({
         const agentToken = nanoid(32);
         const trafficConfig = ctx.user.role === "admin"
           ? hostTrafficConfigPayload(input)
-          : { purchasedAt: null, stoppedAt: null, trafficLimit: 0, trafficMeasureMode: "both", trafficFailoverEnabled: false, trafficFailoverThresholdPercent: 100, trafficShutdownEnabled: false, trafficShutdownThresholdPercent: 100, telegramTrafficAlertEnabled: false, trafficAlertThresholdPercent: 20, telegramRenewalReminderEnabled: false, renewalReminderDays: 3, billingCycleMonths: 1, billingMonth: 1, billingDay: 1, expiryHandling: "none", trafficAutoReset: false, trafficResetDay: 1 };
+          : { purchasedAt: null, stoppedAt: null, trafficLimit: 0, trafficMeasureMode: "both", trafficFailoverEnabled: false, trafficFailoverThresholdPercent: 100, trafficShutdownEnabled: false, trafficShutdownThresholdPercent: 100, emailTrafficAlertEnabled: false, emailRenewalReminderEnabled: false, telegramTrafficAlertEnabled: false, trafficAlertThresholdPercent: 20, telegramRenewalReminderEnabled: false, renewalReminderDays: 3, billingCycleMonths: 1, billingMonth: 1, billingDay: 1, expiryHandling: "none", trafficAutoReset: false, trafficResetDay: 1 };
         if (trafficConfig.trafficFailoverEnabled && trafficConfig.trafficLimit <= 0) throw new Error("开启流量故障转移需要设置大于 0 的套餐流量");
         if (trafficConfig.trafficShutdownEnabled && trafficConfig.trafficLimit <= 0) throw new Error("开启流量关机需要设置大于 0 的套餐流量");
         if (ctx.user.role === "admin" && (trafficConfig.telegramTrafficAlertEnabled || trafficConfig.telegramRenewalReminderEnabled)) {
@@ -1244,6 +1250,8 @@ export const hostsRouter = router({
         trafficShutdownEnabled: z.boolean().optional(),
         trafficShutdownThresholdPercent: z.number().int().min(1).max(100).optional(),
         hostStatusNotifyEnabled: z.boolean().optional(),
+        emailTrafficAlertEnabled: z.boolean().optional(),
+        emailRenewalReminderEnabled: z.boolean().optional(),
         telegramTrafficAlertEnabled: z.boolean().optional(),
         trafficAlertThresholdPercent: z.number().int().min(1).max(99).optional(),
         telegramRenewalReminderEnabled: z.boolean().optional(),
@@ -1343,7 +1351,7 @@ export const hostsRouter = router({
               (data as any).lastDdnsError = null;
             }
           }
-          const hasTrafficConfigInput = ["purchasedAt", "stoppedAt", "trafficLimit", "trafficMeasureMode", "telegramTrafficAlertEnabled", "trafficAlertThresholdPercent", "telegramRenewalReminderEnabled", "renewalReminderDays", "billingCycleMonths", "billingMonth", "billingDay", "expiryHandling", "trafficAutoReset", "trafficResetDay"].some((key) => (data as any)[key] !== undefined);
+          const hasTrafficConfigInput = ["purchasedAt", "stoppedAt", "trafficLimit", "trafficMeasureMode", "emailTrafficAlertEnabled", "emailRenewalReminderEnabled", "telegramTrafficAlertEnabled", "trafficAlertThresholdPercent", "telegramRenewalReminderEnabled", "renewalReminderDays", "billingCycleMonths", "billingMonth", "billingDay", "expiryHandling", "trafficAutoReset", "trafficResetDay"].some((key) => (data as any)[key] !== undefined);
           if (hasTrafficConfigInput) {
             const purchasedAt = (data as any).purchasedAt !== undefined
               ? parseOptionalDateInput((data as any).purchasedAt, "机器购买时间")
@@ -1366,18 +1374,13 @@ export const hostsRouter = router({
             if ((data as any).expiryHandling !== undefined) (data as any).expiryHandling = normalizeHostExpiryAction((data as any).expiryHandling);
             if ((data as any).trafficAutoReset !== undefined) (data as any).trafficAutoReset = !!(data as any).trafficAutoReset;
             if ((data as any).trafficResetDay !== undefined) (data as any).trafficResetDay = Math.min(31, Math.max(1, Number((data as any).trafficResetDay) || 1));
-            const nextTelegramTrafficAlertEnabled = (data as any).telegramTrafficAlertEnabled !== undefined
-              ? !!(data as any).telegramTrafficAlertEnabled
-              : !!(host as any).telegramTrafficAlertEnabled;
-            const nextTelegramRenewalReminderEnabled = (data as any).telegramRenewalReminderEnabled !== undefined
-              ? !!(data as any).telegramRenewalReminderEnabled
-              : !!(host as any).telegramRenewalReminderEnabled;
-            if (nextTelegramTrafficAlertEnabled || nextTelegramRenewalReminderEnabled) {
+            if ((data.telegramTrafficAlertEnabled === true && !host.telegramTrafficAlertEnabled) ||
+                (data.telegramRenewalReminderEnabled === true && !host.telegramRenewalReminderEnabled)) {
               await assertTelegramBotConfiguredForHostReminder();
             }
           }
         } else {
-          for (const field of ["purchasedAt", "stoppedAt", "trafficLimit", "trafficMeasureMode", "telegramTrafficAlertEnabled", "trafficAlertThresholdPercent", "telegramRenewalReminderEnabled", "renewalReminderDays", "billingCycleMonths", "billingMonth", "billingDay", "expiryHandling", "trafficAutoReset", "trafficResetDay", "ddnsEnabled", "ddnsDomain", "ddnsRecordType", "ddnsIpVersion", "ddnsAddressMode"] as const) delete (data as any)[field];
+          for (const field of ["purchasedAt", "stoppedAt", "trafficLimit", "trafficMeasureMode", "emailTrafficAlertEnabled", "emailRenewalReminderEnabled", "telegramTrafficAlertEnabled", "trafficAlertThresholdPercent", "telegramRenewalReminderEnabled", "renewalReminderDays", "billingCycleMonths", "billingMonth", "billingDay", "expiryHandling", "trafficAutoReset", "trafficResetDay", "ddnsEnabled", "ddnsDomain", "ddnsRecordType", "ddnsIpVersion", "ddnsAddressMode"] as const) delete (data as any)[field];
         }
         if (ctx.user.role !== "admin") {
           for (const field of hostProtocolPolicyFields) delete (data as any)[field];
@@ -1460,7 +1463,7 @@ export const hostsRouter = router({
       }),
     delete: adminProcedure
       .input(z.object({ id: z.number().int().positive(), confirmOfflineCleanup: z.boolean().optional() }))
-      .mutation(async ({ input, ctx }) => {
+      .mutation(({ input, ctx }) => withKeyedTaskLock(`https-proxy-host:${input.id}`, async () => {
         const host = await db.getHostById(input.id);
         if (!host) throw new Error("主机不存在");
         if (ctx.user.role !== "admin" && host.userId !== ctx.user.id) throw new Error("无权操作此主机");
@@ -1468,7 +1471,7 @@ export const hostsRouter = router({
           throw new TRPCError({ code: "CONFLICT", message: "请先删除这台主机的 HTTPS 代理，并等待 Agent 确认清理。" });
         }
         return deleteHostWithImpact(input.id, input.confirmOfflineCleanup);
-      }),
+      })),
     metrics: protectedProcedure
       .input(z.object({ hostId: z.number(), limit: z.number().int().min(1).max(1440).default(60), live: z.boolean().optional() }))
       .query(async ({ input, ctx }) => {

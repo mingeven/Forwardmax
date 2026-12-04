@@ -49,6 +49,14 @@ export function v2rayNHttpProxyURL(
 }
 
 export const proxyErrors: Record<string, string> = {
+  cloudflare_token: "Cloudflare Token 无效、权限不足或无法解密。请核对密钥、Zone:Read 和 DNS:Edit 权限。",
+  cloudflare_zone: "Cloudflare Zone 未激活，或公共域名不在该 Zone 内。",
+  cloudflare_unreachable: "无法通过 IPv4 安全连接 Cloudflare API，请检查主控网络。",
+  cloudflare_rejected: "Cloudflare 拒绝该操作。请核对 Zone、记录规则与 Token 权限。",
+  cloudflare_conflict: "DNS 记录已存在、被修改或无法确认归属，未覆盖或删除。请核对 Cloudflare 记录后重试。",
+  platform_domain_unauthorized: "该代理所有者已失去平台公共域名权限，尚未分配 DNS。",
+  platform_domain_disabled: "平台公共域名已停用。请联系超级管理员。",
+  dns_provision_failed: "公共域名部署尚未完成，请检查状态并安全重试。",
   listener_unavailable: "监听端口无法绑定。检查现有服务或节点低端口权限。",
   acme_ports_unavailable: "ACME 验证需要 TCP 80 或 443。请选择有可用验证端口的 VPS。",
   acme_failed: "证书申请或续期失败。检查域名 DNS、CAA 记录、验证端口和 VPS 到 CA 的 IPv4 连通性。",
