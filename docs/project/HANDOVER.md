@@ -49,3 +49,7 @@ Phase 06 交付分支基于 Phase 05.1 的 `597578f`，提供主控和出口节�
 ## HTTPS 代理平台化管理
 
 候选版 v2.3.322-https-platform-rc.84884193 来自源码提交 84884193。支持 Cloudflare 平台公共域名、每代理累计流量和 IPv4 检测，以及独立的主机运维邮件。已完成双架构、隔离 Cloudflare/DNS、TLS SMTP 和 Chromium 验收。真实外部服务和国内线路仍待现场测试。 [Phase 02 验收、升级及回退](HTTPS_PROXY_PHASE02.md)
+
+## 最终收尾
+
+收尾候选 v2.3.323-final-rc.9db5a3c5 已发布，对应 9db5a3c5。最终文档汇总发布与镜像校验、短时转发及重启、主控和节点恢复命令及真实环境放行条件。 [最终交接](FINAL_HANDOVER.md)
