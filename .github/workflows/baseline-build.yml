@@ -243,7 +243,10 @@ jobs:
             export FORWARDMAX_TEST_HYSTERIA_INSTALL=1
             docker cp "$container:/app/dist/agent/v$hy_version/forwardmax-hysteria-linux-$ARCH" "$FORWARDMAX_TEST_HYSTERIA"
             chmod u+x "$FORWARDMAX_TEST_HYSTERIA"
-            "$FORWARDMAX_TEST_HYSTERIA" version | grep -F "linux/$ARCH"
+            "$FORWARDMAX_TEST_HYSTERIA" version | tee "$evidence/hysteria-runtime.txt"
+            grep -Fx $'Version:\tv'"$hy_version" "$evidence/hysteria-runtime.txt"
+            grep -Fx $'Platform:\tlinux' "$evidence/hysteria-runtime.txt"
+            grep -Fx $'Architecture:\t'"$ARCH" "$evidence/hysteria-runtime.txt"
           fi
           printf 'source=%s\n' "$GITHUB_SHA" > "$evidence/qualification.txt"
           (cd agent && FORWARDMAX_TEST_XRAY="$runtime" FORWARDMAX_TEST_XRAY_INSTALL=1 go test -v -count=1 ./reality ./httpsproxy) |
@@ -1052,6 +1055,10 @@ jobs:
                 grep -F -- '--- PASS: TestNativeRealityFixedTarget' "$input/qualification.txt"
                 grep -F -- '--- PASS: TestNativeComponentInstallAndReuse' "$input/qualification.txt"
                 cp "$input/qualification.txt" "$assets/reality-$arch-qualification.txt"
+                if [[ "$GITHUB_REF_NAME" == feature/hysteria2-forwarding ]]; then
+                  grep -F 'the same TCP stream survived' "$input/qualification.txt"
+                  cp "$input/hysteria-runtime.txt" "$assets/hysteria-$arch-runtime.txt"
+                fi
               done
               input="$RUNNER_TEMP/reality/reality-amd64"
               if [[ "$GITHUB_REF_NAME" == feature/hysteria2-forwarding ]]; then
