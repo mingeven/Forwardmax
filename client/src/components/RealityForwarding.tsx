@@ -46,15 +46,14 @@ function RealitySiteLibrary({ close }: { close: () => void }) {
   const utils = trpc.useUtils();
   const save = trpc.reality.saveSite.useMutation({ onError: handleError, onSuccess: () => utils.reality.sites.invalidate() });
   return <Dialog open onOpenChange={open => !open && close()}><DialogContent>
-    <DialogHeader><DialogTitle>{t("REALITY 已授权站点")}</DialogTitle>
-      <DialogDescription>{t("仅登记自管或已明确授权的站点。停用只影响新建资源。")}</DialogDescription></DialogHeader>
+    <DialogHeader><DialogTitle>{t("REALITY 站点库")}</DialogTitle>
+      <DialogDescription>{t("内置候选用于自动选择。添加的站点可在高级配置中手动选择。")}</DialogDescription></DialogHeader>
     {sites.error && <p role="alert" className="text-sm text-destructive">{sites.error.message}</p>}
     <ul className="max-h-52 space-y-1 overflow-y-auto text-sm">
       {sites.data?.map(site => <li key={site.serverName} className="flex flex-wrap items-center justify-between gap-2">
-        <span className="break-all">{site.serverName}{site.preset && <Badge className="ml-2" variant="outline">{t("授权预设")}</Badge>}
-          {site.suggested && <Badge className="ml-2" variant="outline">{t("第三方候选 · 授权未确认")}</Badge>}</span>
-        {!site.suggested && <Button size="sm" variant="outline" disabled={save.isPending} onClick={() =>
-          save.mutate({ serverName: site.serverName, enabled: !site.enabled, authorized: true })}>
+        <span className="break-all">{site.serverName}{site.preset && <Badge className="ml-2" variant="outline">{t("内置候选")}</Badge>}</span>
+        {!site.preset && <Button size="sm" variant="outline" disabled={save.isPending} onClick={() =>
+          save.mutate({ serverName: site.serverName, enabled: !site.enabled })}>
           {t(site.enabled ? "停用" : "启用")}
         </Button>}
       </li>)}
@@ -62,11 +61,10 @@ function RealitySiteLibrary({ close }: { close: () => void }) {
     <form className="space-y-2" onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
-      save.mutate({ serverName: String(data.get("site")), enabled: true, authorized: true });
+      save.mutate({ serverName: String(data.get("site")), enabled: true });
       event.currentTarget.reset();
     }}>
       <label className="block space-y-1"><span>{t("站点域名")}</span><Input name="site" required maxLength={253} /></label>
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" required />{t("此站点由我管理或已获明确授权")}</label>
       <DialogFooter><Button disabled={save.isPending}>{t("添加站点")}</Button></DialogFooter>
     </form>
   </DialogContent></Dialog>;
@@ -87,7 +85,6 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
   const publicDomains = domains.data ?? [];
   const source = domainSource ?? (publicDomains.length ? "platform" : "private");
   const effectiveZone = publicDomains.some(item => String(item.id) === zone) ? zone : String(publicDomains[0]?.id ?? "");
-  const presetSites = sites.data?.filter(site => site.enabled) ?? [];
   const readyHost = hosts.data?.hosts.find(node => String(node.id) === host && !node.issue);
   const create = trpc.reality.createResource.useMutation({
     onError: handleError,
@@ -104,16 +101,13 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
     if (!readyHost || !hosts.data?.bundled) return;
     const serverName = String(fields.get("serverName") || "").trim();
     const coverIP = String(fields.get("coverIP") || "").trim();
-    if (protocol === "reality" && siteMode === "custom" && !fields.has("coverAuthorized")) {
-      return toast.error(t("请确认已获得手动站点的使用授权"));
-    }
     if (protocol === "reality" && siteMode === "preset" && !preset) return toast.error(t("请选择预设站点"));
     create.mutate({
       protocol, name: String(fields.get("name")), hostId: Number(readyHost.id), rateMbps: Number(fields.get("rate")),
       ...(protocol === "reality" && siteMode === "preset" && { site: { mode: "preset", serverName: preset } }),
       ...(protocol === "reality" && siteMode === "custom" && (coverIP
-        ? { manual: { serverName, coverIP, authorized: true as const } }
-        : { site: { mode: "custom", serverName, authorized: true as const } })),
+        ? { manual: { serverName, coverIP } }
+        : { site: { mode: "custom", serverName } })),
       ...(protocol === "hysteria" && (source === "platform"
         ? { platform: { id: Number(effectiveZone) } }
         : source === "private" ? { privateCA: true as const } : { domain: String(fields.get("domain")) })),
@@ -143,10 +137,7 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
         <label className="space-y-2"><span className="text-sm font-medium">{t("流量倍率（固定 1 倍）")}</span><Input defaultValue="1" disabled /></label>
       </div>
       {protocol === "reality" ? <>
-        <p className="text-sm">{t("默认自动使用已授权站点，解析并保存 Target IPv4 和 SNI。")}</p>
-        {sites.data && !presetSites.length && <p className="text-sm text-destructive" role="alert">
-          {t("没有可自动使用的已授权站点。第三方候选需由管理员另行确认授权。")}
-        </p>}
+        <p className="text-sm">{t("默认在四个内置站点中自动选择，通过入口检测后保存 Target IPv4 和 SNI。")}</p>
         <details className="rounded-md border p-2">
           <summary className="cursor-pointer text-sm">{t("高级手动配置")}</summary>
           <div className="mt-2 space-y-2">
@@ -156,7 +147,7 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
               <SelectContent>
                 <SelectItem value="auto">{t("自动选择")}</SelectItem>
                 <SelectItem value="preset" disabled={!sites.data?.length}>{t("手动选择候选站点")}</SelectItem>
-                <SelectItem value="custom">{t("自有或已授权域名")}</SelectItem>
+                <SelectItem value="custom">{t("自定义站点")}</SelectItem>
               </SelectContent>
             </Select>
             {siteMode === "preset" && <>
@@ -164,14 +155,13 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
               <Select value={preset} onValueChange={setPreset}>
                 <SelectTrigger id="reality-preset"><SelectValue placeholder={t("请选择预设站点")} /></SelectTrigger>
                 <SelectContent>{sites.data?.map(site => <SelectItem key={site.serverName} value={site.serverName} disabled={!site.enabled}>
-                  {site.serverName}{site.suggested ? ` · ${t("授权未确认")}` : ""}
+                  {site.serverName}
                 </SelectItem>)}</SelectContent>
               </Select>
             </>}
             {siteMode === "custom" && <>
               <label className="block space-y-1">{t("站点域名")}<Input name="serverName" maxLength={253} /></label>
               <label className="block space-y-1">{t("Target IPv4（可选，留空自动解析）")}<Input name="coverIP" inputMode="decimal" /></label>
-              <label className="flex items-center gap-2 text-sm"><input name="coverAuthorized" type="checkbox" />{t("此站点由我管理或已获明确授权")}</label>
             </>}
             <Button type="button" size="sm" variant="outline" onClick={() => setLibrary(true)}>{t("管理站点库")}</Button>
           </div>

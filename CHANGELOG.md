@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.327] - 2026-12-05
+
+- REALITY 默认从 NVIDIA、AMD、Apple、Intel 四站点随机选取首个通过入口 IPv4 TLS 检查的候选。高级配置继续支持手动指定，不要求先登记站点。
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.326] - 2026-12-05
 
 - REALITY 默认选站，提供兼容性检查及备用候选，手动模式按域名填写。

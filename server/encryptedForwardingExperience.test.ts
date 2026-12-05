@@ -15,6 +15,7 @@ test("encrypted resource creation, readiness and shared DNS ownership", async t 
   const cwd = process.cwd();
   const panelPath = path.join(dir, "panel.db");
   const good = "cover.fixture.example";
+  const goodPreset = "www.amd.com";
   const zone = "hy.fixture.example";
   const zoneId = "1".repeat(32);
   const publicIp = "11.77.55.80";
@@ -22,8 +23,9 @@ test("encrypted resource creation, readiness and shared DNS ownership", async t 
   const fakeCloudflare = new Map<string, Record<string, unknown>>();
   let collide = false;
   let cloudWrites = 0;
+  let disableDefault = false;
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", `/CN=${good}`,
-    "-addext", `subjectAltName=DNS:${good},DNS:api.cloudflare.com`, "-keyout", path.join(dir, "key.pem"), "-out", path.join(dir, "cert.pem")],
+    "-addext", `subjectAltName=DNS:${good},DNS:${goodPreset},DNS:api.cloudflare.com`, "-keyout", path.join(dir, "key.pem"), "-out", path.join(dir, "cert.pem")],
     { stdio: "ignore" });
   const cert = fs.readFileSync(path.join(dir, "cert.pem"));
   const key = fs.readFileSync(path.join(dir, "key.pem"));
@@ -82,6 +84,9 @@ test("encrypted resource creation, readiness and shared DNS ownership", async t 
   t.mock.method(Resolver.prototype, "resolve4", async (name: string) => {
     lookedUp.push(name);
     if (name.endsWith(`.${zone}.`)) return [publicIp];
+    if (name === "www.apple.com.") throw Object.assign(new Error("fixture DNS failure"), { code: "ENOTFOUND" });
+    if (name === "www.intel.com.") return ["127.0.0.1", "::1", publicIp];
+    if (name === `${goodPreset}.` && disableDefault) return [];
     return name === "missing.fixture.example." ? [] : [goodIP];
   });
   t.mock.method(Resolver.prototype, "resolve6", async () => []);
@@ -96,7 +101,7 @@ test("encrypted resource creation, readiness and shared DNS ownership", async t 
     await (await import("./dbSchema")).ensureDatabaseSchema();
     await db.insertAndGetId("users", { id: 1, username: "owner", password: "unused", role: "admin" });
     const { realityRouter } = await import("./routers/reality");
-    const { qualifyRealityPresets, realityPresets, selectRealitySite } = await import("./realitySites");
+    const { realityPresets, realitySites } = await import("./realitySites");
     const state = await import("./realityService");
     const { savePlatformDomain } = await import("./httpsProxyDomains");
     const root = realityRouter.createCaller({ user: { id: 1, role: "admin" }, req: { secure: true, headers: {} }, res: {} } as any);
@@ -126,12 +131,10 @@ test("encrypted resource creation, readiness and shared DNS ownership", async t 
     assert.match(issue(6), /缺少公网 IPv4/);
 
     const resource = { name: "自动站点", hostId: 1, rateMbps: 0, protocol: "reality" as const };
-    if (realityPresets.length === 0) {
-      await assert.rejects(root.createResource(resource), /没有可自动使用的已授权/);
-      await qualifyRealityPresets();
-      assert.deepEqual(lookedUp, []);
-    }
-    assert.equal((await root.sites()).filter(site => site.suggested && !site.enabled).length, 4);
+    assert.deepEqual(await realitySites(), []);
+    assert.deepEqual((await root.sites()).filter(site => site.preset && site.enabled).map(site => site.serverName), [
+      "www.nvidia.com", "www.amd.com", "www.apple.com", "www.intel.com",
+    ]);
     const { realitySetupPresence } = await import("./realitySetup");
     const withNodeChecks = async <T>(action: Promise<T>, portsAvailable = true) => {
       let correcting = false;
@@ -156,12 +159,24 @@ test("encrypted resource creation, readiness and shared DNS ownership", async t 
       }, 15);
       try { return await action; } finally { clearInterval(timer); }
     };
-    await root.saveSite({ serverName: good, enabled: true, authorized: true });
     await withNodeChecks(root.createResource(resource));
     const existing = (await root.listResources())[0];
-    assert.equal(existing.serverName, good);
+    assert.equal(existing.serverName, goodPreset);
     assert.equal(existing.coverIP, goodIP);
     assert.ok(Number(existing.coverCheckedAt) > 0);
+    assert.deepEqual(new Set(lookedUp), new Set(realityPresets.map(name => name + ".")));
+    assert.ok(sni.includes("www.nvidia.com") && sni.includes(goodPreset));
+    disableDefault = true;
+    await assert.rejects(withNodeChecks(root.createResource({ ...resource, name: "没有可用候选" })), error => {
+      const message = (error as Error).message;
+      assert.match(message, /www\.apple\.com · IPv4 DNS 查询失败（ENOTFOUND）/);
+      assert.match(message, /www\.intel\.com · 地址不可用/);
+      assert.match(message, /www\.amd\.com · 没有 IPv4 A 记录/);
+      assert.match(message, /www\.nvidia\.com · 入口未通过 TLS 1\.3 或证书校验/);
+      return true;
+    });
+    assert.equal((await root.listResources()).length, 1);
+    disableDefault = false;
     const rule = await root.createRule({ protocol: "reality", resourceId: existing.id, name: "原有规则", port: 18443, targetIP: "11.77.55.84", targetPort: 8081 });
     const desired = (await state.realityPresence(1, agent))?.rules.find(row => row.id === rule.id);
     assert.ok(desired && "privateKey" in desired && desired.privateKey &&
@@ -169,13 +184,13 @@ test("encrypted resource creation, readiness and shared DNS ownership", async t 
     await state.realityPresence(1, { ...agent, realityReports: [{ id: rule.id, revision: 1, phase: "running" }] });
     const connection = await root.connection(rule);
     assert.ok(connection.protocol === "reality" && connection.uuid && connection.publicKey && connection.shortID);
-    const presets = ["missing.fixture.example", "wrong-name.fixture.example", good].map(serverName => ({ serverName, authorization: "隔离测试" }));
-    assert.equal((await selectRealitySite(publicIp, undefined, undefined, undefined, presets)).serverName, good);
-    assert.equal((await selectRealitySite(publicIp, { mode: "preset", serverName: good }, undefined, undefined, presets)).coverIP, goodIP);
-    await assert.rejects(selectRealitySite(publicIp, { mode: "preset", serverName: "www.nvidia.com" }, undefined, undefined, presets), /不在已授权/);
-    await assert.rejects(withNodeChecks(root.createResource({ ...resource, site: { mode: "custom", serverName: "wrong-name.fixture.example", authorized: true } })), /所选站点不可用/);
+    await withNodeChecks(root.createResource({ ...resource, name: "手选内置候选", site: { mode: "preset", serverName: goodPreset } }));
+    await assert.rejects(withNodeChecks(root.createResource({ ...resource, site: { mode: "custom", serverName: "wrong-name.fixture.example" } })), /所选站点不可用/);
+    await withNodeChecks(root.createResource({ ...resource, name: "手动站点", site: { mode: "custom", serverName: good } }));
     assert.ok(sni.includes(good) && sni.includes("wrong-name.fixture.example"));
-    await withNodeChecks(root.createResource({ ...resource, name: "手动站点", site: { mode: "custom", serverName: good, authorized: true } }));
+    const previousDNS = lookedUp.length;
+    await withNodeChecks(root.createResource({ ...resource, name: "固定 Target 与 SNI", manual: { coverIP: goodIP, serverName: good } }));
+    assert.equal(lookedUp.length, previousDNS);
     assert.deepEqual(await root.connection(rule), connection);
     assert.deepEqual((await root.listResources()).find(row => row.id === existing.id && row.protocol === "reality"), existing);
 

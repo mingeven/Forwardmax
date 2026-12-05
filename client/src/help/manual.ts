@@ -172,8 +172,8 @@ export const helpManual: Chapter[] = [
         purpose: "客户端使用 VLESS + REALITY 连接入口，入口再把 TCP 数据转发给指定的 SS 或 VMess 落地。ForwardX 隧道用于服务器之间的传输。",
         menu: "链路管理 → 端口转发 → 新增；转发规则 → 添加规则",
         steps: [
-          "用 Agent 2.2.228 或更新版本通过 HTTPS 接入入口。在「端口转发」选择 VLESS + REALITY，选择主机和限速后保存。主控解析 IPv4，入口 Agent 检查目标站点证书与 TLS 1.3。通过的 IPv4 和 SNI 会保存在资源里。",
-          "指定站点时，展开「高级手动配置」，选择已授权站点或填写自管或已获授权的域名。Target IPv4 可留空自动解析。列表中的第三方候选要先取得授权才能使用。",
+          "用 Agent 2.2.228 或更新版本通过 HTTPS 接入入口。在「端口转发」选择 VLESS + REALITY，选择主机和限速后保存。系统从 NVIDIA、AMD、Apple、Intel 四个内置站点中随机排序，再由入口 Agent 核对 TLS 1.3 和证书。任选一个通过即可保存对应的 IPv4 和 SNI。",
+          "指定站点时，展开「高级手动配置」，可手动选内置站点或填写自定义域名。Target IPv4 可留空自动解析。所有候选检查失败时，面板会展示各站点的失败原因。",
           "在原有「添加规则」选择这份资源，填写规则名称、入口 TCP 端口、固定落地 IPv4 和 TCP 端口。首条规则会让 Agent 从主控下载并校验 Xray。",
           "规则本机协议正常后，在「连接信息」查看 UUID、公钥、Short ID 和 SNI。客户端手工配置 TCP/raw、REALITY 和这些认证参数，设为现有 SS 或 VMess 节点的前置。落地地址填写规则中的数字 IPv4。",
         ],

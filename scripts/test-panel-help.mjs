@@ -196,7 +196,7 @@ try {
     }
     stage = "light REALITY uses the shared Select and collapses manual controls";
     await openResource("VLESS + REALITY");
-    await eventually(`!!${dialog}?.querySelector("details:not([open])") && ${dialog}.innerText.includes("默认自动使用已授权站点")`);
+    await eventually(`!!${dialog}?.querySelector("details:not([open])") && ${dialog}.innerText.includes("默认在四个内置站点中自动选择")`);
     await click(`document.querySelector('#encrypted-host:not([disabled])')`);
     await eventually(`document.querySelector('[role="listbox"] [role="option"][data-disabled]')?.innerText.includes('版本过低') === true`);
     await screenshot("reality-light-host.png");
@@ -206,8 +206,14 @@ try {
     await click("document.querySelector('#reality-site-mode')");
     await eventually(`!![...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('手动选择候选站点'))`);
     await screenshot("reality-manual-mode.png");
-    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('自有或已授权域名'))`);
-    await eventually(`!!${dialog}.querySelector('input[name=serverName]') && !!${dialog}.querySelector('input[name=coverIP]')`);
+    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('手动选择候选站点'))`);
+    await click("document.querySelector('#reality-preset')");
+    await eventually(`JSON.stringify([...document.querySelectorAll('[role="option"]:not([data-disabled])')].map(el => el.textContent.trim())) === JSON.stringify(['www.nvidia.com','www.amd.com','www.apple.com','www.intel.com'])`);
+    await screenshot("reality-presets.png");
+    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.trim() === 'www.amd.com')`);
+    await click("document.querySelector('#reality-site-mode')");
+    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('自定义站点'))`);
+    await eventually(`!!${dialog}.querySelector('input[name=serverName]') && !!${dialog}.querySelector('input[name=coverIP]') && !${dialog}.querySelector('input[name=coverAuthorized]')`);
 
     stage = "dark Hysteria defaults to the configured public domain";
     await evaluate("localStorage.setItem('forwardx-theme', 'dark')");

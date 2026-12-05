@@ -271,6 +271,9 @@ jobs:
             grep -F -- '--- PASS: TestIngressTLSChecksIdentity' "$evidence/qualification.txt"
             grep -F -- '--- PASS: TestNativeGOSTUDPRegression' "$evidence/qualification.txt"
             grep -F 'unrelated native GOST TCP stream remained intact' "$evidence/qualification.txt"
+            export FORWARDMAX_TEST_REALITY_PRESETS="$GITHUB_WORKSPACE/server/reality-presets.json"
+            (cd agent && go test -count=1 -v -run '^TestIngressPublicRealityPresets$' ./reality) | tee "$evidence/preset-probes.txt"
+            grep -F -- '--- PASS: TestIngressPublicRealityPresets' "$evidence/preset-probes.txt"
             (cd forwardx-fxp && go test -count=1 -v -run 'TestControlledFXPAddsRulesWithoutDisconnectingTCPOrUDPSessions|TestV3TCPExitRoutesRealTarget|TestV3FallbackToHealthyExitStillWorks|TestIsolatedTCPExit' .) |
               tee "$evidence/fxp-regression.txt"
             grep -F -- '--- PASS: TestControlledFXPAddsRulesWithoutDisconnectingTCPOrUDPSessions' "$evidence/fxp-regression.txt"
@@ -845,27 +848,6 @@ jobs:
             exit 1
           fi
 
-      - uses: pnpm/action-setup@v4
-        if: github.ref_name == 'fix/encrypted-forwarding-experience'
-        with:
-          version: "10.28.1"
-
-      - uses: actions/setup-node@v4
-        if: github.ref_name == 'fix/encrypted-forwarding-experience'
-        with:
-          node-version: "22"
-          cache: pnpm
-
-      - name: Validate preset DNS, IPv4 and trusted TLS 1.3 before publication
-        if: github.ref_name == 'fix/encrypted-forwarding-experience'
-        run: |
-          set -euo pipefail
-          pnpm install --frozen-lockfile
-          pnpm exec tsx -e 'import { qualifyRealityPresets } from "./server/realitySites"; qualifyRealityPresets().catch(error => { console.error(error.message); process.exitCode = 1; })'
-          if jq -e 'length == 0' server/reality-presets.json >/dev/null; then
-            echo 'REALITY setup requires a self-managed or authorized site registered by an administrator.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
       - uses: actions/download-artifact@v4
         with:
           pattern: tested-image-*
@@ -1103,12 +1085,14 @@ jobs:
                   grep -F -- '--- PASS: TestPrivateHysteriaCertificateRenewal' "$input/qualification.txt"
                   grep -F -- '--- PASS: TestNativeGOSTUDPRegression' "$input/qualification.txt"
                   cp "$input/fxp-regression.txt" "$assets/fxp-$arch-regression.txt"
+                  grep -F -- '--- PASS: TestIngressPublicRealityPresets' "$input/preset-probes.txt"
+                  cp "$input/preset-probes.txt" "$assets/reality-$arch-preset-probes.txt"
                 fi
               done
               input="$RUNNER_TEMP/reality/reality-amd64"
               if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
                 grep -F 'PASS: existing GOST default, shared Select' "$input/browser.txt"
-                cp "$input"/{reality-light-host.png,reality-manual-mode.png,hysteria-dark-public-domain.png,hysteria-mobile-custom-domain.png,hysteria-private-ca.png,hysteria-hop-rule.png} "$assets/"
+                cp "$input"/{reality-light-host.png,reality-manual-mode.png,reality-presets.png,hysteria-dark-public-domain.png,hysteria-mobile-custom-domain.png,hysteria-private-ca.png,hysteria-hop-rule.png} "$assets/"
               elif [[ "$GITHUB_REF_NAME" == feature/hysteria2-forwarding ]]; then
                 grep -F 'PASS: three forwarding tools' "$input/browser.txt"
                 cp "$input"/{encrypted-port-tools.png,hysteria-resource.png,unified-forward-rule.png,vless-reality-create.png} "$assets/"
@@ -1223,9 +1207,7 @@ jobs:
           fi
           notes="Image: $DEPLOYMENT_IMAGE. Source revision: $GITHUB_SHA. Review SHA256SUMS and the CI link in forwardmax-release.json."
           if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
-            if jq -e 'length == 0' server/reality-presets.json >/dev/null; then
-              notes="$notes No authorized REALITY presets are bundled. Register a self-managed or authorized cover. Listed third-party suggestions are disabled until an operator confirms authorization."
-            fi
+            notes="$notes REALITY picks from four built-in third-party sites after the IPv4 TLS check on the ingress. Availability varies by network."
             notes="$notes New encrypted resources and Hysteria2 extended features require Agent 2.2.228. Public network and client-specific qualification remain deployment-dependent."
           fi
           gh release create "$release_tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \

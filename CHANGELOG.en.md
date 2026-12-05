@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.327] - 2026-12-05
+
+- Shuffle four built-in REALITY presets, save the first that passes the ingress IPv4 TLS check, and show per-site errors on failure. Keep manual Target and SNI settings.
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.326] - 2026-12-05
 
 - Select authorized REALITY covers automatically, with domain-based manual selection and validation.

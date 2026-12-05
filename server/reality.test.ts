@@ -86,21 +86,19 @@ test("REALITY isolates owners, encrypted instructions, traffic and port reservat
     assert.equal((await root.listRules()).length, 0);
     assert.equal(await ports.isPortUsedOnHost(11, 21443, undefined, "tcp"), false);
 
-    // The automatic selection is stable and never checks an unapproved hostname.
+    // Saved sites remain selectable explicitly, outside the automatic pool.
     const { selectRealitySite, saveRealitySite } = await import("./realitySites");
-    const covers = ["disabled", "wrong-ip", "bad-tls", "selected", "unused"];
-    for (const candidate of covers) await saveRealitySite(`${candidate}.fixture.example`, candidate !== "disabled");
-    const checked: string[] = [];
-    const selected = await selectRealitySite("11.77.55.80", undefined, async (ip, name) => {
-      checked.push(name);
-      return ip === "11.77.55.84";
-    }, async name => name.startsWith("wrong-ip") ? ["::1", "127.0.0.1", "11.77.55.80"] :
-      name.startsWith("selected") ? ["11.77.55.84"] : ["11.77.55.85"]);
+    const coverSiteId = await saveRealitySite("selected.fixture.example", true);
+    await saveRealitySite("disabled.fixture.example", false);
+    const selected = await selectRealitySite("11.77.55.80", { mode: "preset", serverName: "selected.fixture.example" },
+      async (ip, name) => ip === "11.77.55.84" && name === "selected.fixture.example",
+      async () => ["::1", "127.0.0.1", "11.77.55.80", "11.77.55.84"]);
     assert.equal(selected.serverName, "selected.fixture.example");
     assert.equal(selected.coverIP, "11.77.55.84");
     assert.ok(selected.coverCheckedAt > 0);
-    assert.ok(checked.every(name => !name.startsWith("disabled") && !name.startsWith("wrong-ip")));
-    await assert.rejects(user.saveSite({ serverName: "unapproved.fixture.example", authorized: true, enabled: true }), { code: "FORBIDDEN" });
+    assert.equal(Number(selected.coverSiteId), Number(coverSiteId));
+    await assert.rejects(selectRealitySite("11.77.55.80", { mode: "preset", serverName: "disabled.fixture.example" }, async () => true), { code: "BAD_REQUEST" });
+    await assert.rejects(user.saveSite({ serverName: "other.fixture.example", enabled: true }), { code: "FORBIDDEN" });
 
     const hyId = await db.insertAndGetId("hysteria_resources", {
       resourceKey: "7".repeat(32), userId: 1, hostId: 11, name: "Hysteria2", publicIp: "11.77.55.80", serverName: "quic.fixture.example",

@@ -22,7 +22,7 @@ import { isPortAllowedByPolicy, portPolicyFrom } from "../portPolicy";
 import { releaseHostPortReservations, reserveSpecificHostPort, type HostPortReservation } from "../portReservations";
 import { createHysteriaCredential, createRealityCredential, hysteriaCredential, hysteriaTrust, realityAgentAvailable, realityCredential,
   realityEnrollment, realityKey, realityView, resourceTable, resources, ruleTable, rules, type RealityResource } from "../realityService";
-import { realityPresets, realitySites, realitySuggestions, saveRealitySite, selectRealitySite } from "../realitySites";
+import { realityPresets, realitySites, saveRealitySite, selectRealitySite } from "../realitySites";
 import { checkRealitySetup, realitySetupAvailable } from "../realitySetup";
 
 const https = protectedProcedure.use(({ ctx, next }) => {
@@ -44,9 +44,9 @@ const ruleInput = z.object({ name: httpsProxyName, port, targetIP: ipv4, targetP
 const resourceCommon = z.object({ name: httpsProxyName, hostId: id, rateMbps: z.number().min(0).max(10000) });
 const resourceCreate = resourceCommon.extend({
   protocol,
-  manual: z.object({ coverIP: ipv4, serverName: httpsProxyDomain, authorized: z.literal(true) }).optional(),
+  manual: z.object({ coverIP: ipv4, serverName: httpsProxyDomain }).optional(),
   site: z.discriminatedUnion("mode", [z.object({ mode: z.literal("preset"), serverName: httpsProxyDomain }),
-    z.object({ mode: z.literal("custom"), serverName: httpsProxyDomain, authorized: z.literal(true) })]).optional(),
+    z.object({ mode: z.literal("custom"), serverName: httpsProxyDomain })]).optional(),
   domain: httpsProxyDomain.optional(),
   platform: z.object({ id, prefix: proxyDomainPrefix.optional() }).optional(),
   privateCA: z.literal(true).optional(),
@@ -168,14 +168,11 @@ function createCredential(kind: EncryptedForwardProtocol, key: string) {
 export const realityRouter = router({
   sites: provision.query(async () => {
     const saved = await realitySites();
-    const entries = realityPresets.map(({ serverName }) => ({ serverName, preset: true, suggested: false,
-      enabled: Boolean(saved.find(site => site.serverName === serverName)?.enabled ?? true) }));
-    const configured = [...entries, ...saved.filter(site => !entries.some(preset => preset.serverName === site.serverName))
-      .map(({ serverName, enabled }) => ({ serverName, preset: false, suggested: false, enabled: Boolean(enabled) }))];
-    return [...configured, ...realitySuggestions.filter(serverName => !configured.some(site => site.serverName === serverName))
-      .map(serverName => ({ serverName, preset: false, suggested: true, enabled: false }))];
+    const entries = realityPresets.map(serverName => ({ serverName, preset: true, enabled: true }));
+    return [...entries, ...saved.filter(site => !realityPresets.includes(site.serverName))
+      .map(({ serverName, enabled }) => ({ serverName, preset: false, enabled: Boolean(enabled) }))];
   }),
-  saveSite: provision.input(z.object({ serverName: httpsProxyDomain, enabled: z.boolean(), authorized: z.literal(true) }))
+  saveSite: provision.input(z.object({ serverName: httpsProxyDomain, enabled: z.boolean() }))
     .mutation(({ input }) => saveRealitySite(input.serverName, input.enabled)),
   platformDomains: provision.query(async () => (await platformDomains()).filter(domain => domain.enabled)
     .map(domain => ({ id: domain.id, domain: domain.domain }))),
