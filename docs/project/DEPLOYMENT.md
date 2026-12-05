@@ -400,7 +400,7 @@ sudo scripts/forwardmax-delivery.sh rollback "$BACKUP_ID"
 ```bash
 (
   set -euo pipefail
-  fmx_tag=v2.3.328-encrypted-ux-rc.875352e
+  fmx_tag=v2.3.328-encrypted-ux-rc.875352ec
   fmx_sums=21580425d1929001f3a55c57c1e91a7f2016bf83877b72ab29bb59d093b91fa2
   [[ "$fmx_tag" =~ ^v2\.3\.328-encrypted-ux-rc\.[0-9a-f]{8}$ && "$fmx_sums" =~ ^[0-9a-f]{64}$ ]]
   fmx_work=$(mktemp -d)

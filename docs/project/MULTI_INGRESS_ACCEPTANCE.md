@@ -21,8 +21,8 @@
 
 ## 候选发布记录
 
-候选标签 `v2.3.328-encrypted-ux-rc.875352e` 对应源码 `875352ec7ccb5774be011b972d97406bd7781110`。Linux AMD64、ARM64 原生构建及协议回归均通过。AMD64 的 Chromium 回归及真实内核网络诊断通过。发布索引的两个镜像均带有对应源码和 2.3.328 版本标签。公开发布的 52 项下载摘要与清单一致，包含两架构 SPDX。
-[GitHub Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.328-encrypted-ux-rc.875352e) · [验收 CI](https://github.com/mingeven/Forwardmax/actions/runs/47514650172)
+候选标签 `v2.3.328-encrypted-ux-rc.875352ec` 对应源码 `875352ec7ccb5774be011b972d97406bd7781110`。Linux AMD64、ARM64 原生构建及协议回归均通过。AMD64 的 Chromium 回归及真实内核网络诊断通过。发布索引的两个镜像均带有对应源码和 2.3.328 版本标签。公开发布的 52 项下载摘要与清单一致，包含两架构 SPDX。
+[GitHub Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.328-encrypted-ux-rc.875352ec) · [验收 CI](https://github.com/mingeven/Forwardmax/actions/runs/47514650172)
 
 | 项目 | 已核对值 |
 | --- | --- |
@@ -30,4 +30,4 @@
 | SHA256SUMS | `21580425d1929001f3a55c57c1e91a7f2016bf83877b72ab29bb59d093b91fa2` |
 | panel-release-upgrade.sh | `628790bc501eeecd4785148af7006fe1507000836f38063702582fb4fe997ee1` |
 
-[多入口配置截图](https://github.com/mingeven/Forwardmax/releases/download/v2.3.328-encrypted-ux-rc.875352e/multi-ingress-host.png) · [资源就地管理截图](https://github.com/mingeven/Forwardmax/releases/download/v2.3.328-encrypted-ux-rc.875352e/scoped-port-rules.png) · [原生网络诊断记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.328-encrypted-ux-rc.875352e/network-diagnostics.txt)
+[多入口配置截图](https://github.com/mingeven/Forwardmax/releases/download/v2.3.328-encrypted-ux-rc.875352ec/multi-ingress-host.png) · [资源就地管理截图](https://github.com/mingeven/Forwardmax/releases/download/v2.3.328-encrypted-ux-rc.875352ec/scoped-port-rules.png) · [原生网络诊断记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.328-encrypted-ux-rc.875352ec/network-diagnostics.txt)
