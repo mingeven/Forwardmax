@@ -18,3 +18,16 @@
 新版 Agent 2.2.229 用于新增诊断和运行证据，旧 Agent 继续使用已部署规则。REALITY 和 HY2 仍使用原来的具体 IPv4 监听，服务商映射需要落到该监听。GOST 单机新规则用运行时已经支持的 IPv4 监听配置，GOST 核心和 FXP 核心未替换。
 
 [连通和配置说明](MULTI_INGRESS.md) · [升级与回滚](DEPLOYMENT.md#v23328-候选升级与回滚)
+
+## 候选发布记录
+
+候选标签 `v2.3.328-encrypted-ux-rc.875352e` 对应源码 `875352ec7ccb5774be011b972d97406bd7781110`。Linux AMD64、ARM64 原生构建及协议回归均通过。AMD64 的 Chromium 回归及真实内核网络诊断通过。发布索引的两个镜像均带有对应源码和 2.3.328 版本标签。公开发布的 52 项下载摘要与清单一致，包含两架构 SPDX。
+[GitHub Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.328-encrypted-ux-rc.875352e) · [验收 CI](https://github.com/mingeven/Forwardmax/actions/runs/47514650172)
+
+| 项目 | 已核对值 |
+| --- | --- |
+| 镜像索引 | `ghcr.io/mingeven/forwardmax@sha256:b6fb836726d88fa3c894e1c85ce9ad8f13191bd2b46f5d1d100aee190d541619` |
+| SHA256SUMS | `21580425d1929001f3a55c57c1e91a7f2016bf83877b72ab29bb59d093b91fa2` |
+| panel-release-upgrade.sh | `628790bc501eeecd4785148af7006fe1507000836f38063702582fb4fe997ee1` |
+
+[多入口配置截图](https://github.com/mingeven/Forwardmax/releases/download/v2.3.328-encrypted-ux-rc.875352e/multi-ingress-host.png) · [资源就地管理截图](https://github.com/mingeven/Forwardmax/releases/download/v2.3.328-encrypted-ux-rc.875352e/scoped-port-rules.png) · [原生网络诊断记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.328-encrypted-ux-rc.875352e/network-diagnostics.txt)

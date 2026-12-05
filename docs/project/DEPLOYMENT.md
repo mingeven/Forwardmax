@@ -395,13 +395,13 @@ sudo scripts/forwardmax-delivery.sh rollback "$BACKUP_ID"
 
 ## v2.3.328 候选升级与回滚
 
-从候选 Release 获取脚本及已独立核对的 SHA256SUMS 摘要。版本工件审核后，在现有 `/opt/forwardmax-lab` 主控的维护窗口执行。下面的交互命令要求填写已审核的候选标签及摘要。
+以下命令锁定已通过双架构 CI 的候选版。请在现有 `/opt/forwardmax-lab` 主控的维护窗口执行。
 
 ```bash
 (
   set -euo pipefail
-  read -rp 'v2.3.328 候选标签 ' fmx_tag
-  read -rp '已审核的 SHA256SUMS 摘要 ' fmx_sums
+  fmx_tag=v2.3.328-encrypted-ux-rc.875352e
+  fmx_sums=21580425d1929001f3a55c57c1e91a7f2016bf83877b72ab29bb59d093b91fa2
   [[ "$fmx_tag" =~ ^v2\.3\.328-encrypted-ux-rc\.[0-9a-f]{8}$ && "$fmx_sums" =~ ^[0-9a-f]{64}$ ]]
   fmx_work=$(mktemp -d)
   cd "$fmx_work"
