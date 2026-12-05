@@ -19,6 +19,11 @@ type Spec struct {
 	Password    string  `json:"password,omitempty"`
 	AllowHTTP   bool    `json:"allowHTTP,omitempty"`
 	AllowTLS    bool    `json:"allowTLS,omitempty"`
+	PrivateCA   bool    `json:"privateCA,omitempty"`
+	HopPorts    int     `json:"hopPorts,omitempty"`
+	Congestion  string  `json:"congestion,omitempty"`
+	SendMbps    int     `json:"sendMbps,omitempty"`
+	ReceiveMbps int     `json:"receiveMbps,omitempty"`
 	ID          string  `json:"id"`
 	Revision    int     `json:"revision"`
 	State       string  `json:"state"`
@@ -72,7 +77,10 @@ func (s Spec) valid() bool {
 	switch s.Protocol {
 	case "hysteria":
 		password, err := base64.RawURLEncoding.DecodeString(s.Password)
-		return err == nil && len(password) == 32 && resourceID.MatchString(s.ResourceKey)
+		return err == nil && len(password) == 32 && resourceID.MatchString(s.ResourceKey) &&
+			(s.HopPorts == 0 || (s.HopPorts >= 2 && s.HopPorts <= MaxHysteriaHopPorts && s.Port+s.HopPorts-1 <= 65535)) &&
+			s.SendMbps >= 0 && s.SendMbps <= 1000 && s.ReceiveMbps >= 0 && s.ReceiveMbps <= 1000 &&
+			(s.Congestion == "" || s.Congestion == "bbr" || (s.Congestion == "brutal" && s.SendMbps > 0 && s.ReceiveMbps > 0))
 	case "", "reality":
 		cover, err := netip.ParseAddr(s.CoverIP)
 		_, key := s.publicKey()

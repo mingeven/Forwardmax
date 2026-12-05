@@ -250,6 +250,11 @@ jobs:
             grep -Fx $'Architecture:\t'"$ARCH" "$evidence/hysteria-runtime.txt"
           fi
           printf 'source=%s\n' "$GITHUB_SHA" > "$evidence/qualification.txt"
+          if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
+            export FORWARDMAX_TEST_GOST="$RUNNER_TEMP/forwardx-runtime"
+            docker cp "$container:/app/dist/agent/forwardx-runtime-linux-$ARCH" "$FORWARDMAX_TEST_GOST"
+            chmod u+x "$FORWARDMAX_TEST_GOST"
+          fi
           (cd agent && FORWARDMAX_TEST_XRAY="$runtime" FORWARDMAX_TEST_XRAY_INSTALL=1 go test -v -count=1 ./reality ./httpsproxy) |
             tee -a "$evidence/qualification.txt"
           grep -F -- '--- PASS: TestNativeLandingProtocols' "$evidence/qualification.txt"
@@ -259,6 +264,16 @@ jobs:
             grep -F -- '--- PASS: TestNativeHysteriaInstallAndReuse' "$evidence/qualification.txt"
             grep -F -- '--- PASS: TestNativeHysteriaFixedTCP' "$evidence/qualification.txt"
             grep -F -- '--- PASS: TestNativeHysteriaLandingProtocols' "$evidence/qualification.txt"
+          fi
+          if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
+            grep -F -- '--- PASS: TestNativeHysteriaHopping' "$evidence/qualification.txt"
+            grep -F -- '--- PASS: TestPrivateHysteriaCertificateRenewal' "$evidence/qualification.txt"
+            grep -F -- '--- PASS: TestIngressTLSChecksIdentity' "$evidence/qualification.txt"
+            grep -F -- '--- PASS: TestNativeGOSTUDPRegression' "$evidence/qualification.txt"
+            grep -F 'unrelated native GOST TCP stream remained intact' "$evidence/qualification.txt"
+            (cd forwardx-fxp && go test -count=1 -v -run 'TestControlledFXPAddsRulesWithoutDisconnectingTCPOrUDPSessions|TestV3TCPExitRoutesRealTarget|TestV3FallbackToHealthyExitStillWorks|TestIsolatedTCPExit' .) |
+              tee "$evidence/fxp-regression.txt"
+            grep -F -- '--- PASS: TestControlledFXPAddsRulesWithoutDisconnectingTCPOrUDPSessions' "$evidence/fxp-regression.txt"
           fi
 
       - uses: pnpm/action-setup@v4
@@ -830,15 +845,6 @@ jobs:
             exit 1
           fi
 
-      - name: Require approved and reachable REALITY presets
-        if: github.ref_name == 'fix/encrypted-forwarding-experience'
-        run: |
-          set -euo pipefail
-          if ! jq -e 'length >= 3 and length <= 4' server/reality-presets.json >/dev/null; then
-            echo "::error::Release blocked until 3 to 4 explicitly authorized REALITY presets are approved." >&2
-            exit 1
-          fi
-
       - uses: pnpm/action-setup@v4
         if: github.ref_name == 'fix/encrypted-forwarding-experience'
         with:
@@ -856,6 +862,9 @@ jobs:
           set -euo pipefail
           pnpm install --frozen-lockfile
           pnpm exec tsx -e 'import { qualifyRealityPresets } from "./server/realitySites"; qualifyRealityPresets().catch(error => { console.error(error.message); process.exitCode = 1; })'
+          if jq -e 'length == 0' server/reality-presets.json >/dev/null; then
+            echo 'REALITY setup requires a self-managed or authorized site registered by an administrator.' >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - uses: actions/download-artifact@v4
         with:
@@ -1089,11 +1098,17 @@ jobs:
                   grep -F 'the same TCP stream survived' "$input/qualification.txt"
                   cp "$input/hysteria-runtime.txt" "$assets/hysteria-$arch-runtime.txt"
                 fi
+                if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
+                  grep -F -- '--- PASS: TestNativeHysteriaHopping' "$input/qualification.txt"
+                  grep -F -- '--- PASS: TestPrivateHysteriaCertificateRenewal' "$input/qualification.txt"
+                  grep -F -- '--- PASS: TestNativeGOSTUDPRegression' "$input/qualification.txt"
+                  cp "$input/fxp-regression.txt" "$assets/fxp-$arch-regression.txt"
+                fi
               done
               input="$RUNNER_TEMP/reality/reality-amd64"
               if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
                 grep -F 'PASS: existing GOST default, shared Select' "$input/browser.txt"
-                cp "$input"/{reality-light-host.png,reality-manual-mode.png,hysteria-dark-public-domain.png,hysteria-mobile-custom-domain.png} "$assets/"
+                cp "$input"/{reality-light-host.png,reality-manual-mode.png,hysteria-dark-public-domain.png,hysteria-mobile-custom-domain.png,hysteria-private-ca.png,hysteria-hop-rule.png} "$assets/"
               elif [[ "$GITHUB_REF_NAME" == feature/hysteria2-forwarding ]]; then
                 grep -F 'PASS: three forwarding tools' "$input/browser.txt"
                 cp "$input"/{encrypted-port-tools.png,hysteria-resource.png,unified-forward-rule.png,vless-reality-create.png} "$assets/"
@@ -1206,9 +1221,16 @@ jobs:
           if actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$release_tag" --jq '.object | select(.type == "commit").sha' 2>/dev/null)"; then
             [[ "$actual" == "$GITHUB_SHA" ]]
           fi
+          notes="Image: $DEPLOYMENT_IMAGE. Source revision: $GITHUB_SHA. Review SHA256SUMS and the CI link in forwardmax-release.json."
+          if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
+            if jq -e 'length == 0' server/reality-presets.json >/dev/null; then
+              notes="$notes No authorized REALITY presets are bundled. Register a self-managed or authorized cover. Listed third-party suggestions are disabled until an operator confirms authorization."
+            fi
+            notes="$notes New encrypted resources and Hysteria2 extended features require Agent 2.2.228. Public network and client-specific qualification remain deployment-dependent."
+          fi
           gh release create "$release_tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             "${flags[@]}" --title "Forwardmax $version ($channel)" \
-            --notes "Image: $DEPLOYMENT_IMAGE. Source revision: $GITHUB_SHA. Review SHA256SUMS and the CI link in forwardmax-release.json." "$assets/"*
+            --notes "$notes" "$assets/"*
           actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$release_tag" --jq '.object | select(.type == "commit").sha')"
           [[ "$actual" == "$GITHUB_SHA" ]]
           gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease |

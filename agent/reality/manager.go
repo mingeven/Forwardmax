@@ -2,7 +2,6 @@ package reality
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"net"
@@ -19,16 +18,19 @@ import (
 )
 
 type Report struct {
-	ID       string `json:"id"`
-	Revision int    `json:"revision"`
-	Phase    string `json:"phase"`
-	Error    string `json:"error,omitempty"`
-	Usage    *Usage `json:"usage,omitempty"`
+	ID               string            `json:"id"`
+	Revision         int               `json:"revision"`
+	Phase            string            `json:"phase"`
+	Error            string            `json:"error,omitempty"`
+	Usage            *Usage            `json:"usage,omitempty"`
+	Trust            *certificateTrust `json:"trust,omitempty"`
+	ObservedUDPPorts []int             `json:"observedUDPPorts,omitempty"`
 }
 
 type Instructions struct {
-	Rules  []Spec   `json:"rules"`
-	Forget []string `json:"forget"`
+	Rules  []Spec       `json:"rules"`
+	Forget []string     `json:"forget"`
+	Checks []SetupCheck `json:"checks,omitempty"`
 }
 
 type deployment struct {
@@ -37,24 +39,27 @@ type deployment struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	relay  *relay
+	hop    *hysteriaHop
 }
 
 type Manager struct {
-	root    string
-	panel   func() string
-	client  *http.Client
-	assetMu sync.Mutex
-	certMu  sync.Mutex
-	mu      sync.Mutex
-	rules   map[string]*deployment
-	inbox   chan Instructions
+	root         string
+	panel        func() string
+	client       *http.Client
+	assetMu      sync.Mutex
+	certMu       sync.Mutex
+	mu           sync.Mutex
+	rules        map[string]*deployment
+	inbox        chan Instructions
+	setupResults map[string]setupRecord
+	setupLimit   chan struct{}
 }
 
 func NewManager(root string, panel func() string, client *http.Client) (*Manager, error) {
 	if err := os.MkdirAll(filepath.Join(root, "rules"), 0700); err != nil {
 		return nil, err
 	}
-	return &Manager{root: root, panel: panel, client: client, rules: map[string]*deployment{}, inbox: make(chan Instructions, 1)}, nil
+	return &Manager{root: root, panel: panel, client: client, rules: map[string]*deployment{}, inbox: make(chan Instructions, 1), setupResults: map[string]setupRecord{}, setupLimit: make(chan struct{}, 8)}, nil
 }
 
 func (m *Manager) Enqueue(next Instructions) {
@@ -86,6 +91,12 @@ func (m *Manager) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case next := <-m.inbox:
+			for index, check := range next.Checks {
+				if index >= 32 {
+					break
+				}
+				m.checkSetup(ctx, check)
+			}
 			for _, spec := range next.Rules {
 				m.apply(ctx, spec)
 			}
@@ -201,6 +212,13 @@ func (m *Manager) Snapshot() []Report {
 				report.Usage = &usage
 			}
 		}
+		if rule.hop != nil && report.Phase == "running" {
+			for i := range rule.spec.HopPorts {
+				if rule.hop.observed[i].Load() > 0 {
+					report.ObservedUDPPorts = append(report.ObservedUDPPorts, rule.spec.Port+i)
+				}
+			}
+		}
 		reports = append(reports, report)
 	}
 	return reports
@@ -219,17 +237,9 @@ func (m *Manager) serve(parent context.Context, rule *deployment, config string)
 	}
 	m.set(rule, "applying", "", nil)
 	cover := net.JoinHostPort(s.CoverIP, "443")
-	tlsDialer := tls.Dialer{
-		NetDialer: &net.Dialer{Timeout: 5 * time.Second},
-		Config:    &tls.Config{MinVersion: tls.VersionTLS13, ServerName: s.ServerName, NextProtos: []string{"h2", "http/1.1"}},
-	}
-	coverCtx, stop := context.WithTimeout(ctx, 6*time.Second)
-	conn, err := tlsDialer.DialContext(coverCtx, "tcp4", cover)
-	stop()
-	if err != nil {
+	if !verifyRealityCover(ctx, s.CoverIP, s.ServerName) {
 		return errors.New("cover_tls")
 	}
-	_ = conn.Close()
 	listener := ingressIPv4(s.HostIP)
 	if listener == "" {
 		return errors.New("listener_address")

@@ -7,6 +7,7 @@ import { quoteIdentifier as q } from "./dbCompat";
 import { executeRaw, queryRaw } from "./dbRuntime";
 import { ENV } from "./env";
 import { isPortUsedOnHost } from "./repositories/tunnelRepository";
+import { realitySetupPresence } from "./realitySetup";
 
 export const realityKey = z.string().regex(/^[a-f0-9]{32}$/);
 const phase = z.enum(["installing", "applying", "certificate", "checking", "running", "error", "stopped", "deleted"]);
@@ -24,6 +25,9 @@ const report = z.object({
     "component_download", "component_checksum", "component_execution", "cover_tls", "listener_address", "listener_unavailable",
     "relay_unavailable", "xray_config", "xray_start", "probe_listener", "protocol_or_target", "xray_exit", "certificate_failed", "hysteria_start", "hysteria_exit"]).optional(),
   usage: usage.optional(),
+  trust: z.object({ ca: z.string().max(4096).regex(/^-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\r?\n?$/).optional(),
+    caExpiresAt: counter.optional(), expiresAt: counter, fingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional() }).optional(),
+  observedUDPPorts: z.array(z.number().int().min(1).max(65535)).max(8).optional(),
 });
 type Traffic = z.infer<typeof usage>;
 type Report = z.infer<typeof report>;
@@ -32,6 +36,7 @@ export type RealityResource = {
   id: number; userId: number; hostId: number; name: string; serverName: string; rateMbps: number;
   coverIP?: string; coverSiteId?: number | null; coverCheckedAt?: number | null;
   resourceKey?: string; publicIp?: string; platformDomainId?: number | null; dnsRecordId?: string | null;
+  privateCA?: boolean; congestion?: "bbr" | "brutal"; sendMbps?: number; receiveMbps?: number;
   protocol: EncryptedForwardProtocol;
 };
 export type RealityRule = {
@@ -39,6 +44,7 @@ export type RealityRule = {
   publicIp: string; port: number; targetIP: string; targetPort: number; credential: string;
   revision: number; state: "enabled" | "stopped" | "delete"; usage: string | null; usageAt: number | null;
   protocol: EncryptedForwardProtocol; reservedPort?: number | null;
+  hopPorts?: number;
 };
 
 export const resourceTable = (protocol: EncryptedForwardProtocol) => protocol === "hysteria" ? "hysteria_resources" : "reality_resources";
@@ -143,11 +149,20 @@ export function realityView(rule: RealityRule, now = Date.now()) {
     total: history ? history.in + history.out : null,
     peak: history?.peak ?? null,
     lastReport: current?.at ?? (rule.usageAt ? Number(rule.usageAt) : null),
+    certificateExpiresAt: current?.report.trust?.expiresAt ?? null,
+    observedUDPPorts: current?.report.observedUDPPorts?.filter(port => port >= Number(rule.port) && port < Number(rule.port) + Number(rule.hopPorts ?? 0)) ?? [],
   };
 }
 
-export async function realityPresence(hostId: number, body: { realityVersion?: unknown; realityReports?: unknown; hysteriaVersion?: unknown }) {
+export function hysteriaTrust(rule: RealityRule) {
+  const current = live.get(rule.ruleKey);
+  return current?.report.revision === Number(rule.revision) && Date.now() - current.at < freshness ? current.report.trust : undefined;
+}
+
+export async function realityPresence(hostId: number, body: { realityVersion?: unknown; realityReports?: unknown; hysteriaVersion?: unknown;
+  realitySetupVersion?: unknown; realitySetupResults?: unknown }) {
   if (body.realityVersion !== 1) return;
+  const checks = realitySetupPresence(hostId, body);
   setBoundedMapValue(capability, hostId, Date.now(), 8192);
   const hasHysteria = body.hysteriaVersion === 1;
   if (hasHysteria) setBoundedMapValue(hysteriaCapability, hostId, Date.now(), 8192);
@@ -201,7 +216,7 @@ export async function realityPresence(hostId: number, body: { realityVersion?: u
     }
   }
   const pending = currentRules.filter(row => !byReport.has(row.ruleKey));
-  if (!pending.length && !forget.length) return;
+  if (!pending.length && !forget.length && !checks.length) return;
   const pendingEnabled = pending.filter(row => row.state === "enabled");
   const configs = (await Promise.all([
     pendingEnabled.some(row => row.protocol === "reality") ? resources(condition, [hostId]) : [],
@@ -219,8 +234,11 @@ export async function realityPresence(hostId: number, body: { realityVersion?: u
       const spec = { ...base, hostIP: row.publicIp, port: Number(row.port), targetIP: row.targetIP, targetPort: Number(row.targetPort),
         serverName: resource.serverName, rateMbps: Number(resource.rateMbps) };
       if (row.protocol === "hysteria") {
+        if ((resource.privateCA || resource.congestion || row.hopPorts) && body.realitySetupVersion !== 1) return [];
         return [{ ...spec, protocol: row.protocol, resourceKey: resource.resourceKey, ...hysteriaCredential(row),
-          allowHTTP: challengePorts[0] === false, allowTLS: challengePorts[1] === false }];
+          allowHTTP: challengePorts[0] === false, allowTLS: challengePorts[1] === false,
+          privateCA: Boolean(resource.privateCA), hopPorts: Number(row.hopPorts ?? 0), congestion: resource.congestion || "",
+          sendMbps: Number(resource.sendMbps ?? 0), receiveMbps: Number(resource.receiveMbps ?? 0) }];
       }
       const keys = realityCredential(row);
       return [{ ...spec, coverIP: resource.coverIP, uuid: keys.uuid, privateKey: keys.privateKey, shortID: keys.shortID }];
@@ -231,5 +249,5 @@ export async function realityPresence(hostId: number, body: { realityVersion?: u
       return [];
     }
   });
-  return { rules: desired, forget };
+  return { rules: desired, forget, ...(checks.length && { checks }) };
 }

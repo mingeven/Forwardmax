@@ -204,10 +204,10 @@ try {
     await eventually(`!document.querySelector('[role="listbox"]')`);
     await click(`${dialog}.querySelector('summary')`);
     await click("document.querySelector('#reality-site-mode')");
-    await eventually(`!![...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('手动选择预设站点'))`);
+    await eventually(`!![...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('手动选择候选站点'))`);
     await screenshot("reality-manual-mode.png");
     await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('自有或已授权域名'))`);
-    await eventually(`!!${dialog}.querySelector('input[name=serverName]') && !${dialog}.querySelector('input[name=cover]')`);
+    await eventually(`!!${dialog}.querySelector('input[name=serverName]') && !!${dialog}.querySelector('input[name=coverIP]')`);
 
     stage = "dark Hysteria defaults to the configured public domain";
     await evaluate("localStorage.setItem('forwardx-theme', 'dark')");
@@ -218,11 +218,24 @@ try {
     await eventually(`document.querySelector('[role="listbox"]')?.innerText.includes('hy.fixture.example')`);
     await screenshot("hysteria-dark-public-domain.png");
     await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('hy.fixture.example'))`);
+    await click("document.querySelector('#hysteria-domain-source')");
+    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('免域名'))`);
+    await eventually(`${dialog}.innerText.includes('独立 CA') && !${dialog}.querySelector('input[name=domain]')`);
+    await screenshot("hysteria-private-ca.png");
     await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true, screenWidth: 390, screenHeight: 844 });
     await click("document.querySelector('#hysteria-domain-source')");
     await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('自定义域名'))`);
     await eventually(`!!${dialog}.querySelector('input[name=domain]') && document.documentElement.scrollWidth <= window.innerWidth`);
     await screenshot("hysteria-mobile-custom-domain.png");
+    await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 980, deviceScaleFactor: 1, mobile: false });
+    await visit("/rules");
+    await click(button("添加规则"));
+    await click(`${dialog}.querySelector('[aria-labelledby="rule-port-resource"]')`);
+    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('隔离测试 QUIC'))`);
+    await click(`${dialog}.querySelector('summary')`);
+    await click("document.querySelector('#hysteria-rule-hops')");
+    await eventually(`document.querySelector('[role="listbox"]')?.innerText.includes('4 个端口（推荐）')`);
+    await screenshot("hysteria-hop-rule.png");
     console.log("PASS: existing GOST default, shared Select in light/dark, mobile, REALITY manual controls and Hysteria public domain default");
   } else if (hysteria) {
     stage = "three port forwarding choices";

@@ -19,10 +19,11 @@ import { CloudflareDnsError, ensureProxyDns, platformDomains, proxyDomainPrefix,
 import { withKeyedTaskLock } from "../keyedTaskLock";
 import { requirePlatformAdministrator } from "../platformAdministrator";
 import { isPortAllowedByPolicy, portPolicyFrom } from "../portPolicy";
-import { reserveSpecificHostPort } from "../portReservations";
-import { createHysteriaCredential, createRealityCredential, hysteriaCredential, realityAgentAvailable, realityCredential,
+import { releaseHostPortReservations, reserveSpecificHostPort, type HostPortReservation } from "../portReservations";
+import { createHysteriaCredential, createRealityCredential, hysteriaCredential, hysteriaTrust, realityAgentAvailable, realityCredential,
   realityEnrollment, realityKey, realityView, resourceTable, resources, ruleTable, rules, type RealityResource } from "../realityService";
-import { realityPresets, realitySites, saveRealitySite, selectRealitySite } from "../realitySites";
+import { realityPresets, realitySites, realitySuggestions, saveRealitySite, selectRealitySite } from "../realitySites";
+import { checkRealitySetup, realitySetupAvailable } from "../realitySetup";
 
 const https = protectedProcedure.use(({ ctx, next }) => {
   if (!ctx.req.secure || ctx.impersonation) throw new TRPCError({ code: "FORBIDDEN", message: "请通过 HTTPS 以自己的账号操作。" });
@@ -38,7 +39,8 @@ const ipv4 = z.string().trim().refine(publicProxyIPv4, "请输入公网 IPv4 地
 const port = z.number().int().min(1).max(65535);
 const protocol = z.enum(encryptedForwardProtocols).default("reality");
 const resourceInput = z.object({ id, protocol });
-const ruleInput = z.object({ name: httpsProxyName, port, targetIP: ipv4, targetPort: port });
+const ruleInput = z.object({ name: httpsProxyName, port, targetIP: ipv4, targetPort: port,
+  hopPorts: z.union([z.literal(0), z.number().int().min(2).max(8)]).optional() });
 const resourceCommon = z.object({ name: httpsProxyName, hostId: id, rateMbps: z.number().min(0).max(10000) });
 const resourceCreate = resourceCommon.extend({
   protocol,
@@ -47,6 +49,9 @@ const resourceCreate = resourceCommon.extend({
     z.object({ mode: z.literal("custom"), serverName: httpsProxyDomain, authorized: z.literal(true) })]).optional(),
   domain: httpsProxyDomain.optional(),
   platform: z.object({ id, prefix: proxyDomainPrefix.optional() }).optional(),
+  privateCA: z.literal(true).optional(),
+  congestion: z.discriminatedUnion("mode", [z.object({ mode: z.literal("bbr") }),
+    z.object({ mode: z.literal("brutal"), sendMbps: z.number().int().min(1).max(1000), receiveMbps: z.number().int().min(1).max(1000) })]).optional(),
 });
 
 const minimumAgent = (kind: EncryptedForwardProtocol) => kind === "hysteria" ? HYSTERIA_MIN_AGENT : REALITY_MIN_AGENT;
@@ -104,14 +109,27 @@ function assertHostAllows(host: Host, port?: number) {
   }
 }
 
-async function reservedPort<T>(host: Host, port: number, kind: EncryptedForwardProtocol, work: () => Promise<T>) {
-  assertHostAllows(host, port);
+async function reservedPort<T>(host: Host, port: number, kind: EncryptedForwardProtocol, work: () => Promise<T>, hopPorts = 0) {
   const protocol = kind === "hysteria" ? "udp" : "tcp";
-  const reservation = await reserveSpecificHostPort({
-    hostId: Number(host.id), port, protocol, isUsed: candidate => db.isPortUsedOnHost(Number(host.id), candidate, undefined, protocol),
-  });
-  if (!reservation) throw new TRPCError({ code: "CONFLICT", message: `该主机的 ${protocol.toUpperCase()} 监听端口已被占用。` });
-  try { return await work(); } finally { reservation.release(); }
+  const count = Math.max(1, hopPorts);
+  if ((hopPorts && kind !== "hysteria") || port + count - 1 > 65535) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "UDP 端口跳跃范围无效。" });
+  }
+  const hostId = Number(host.id);
+  const reservations: HostPortReservation[] = [];
+  try {
+    for (let candidate = port; candidate < port + count; candidate++) {
+      assertHostAllows(host, candidate);
+      const reservation = await reserveSpecificHostPort({ hostId, port: candidate, protocol,
+        isUsed: value => db.isPortUsedOnHost(hostId, value, undefined, protocol) });
+      if (!reservation) throw new TRPCError({ code: "CONFLICT", message: `该主机的 ${protocol.toUpperCase()} ${candidate} 端口已被占用。` });
+      reservations.push(reservation);
+    }
+    if (hopPorts && !await checkRealitySetup(hostId, { address: proxyHostIPv4(host)!, port, count })) {
+      throw new TRPCError({ code: "CONFLICT", message: "入口无法同时绑定所选 UDP 范围，请选择连续空闲端口。" });
+    }
+    return await work();
+  } finally { releaseHostPortReservations(reservations); }
 }
 
 function differentTarget(target: string, ingress: string) {
@@ -137,6 +155,7 @@ async function provisionDNS(resource: RealityResource, rejectOccupied = false) {
 async function assertResourceDNS(resource: RealityResource, publicIp: string) {
   if (resource.protocol !== "hysteria") return;
   if (resource.publicIp !== publicIp) throw new TRPCError({ code: "CONFLICT", message: "主机公网 IPv4 已变更，请创建新的域名资源。" });
+  if (resource.privateCA) return;
   if (resource.platformDomainId && !resource.dnsRecordId) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "平台 DNS 尚未配置，请在端口转发资源中重试。" });
   const result = await proxyDNS(resource.serverName, publicIp);
   if (result.error) throw new TRPCError({ code: "PRECONDITION_FAILED", message: proxyErrors[result.error] });
@@ -149,10 +168,12 @@ function createCredential(kind: EncryptedForwardProtocol, key: string) {
 export const realityRouter = router({
   sites: provision.query(async () => {
     const saved = await realitySites();
-    const entries = realityPresets.map(({ serverName }) => ({ serverName, preset: true,
+    const entries = realityPresets.map(({ serverName }) => ({ serverName, preset: true, suggested: false,
       enabled: Boolean(saved.find(site => site.serverName === serverName)?.enabled ?? true) }));
-    return [...entries, ...saved.filter(site => !entries.some(preset => preset.serverName === site.serverName))
-      .map(({ serverName, enabled }) => ({ serverName, preset: false, enabled: Boolean(enabled) }))];
+    const configured = [...entries, ...saved.filter(site => !entries.some(preset => preset.serverName === site.serverName))
+      .map(({ serverName, enabled }) => ({ serverName, preset: false, suggested: false, enabled: Boolean(enabled) }))];
+    return [...configured, ...realitySuggestions.filter(serverName => !configured.some(site => site.serverName === serverName))
+      .map(serverName => ({ serverName, preset: false, suggested: true, enabled: false }))];
   }),
   saveSite: provision.input(z.object({ serverName: httpsProxyDomain, enabled: z.boolean(), authorized: z.literal(true) }))
     .mutation(({ input }) => saveRealitySite(input.serverName, input.enabled)),
@@ -161,9 +182,10 @@ export const realityRouter = router({
   listResources: protectedProcedure.query(async ({ ctx }) => {
     if (ctx.impersonation) return [];
     const rows = await Promise.all(encryptedForwardProtocols.map(kind => resources(`${owner} ORDER BY id DESC`, [ctx.user.id], kind)));
-    return rows.flat().map(({ id, hostId, name, serverName, protocol, coverIP, coverSiteId, coverCheckedAt, rateMbps, platformDomainId, dnsRecordId }) => ({
+    return rows.flat().map(({ id, hostId, name, serverName, protocol, coverIP, coverSiteId, coverCheckedAt, rateMbps, platformDomainId, dnsRecordId, privateCA, congestion }) => ({
       id, hostId, name, serverName, protocol, coverIP, coverSiteId, coverCheckedAt, rateMbps,
       platform: Boolean(platformDomainId), pendingDNS: Boolean(platformDomainId && !dnsRecordId),
+      privateCA: Boolean(privateCA), congestion: congestion ?? null,
       available: realityAgentAvailable(Number(hostId), protocol),
       componentVersion: protocol === "reality" ? REALITY_XRAY_VERSION : HYSTERIA_VERSION,
     }));
@@ -174,7 +196,7 @@ export const realityRouter = router({
     const hosts = await db.getHosts() as Host[];
     return { bundled: bundled(kind), minimumAgent: minimumAgent(kind),
       hosts: hosts.map(host => {
-        const issue = hostReadiness(host, kind);
+        const issue = hostReadiness(host, kind) ?? (!realitySetupAvailable(Number(host.id)) ? "创建新资源需要 Agent 2.2.228 的 HTTPS 入口探测能力" : null);
         return { id: Number(host.id), name: host.name, address: proxyHostIPv4(host), available: !issue, issue };
       }) };
   }),
@@ -183,6 +205,7 @@ export const realityRouter = router({
     const { host, publicIp } = await hostConfig(input.hostId, kind);
     assertHostAllows(host);
     if (!bundled(kind)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "当前主控缺少对应组件的双架构工件。" });
+    if (!realitySetupAvailable(input.hostId)) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "请升级入口至 Agent 2.2.228 并等待新版探测能力上线。" });
     const existing = await resources(hostOnly, [input.hostId], kind);
     if (existing.length >= REALITY_MAX_RULES) throw new TRPCError({ code: "CONFLICT", message: "该主机的资源数量已达上限。" });
     const shared = { name: input.name, userId: ctx.user.id, hostId: input.hostId, rateMbps: input.rateMbps };
@@ -190,12 +213,23 @@ export const realityRouter = router({
       if (input.manual && input.site) throw new TRPCError({ code: "BAD_REQUEST", message: "请选择一种站点配置方式。" });
       const selected = await selectRealitySite(publicIp, input.site ?? (input.manual && {
         coverIP: input.manual.coverIP, serverName: input.manual.serverName,
-      }));
+      }), (address, serverName) => checkRealitySetup(input.hostId, { address, serverName }));
       await insertAndGetId("reality_resources", { ...shared, ...selected });
       return { ok: true, dnsError: null };
     }
 
-    if (Boolean(input.platform) === Boolean(input.domain)) throw new TRPCError({ code: "BAD_REQUEST", message: "请选择一种域名来源。" });
+    if ([input.platform, input.domain, input.privateCA].filter(Boolean).length !== 1) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "请选择一种证书配置方式。" });
+    }
+    const limits = input.congestion?.mode === "brutal"
+      ? { congestion: "brutal" as const, sendMbps: input.congestion.sendMbps, receiveMbps: input.congestion.receiveMbps }
+      : { congestion: "bbr" as const };
+    if (input.privateCA) {
+      const resourceKey = randomBytes(16).toString("hex");
+      await insertAndGetId("hysteria_resources", { ...shared, ...limits, resourceKey, publicIp,
+        serverName: `hy2-${resourceKey}.invalid`, privateCA: true });
+      return { ok: true, dnsError: null };
+    }
     const automatic = input.platform !== undefined && input.platform.prefix === undefined;
     for (let attempt = 0; attempt < (automatic ? 4 : 1); attempt++) {
       const domain = input.platform ? await resolvePlatformProxyDomain(ctx.user, input.platform.id,
@@ -207,7 +241,7 @@ export const realityRouter = router({
         if ((await proxyRows(`WHERE ${q("domain")} = ?`, [domain])).length ||
             (await resources(`WHERE ${q("serverName")} = ?`, [domain], kind)).length) return null;
         const resourceKey = randomBytes(16).toString("hex");
-        const fields = { ...shared, resourceKey, publicIp, serverName: domain, platformDomainId: input.platform?.id ?? null };
+        const fields = { ...shared, ...limits, resourceKey, publicIp, serverName: domain, platformDomainId: input.platform?.id ?? null };
         const created = Number(await insertAndGetId("hysteria_resources", fields));
         try {
           const dnsError = input.platform ? await provisionDNS({ ...fields, id: created, protocol: kind }, automatic) : null;
@@ -267,7 +301,7 @@ export const realityRouter = router({
       id: row.ruleKey, name: row.name, hostId: Number(row.hostId), resourceId: Number(row.resourceId),
       resourceName: links.flat().find(resource => resource.protocol === row.protocol && Number(resource.id) === Number(row.resourceId))?.name ?? null,
       protocol: row.protocol, publicIp: row.publicIp, port: Number(row.port), targetIP: row.targetIP, targetPort: Number(row.targetPort),
-      state: row.state, ...realityView(row),
+      state: row.state, hopPorts: Number(row.hopPorts ?? 0), ...realityView(row),
     }));
   }),
   createRule: provision.input(ruleInput.extend({ resourceId: id, protocol })).mutation(async ({ ctx, input }) => {
@@ -287,10 +321,10 @@ export const realityRouter = router({
         await insertAndGetId(ruleTable(kind), {
           ruleKey, userId: ctx.user.id, hostId, resourceId: input.resourceId, publicIp, name: input.name,
           port: input.port, targetIP: input.targetIP, targetPort: input.targetPort, state: "enabled",
-          credential: createCredential(kind, ruleKey), ...(kind === "hysteria" && { reservedPort: input.port }),
+          credential: createCredential(kind, ruleKey), ...(kind === "hysteria" && { reservedPort: input.port, hopPorts: input.hopPorts ?? 0 }),
         });
         return { id: ruleKey };
-      });
+      }, input.hopPorts);
     });
   }),
   updateRule: provision.input(ruleInput.merge(idInput)).mutation(async ({ ctx, input }) => {
@@ -301,18 +335,20 @@ export const realityRouter = router({
       const kind = row.protocol;
       const { host, publicIp } = await hostConfig(Number(row.hostId), kind);
       differentTarget(input.targetIP, publicIp);
-      const portChanged = Number(row.port) !== input.port;
+      const hopPorts = input.hopPorts ?? Number(row.hopPorts ?? 0);
+      const portChanged = Number(row.port) !== input.port || hopPorts !== Number(row.hopPorts ?? 0);
       const runtimeChanged = row.targetIP !== input.targetIP || Number(row.targetPort) !== input.targetPort || portChanged;
       if (portChanged && (row.state !== "stopped" || realityView(row).phase !== "stopped")) {
         throw new TRPCError({ code: "CONFLICT", message: "请先停止规则，待 Agent 确认后再修改监听端口。" });
       }
       const update = async () => {
         await executeRaw(`UPDATE ${q(ruleTable(kind))} SET ${q("name")} = ?, ${q("port")} = ?, ${q("targetIP")} = ?,
-          ${q("targetPort")} = ?, ${q("revision")} = ? WHERE ${q("ruleKey")} = ?`,
-          [input.name, input.port, input.targetIP, input.targetPort, Number(row.revision) + Number(runtimeChanged), row.ruleKey]);
+          ${q("targetPort")} = ?, ${q("revision")} = ? ${kind === "hysteria" ? `, ${q("hopPorts")} = ?` : ""} WHERE ${q("ruleKey")} = ?`,
+          [input.name, input.port, input.targetIP, input.targetPort, Number(row.revision) + Number(runtimeChanged),
+            ...(kind === "hysteria" ? [hopPorts] : []), row.ruleKey]);
         return { ok: true };
       };
-      return portChanged ? reservedPort(host, input.port, kind, update) : update();
+      return portChanged ? reservedPort(host, input.port, kind, update, hopPorts) : update();
     });
   }),
   changeRule: provision.input(idInput.extend({ action: z.enum(["enable", "stop", "delete", "rotate", "retry"]) }))
@@ -338,7 +374,7 @@ export const realityRouter = router({
           assertHostAllows(host, Number(rule.port));
           const resource = await ownedResource(Number(rule.resourceId), ctx.user.id, kind);
           await assertResourceDNS(resource, publicIp);
-          if (kind === "hysteria" && rule.reservedPort === null) return reservedPort(host, Number(rule.port), kind, update);
+          if (kind === "hysteria" && rule.reservedPort === null) return reservedPort(host, Number(rule.port), kind, update, Number(rule.hopPorts ?? 0));
         }
         return update();
       });
@@ -351,7 +387,8 @@ export const realityRouter = router({
     const resource = await ownedResource(rule.resourceId, ctx.user.id, rule.protocol);
     ctx.res.setHeader?.("Cache-Control", "no-store");
     const address = { address: rule.publicIp, port: Number(rule.port), serverName: resource.serverName };
-    if (rule.protocol === "hysteria") return { ...address, protocol: "hysteria" as const, ...hysteriaCredential(rule) };
+    if (rule.protocol === "hysteria") return { ...address, protocol: "hysteria" as const, ...hysteriaCredential(rule),
+      privateCA: Boolean(resource.privateCA), trust: hysteriaTrust(rule), hopPorts: Number(rule.hopPorts ?? 0), congestion: resource.congestion ?? null };
     const { uuid, publicKey, shortID } = realityCredential(rule);
     return { ...address, protocol: "reality" as const, uuid, publicKey, shortID };
   }),

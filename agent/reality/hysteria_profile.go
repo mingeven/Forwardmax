@@ -33,3 +33,20 @@ func hysteriaClientProfile(port int, address, domain, password string, socksPort
 			"username": "forwardmax", "password": socksPassword, "disableUDP": true},
 	}
 }
+
+func deployedHysteriaProfile(s Spec, address string, port int, certificate hysteriaTLS, link *relay) object {
+	config := hysteriaServerProfile(port, address, certificate.bundle, s.Password, link)
+	if s.PrivateCA {
+		// IP clients may omit SNI. The client still verifies the certificate
+		// against its resource CA and the IP or DNS SAN.
+		config["tls"].(object)["sniGuard"] = "disable"
+	}
+	if s.Congestion != "" {
+		config["congestion"] = object{"type": "bbr"}
+		config["ignoreClientBandwidth"] = s.Congestion == "bbr"
+	}
+	if s.Congestion == "brutal" {
+		config["bandwidth"] = object{"up": strconv.Itoa(s.SendMbps) + " mbps", "down": strconv.Itoa(s.ReceiveMbps) + " mbps"}
+	}
+	return config
+}

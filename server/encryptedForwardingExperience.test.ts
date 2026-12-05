@@ -100,11 +100,12 @@ test("encrypted resource creation, readiness and shared DNS ownership", async t 
     const state = await import("./realityService");
     const { savePlatformDomain } = await import("./httpsProxyDomains");
     const root = realityRouter.createCaller({ user: { id: 1, role: "admin" }, req: { secure: true, headers: {} }, res: {} } as any);
-    const base = { userId: 1, ip: publicIp, agentVersion: "2.2.227", isOnline: true, lastHeartbeat: new Date() };
+    const agent = { realityVersion: 1, hysteriaVersion: 1, realitySetupVersion: 1 };
+    const base = { userId: 1, ip: publicIp, agentVersion: "2.2.228", isOnline: true, lastHeartbeat: new Date() };
     for (const [index, fields] of [
       {}, { agentVersion: "2.2.220" }, { isOnline: false }, {}, { blockTls: true }, { ip: "127.0.0.1" },
     ].entries()) await db.insertAndGetId("hosts", { ...base, ...fields, id: index + 1, name: "fixture-" + index });
-    await state.realityPresence(1, { realityVersion: 1, hysteriaVersion: 1 });
+    await state.realityPresence(1, agent);
     state.recordRealityEnrollment(1, true);
     state.recordRealityEnrollment(4, false);
     process.chdir(dir);
@@ -126,18 +127,42 @@ test("encrypted resource creation, readiness and shared DNS ownership", async t 
 
     const resource = { name: "自动站点", hostId: 1, rateMbps: 0, protocol: "reality" as const };
     if (realityPresets.length === 0) {
-      await assert.rejects(root.createResource(resource), /缺少 3～4 个已获授权/);
-      await assert.rejects(qualifyRealityPresets(), /缺少 3～4 个已获授权/);
+      await assert.rejects(root.createResource(resource), /没有可自动使用的已授权/);
+      await qualifyRealityPresets();
       assert.deepEqual(lookedUp, []);
     }
+    assert.equal((await root.sites()).filter(site => site.suggested && !site.enabled).length, 4);
+    const { realitySetupPresence } = await import("./realitySetup");
+    const withNodeChecks = async <T>(action: Promise<T>, portsAvailable = true) => {
+      let correcting = false;
+      const timer = setInterval(async () => {
+        if (correcting) return;
+        correcting = true;
+        try {
+          const requests = realitySetupPresence(1, agent);
+          const fake = requests.map(({ id }) => ({ id, ok: true }));
+          realitySetupPresence(22, { ...agent, realitySetupResults: fake });
+          assert.deepEqual(realitySetupPresence(1, agent), requests);
+          const actual = await Promise.all(requests.map(async request => ({ id: request.id,
+            ok: "serverName" in request ? await new Promise<boolean>(resolve => {
+              const socket = tls.connect({ host: request.address, port: 443, servername: request.serverName,
+                minVersion: "TLSv1.3", rejectUnauthorized: true });
+              socket.on("error", () => resolve(false));
+              socket.on("secureConnect", () => { socket.destroy(); resolve(true); });
+            }) : portsAvailable,
+          })));
+          realitySetupPresence(1, { ...agent, realitySetupResults: actual });
+        } finally { correcting = false; }
+      }, 15);
+      try { return await action; } finally { clearInterval(timer); }
+    };
     await root.saveSite({ serverName: good, enabled: true, authorized: true });
-    await root.createResource(resource);
+    await withNodeChecks(root.createResource(resource));
     const existing = (await root.listResources())[0];
     assert.equal(existing.serverName, good);
     assert.equal(existing.coverIP, goodIP);
     assert.ok(Number(existing.coverCheckedAt) > 0);
     const rule = await root.createRule({ protocol: "reality", resourceId: existing.id, name: "原有规则", port: 18443, targetIP: "11.77.55.84", targetPort: 8081 });
-    const agent = { realityVersion: 1, hysteriaVersion: 1 };
     const desired = (await state.realityPresence(1, agent))?.rules.find(row => row.id === rule.id);
     assert.ok(desired && "privateKey" in desired && desired.privateKey &&
       "uuid" in desired && desired.uuid && "shortID" in desired && desired.shortID);
@@ -147,10 +172,10 @@ test("encrypted resource creation, readiness and shared DNS ownership", async t 
     const presets = ["missing.fixture.example", "wrong-name.fixture.example", good].map(serverName => ({ serverName, authorization: "隔离测试" }));
     assert.equal((await selectRealitySite(publicIp, undefined, undefined, undefined, presets)).serverName, good);
     assert.equal((await selectRealitySite(publicIp, { mode: "preset", serverName: good }, undefined, undefined, presets)).coverIP, goodIP);
-    await assert.rejects(selectRealitySite(publicIp, { mode: "preset", serverName: "unapproved.fixture.example" }, undefined, undefined, presets), /不在当前版本/);
-    await assert.rejects(root.createResource({ ...resource, site: { mode: "custom", serverName: "wrong-name.fixture.example", authorized: true } }), /所选站点不可用/);
+    await assert.rejects(selectRealitySite(publicIp, { mode: "preset", serverName: "www.nvidia.com" }, undefined, undefined, presets), /不在已授权/);
+    await assert.rejects(withNodeChecks(root.createResource({ ...resource, site: { mode: "custom", serverName: "wrong-name.fixture.example", authorized: true } })), /所选站点不可用/);
     assert.ok(sni.includes(good) && sni.includes("wrong-name.fixture.example"));
-    await root.createResource({ ...resource, name: "手动站点", site: { mode: "custom", serverName: good, authorized: true } });
+    await withNodeChecks(root.createResource({ ...resource, name: "手动站点", site: { mode: "custom", serverName: good, authorized: true } }));
     assert.deepEqual(await root.connection(rule), connection);
     assert.deepEqual((await root.listResources()).find(row => row.id === existing.id && row.protocol === "reality"), existing);
 
@@ -171,6 +196,23 @@ test("encrypted resource creation, readiness and shared DNS ownership", async t 
     await state.realityPresence(1, { ...agent, realityReports: [{ id: hyRule.id, revision: 1, phase: "running" }] });
     const hyConnection = await root.connection(hyRule);
     assert.ok(hyConnection.protocol === "hysteria" && hyConnection.password.length === 43);
+    await root.createResource({ ...resource, name: "免域名", protocol: "hysteria", privateCA: true });
+    const privateResource = (await root.listResources()).find(row => row.privateCA)!;
+    assert.ok(privateResource.serverName.endsWith(".invalid"));
+    const ports = await import("./repositories/tunnelRepository");
+    const hop = { protocol: "hysteria" as const, resourceId: privateResource.id, name: "跳跃", port: 20000, hopPorts: 4,
+      targetIP: "11.77.55.84", targetPort: 8081 };
+    await assert.rejects(withNodeChecks(root.createRule(hop), false), /无法同时绑定/);
+    assert.equal(await ports.isPortUsedOnHost(1, 20002, undefined, "udp"), false);
+    const hopped = await withNodeChecks(root.createRule(hop));
+    assert.equal(await ports.isPortUsedOnHost(1, 20002, undefined, "udp"), true);
+    assert.equal(await ports.isPortUsedOnHost(1, 20002, undefined, "tcp"), false);
+    await assert.rejects(root.createRule({ ...hop, port: 20002 }), /20002.*端口已被占用/);
+    const configured = (await state.realityPresence(1, agent))?.rules.find(row => row.id === hopped.id);
+    assert.ok(configured && "hopPorts" in configured && configured.hopPorts === 4 && "privateCA" in configured && configured.privateCA);
+    await root.changeRule({ id: hopped.id, action: "stop" });
+    await state.realityPresence(1, { ...agent, realityReports: [{ id: hopped.id, revision: 2, phase: "stopped" }] });
+    assert.equal(await ports.isPortUsedOnHost(1, 20002, undefined, "udp"), false);
     assert.deepEqual(await root.connection(rule), connection);
   } finally {
     t.mock.restoreAll();

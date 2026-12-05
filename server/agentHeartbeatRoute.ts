@@ -1485,7 +1485,7 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
       ? await realityPresence(Number(host.id), req.body).catch(() => undefined) : undefined;
     res.json({
       ...presence, httpsProxy, reality, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
-      nextPresenceInterval: monitoringLive.active(Number(host.id)) || req.body?.realityReports?.length ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,
+      nextPresenceInterval: monitoringLive.active(Number(host.id)) || req.body?.realityReports?.length || reality?.checks?.length ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,
       tcpExitPolicies,
     });
   } catch (error) {

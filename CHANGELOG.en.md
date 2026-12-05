@@ -6,7 +6,8 @@
 
 - Select authorized REALITY covers automatically, with domain-based manual selection and validation.
 - Use the shared encrypted forwarding selectors and actionable host readiness messages. Hysteria2 defaults to configured public domains and allocates its subdomain automatically.
-- Candidate publication requires 3–4 explicitly authorized presets with reachable IPv4, verified TLS 1.3 and trusted certificates.
+- Keep third-party suggestions separate from authorized REALITY covers and verify the selected cover from the ingress node over IPv4.
+- Add resource-scoped private CA trust, rule-scoped UDP port hopping and adaptive BBR for Hysteria2 with Agent 2.2.228.
 - ForwardX FXP runtime `v2.2.125`.
 
 ## [2.3.325] - 2026-12-05

@@ -51,11 +51,12 @@ function RealitySiteLibrary({ close }: { close: () => void }) {
     {sites.error && <p role="alert" className="text-sm text-destructive">{sites.error.message}</p>}
     <ul className="max-h-52 space-y-1 overflow-y-auto text-sm">
       {sites.data?.map(site => <li key={site.serverName} className="flex flex-wrap items-center justify-between gap-2">
-        <span className="break-all">{site.serverName}{site.preset && <Badge className="ml-2" variant="outline">{t("预设")}</Badge>}</span>
-        <Button size="sm" variant="outline" disabled={save.isPending} onClick={() =>
+        <span className="break-all">{site.serverName}{site.preset && <Badge className="ml-2" variant="outline">{t("授权预设")}</Badge>}
+          {site.suggested && <Badge className="ml-2" variant="outline">{t("第三方候选 · 授权未确认")}</Badge>}</span>
+        {!site.suggested && <Button size="sm" variant="outline" disabled={save.isPending} onClick={() =>
           save.mutate({ serverName: site.serverName, enabled: !site.enabled, authorized: true })}>
           {t(site.enabled ? "停用" : "启用")}
-        </Button>
+        </Button>}
       </li>)}
     </ul>
     <form className="space-y-2" onSubmit={event => {
@@ -81,11 +82,12 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
   const [domainSource, setDomainSource] = useState<string>();
   const [siteMode, setSiteMode] = useState("auto");
   const [preset, setPreset] = useState("");
+  const [congestion, setCongestion] = useState("bbr");
   const [library, setLibrary] = useState(false);
   const publicDomains = domains.data ?? [];
-  const source = domainSource ?? (publicDomains.length ? "platform" : "custom");
+  const source = domainSource ?? (publicDomains.length ? "platform" : "private");
   const effectiveZone = publicDomains.some(item => String(item.id) === zone) ? zone : String(publicDomains[0]?.id ?? "");
-  const presetSites = sites.data?.filter(site => site.preset && site.enabled) ?? [];
+  const presetSites = sites.data?.filter(site => site.enabled) ?? [];
   const readyHost = hosts.data?.hosts.find(node => String(node.id) === host && !node.issue);
   const create = trpc.reality.createResource.useMutation({
     onError: handleError,
@@ -101,6 +103,7 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
     const fields = new FormData(event.currentTarget);
     if (!readyHost || !hosts.data?.bundled) return;
     const serverName = String(fields.get("serverName") || "").trim();
+    const coverIP = String(fields.get("coverIP") || "").trim();
     if (protocol === "reality" && siteMode === "custom" && !fields.has("coverAuthorized")) {
       return toast.error(t("请确认已获得手动站点的使用授权"));
     }
@@ -108,10 +111,15 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
     create.mutate({
       protocol, name: String(fields.get("name")), hostId: Number(readyHost.id), rateMbps: Number(fields.get("rate")),
       ...(protocol === "reality" && siteMode === "preset" && { site: { mode: "preset", serverName: preset } }),
-      ...(protocol === "reality" && siteMode === "custom" && { site: { mode: "custom", serverName, authorized: true as const } }),
+      ...(protocol === "reality" && siteMode === "custom" && (coverIP
+        ? { manual: { serverName, coverIP, authorized: true as const } }
+        : { site: { mode: "custom", serverName, authorized: true as const } })),
       ...(protocol === "hysteria" && (source === "platform"
         ? { platform: { id: Number(effectiveZone) } }
-        : { domain: String(fields.get("domain")) })),
+        : source === "private" ? { privateCA: true as const } : { domain: String(fields.get("domain")) })),
+      ...(protocol === "hysteria" && { congestion: congestion === "brutal"
+        ? { mode: "brutal", sendMbps: Number(fields.get("sendMbps")), receiveMbps: Number(fields.get("receiveMbps")) }
+        : { mode: "bbr" } }),
     });
   }
   return <>
@@ -136,8 +144,8 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
       </div>
       {protocol === "reality" ? <>
         <p className="text-sm">{t("默认自动使用已授权站点，解析并保存 Target IPv4 和 SNI。")}</p>
-        {sites.data && sites.data.filter(site => site.preset).length < 3 && <p className="text-sm text-destructive" role="alert">
-          {t("此版本尚缺少 3～4 个已授权的预设站点。已登记的授权站点仍可自动使用。")}
+        {sites.data && !presetSites.length && <p className="text-sm text-destructive" role="alert">
+          {t("没有可自动使用的已授权站点。第三方候选需由管理员另行确认授权。")}
         </p>}
         <details className="rounded-md border p-2">
           <summary className="cursor-pointer text-sm">{t("高级手动配置")}</summary>
@@ -147,7 +155,7 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
               <SelectTrigger id="reality-site-mode"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="auto">{t("自动选择")}</SelectItem>
-                <SelectItem value="preset" disabled={!presetSites.length}>{t("手动选择预设站点")}</SelectItem>
+                <SelectItem value="preset" disabled={!sites.data?.length}>{t("手动选择候选站点")}</SelectItem>
                 <SelectItem value="custom">{t("自有或已授权域名")}</SelectItem>
               </SelectContent>
             </Select>
@@ -155,22 +163,26 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
               <Label htmlFor="reality-preset">{t("预设站点")}</Label>
               <Select value={preset} onValueChange={setPreset}>
                 <SelectTrigger id="reality-preset"><SelectValue placeholder={t("请选择预设站点")} /></SelectTrigger>
-                <SelectContent>{presetSites.map(site => <SelectItem key={site.serverName} value={site.serverName}>{site.serverName}</SelectItem>)}</SelectContent>
+                <SelectContent>{sites.data?.map(site => <SelectItem key={site.serverName} value={site.serverName} disabled={!site.enabled}>
+                  {site.serverName}{site.suggested ? ` · ${t("授权未确认")}` : ""}
+                </SelectItem>)}</SelectContent>
               </Select>
             </>}
             {siteMode === "custom" && <>
               <label className="block space-y-1">{t("站点域名")}<Input name="serverName" maxLength={253} /></label>
+              <label className="block space-y-1">{t("Target IPv4（可选，留空自动解析）")}<Input name="coverIP" inputMode="decimal" /></label>
               <label className="flex items-center gap-2 text-sm"><input name="coverAuthorized" type="checkbox" />{t("此站点由我管理或已获明确授权")}</label>
             </>}
             <Button type="button" size="sm" variant="outline" onClick={() => setLibrary(true)}>{t("管理站点库")}</Button>
           </div>
         </details>
       </> : <>
-        <div className="space-y-1"><Label htmlFor="hysteria-domain-source">{t("域名来源")}</Label>
+        <div className="space-y-1"><Label htmlFor="hysteria-domain-source">{t("证书配置")}</Label>
           <Select value={domains.isLoading ? "" : source} onValueChange={setDomainSource} disabled={domains.isLoading}>
             <SelectTrigger id="hysteria-domain-source"><SelectValue placeholder={t("正在读取平台公共域名")} /></SelectTrigger>
             <SelectContent>
               <SelectItem value="platform" disabled={!publicDomains.length}>{t("平台公共域名")}</SelectItem>
+              <SelectItem value="private">{t("免域名 · 独立 CA")}</SelectItem>
               <SelectItem value="custom">{t("自定义域名")}</SelectItem>
             </SelectContent>
           </Select>
@@ -182,11 +194,30 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
             <SelectContent>{publicDomains.map(item => <SelectItem key={item.id} value={String(item.id)}>{item.domain}</SelectItem>)}</SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">{t("保存时自动分配可用的子域名并创建 DNS 记录。")}</p>
-        </div> : !domains.isLoading && <label className="block space-y-1 text-sm">{t("域名")}
+        </div> : !domains.isLoading && source === "custom" && <label className="block space-y-1 text-sm">{t("域名")}
           <Input name="domain" maxLength={253} required />
         </label>}
         {domains.error && <p role="alert" className="text-sm text-destructive">{domains.error.message}</p>}
-        <p className="text-xs text-muted-foreground">{t("域名的 A 记录需指向所属主机 IPv4。首次启用规则会使用空闲 TCP 80 或 443 签发证书。业务走规则的 UDP 端口。")}</p>
+        <p className="text-xs text-muted-foreground">{source === "private"
+          ? t("首次启用规则会为此资源生成独立 CA。客户端须先导入规则详情中的 CA，再使用 IPv4 连接。")
+          : t("域名的 A 记录需指向所属主机 IPv4。首次启用规则会使用空闲 TCP 80 或 443 签发证书。")}</p>
+        <p className="text-xs text-muted-foreground">{t("组件按需部署。支持跳跃的客户端可在添加规则时选择独立 UDP 范围。")}</p>
+        <details className="rounded-md border p-2">
+          <summary className="cursor-pointer text-sm">{t("高级拥塞控制")}</summary>
+          <div className="mt-2 space-y-2">
+            <Label htmlFor="hysteria-congestion">{t("拥塞控制")}</Label>
+            <Select value={congestion} onValueChange={setCongestion}>
+              <SelectTrigger id="hysteria-congestion"><SelectValue /></SelectTrigger>
+              <SelectContent><SelectItem value="bbr">{t("BBR 自适应（推荐）")}</SelectItem>
+                <SelectItem value="brutal">{t("Brutal 自定义速率")}</SelectItem></SelectContent>
+            </Select>
+            {congestion === "brutal" && <div className="grid gap-2 sm:grid-cols-2">
+              <label className="space-y-1">{t("服务端发送上限（Mbps）")}<Input name="sendMbps" type="number" min={1} max={1000} required /></label>
+              <label className="space-y-1">{t("服务端接收上限（Mbps）")}<Input name="receiveMbps" type="number" min={1} max={1000} required /></label>
+              <p className="text-xs text-muted-foreground sm:col-span-2">{t("客户端需设置对应的目标带宽。面板规则限速单独生效。")}</p>
+            </div>}
+          </div>
+        </details>
       </>}
       {hosts.error && <p role="alert" className="text-sm text-destructive">{hosts.error.message}</p>}
       {hosts.data && !hosts.data.bundled && <p role="alert" className="text-sm text-destructive">{t("当前主控缺少对应组件的双架构工件。")}</p>}
@@ -223,7 +254,7 @@ export function RealityResources({ search }: { search: string }) {
         <p className="text-xs text-muted-foreground">
           {resource.protocol === "reality" ? "Xray" : "Hysteria2"} {resource.componentVersion} · {resource.available ? t("Agent 已就绪") : t("Agent 离线或需要升级")} · {related.length ? t("{0} 条运行 / {1} 条规则", [running, related.length]) : t("等待添加规则")}
         </p>
-        <p className="text-xs text-muted-foreground">{resource.serverName} · {resource.coverIP ? `${resource.coverIP}:443 · ` : ""} {resource.rateMbps ? `${resource.rateMbps} Mbps` : t("不限速")}</p>
+        <p className="text-xs text-muted-foreground">{resource.privateCA ? t("免域名 · 独立 CA") : resource.serverName} · {resource.coverIP ? `${resource.coverIP}:443 · ` : ""} {resource.rateMbps ? `${resource.rateMbps} Mbps` : t("不限速")}</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="outline" asChild><Link href="/rules">{t("转发规则")}</Link></Button>
           {resource.pendingDNS && <Button size="sm" variant="outline" disabled={dns.isPending}
@@ -240,6 +271,9 @@ export function EncryptedRuleForm({ initial = null, onClose, resource }: {
   initial?: Rule | null; onClose: () => void; resource?: EncryptedResource;
 }) {
   const utils = trpc.useUtils();
+  const [hopPorts, setHopPorts] = useState(initial?.hopPorts ?? 0);
+  const hysteria = (initial?.protocol ?? resource?.protocol) === "hysteria";
+  const editable = !initial || (initial.state === "stopped" && initial.phase === "stopped");
   const complete = async () => {
     await utils.reality.listRules.invalidate();
     onClose();
@@ -250,7 +284,7 @@ export function EncryptedRuleForm({ initial = null, onClose, resource }: {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const input = { name: String(fields.get("name")), port: Number(fields.get("port") ?? initial?.port),
-      targetIP: String(fields.get("ip")), targetPort: Number(fields.get("targetPort")) };
+      targetIP: String(fields.get("ip")), targetPort: Number(fields.get("targetPort")), ...(hysteria && { hopPorts }) };
     if (initial) update.mutate({ ...input, id: initial.id });
     else if (resource) create.mutate({ ...input, resourceId: Number(resource.id), protocol: resource.protocol });
   }
@@ -261,7 +295,7 @@ export function EncryptedRuleForm({ initial = null, onClose, resource }: {
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="space-y-2"><Label asChild><span>{t((initial?.protocol ?? resource?.protocol) === "hysteria" ? "入口 UDP 端口" : "入口 TCP 端口")}</span></Label>
         <Input name="port" type="number" min={1} max={65535} defaultValue={initial?.port} required
-          disabled={!!initial && !(initial.state === "stopped" && initial.phase === "stopped")} />
+          disabled={!editable} />
       </label>
       <label className="space-y-2"><Label asChild><span>{t("目标落地 IPv4")}</span></Label>
         <Input name="ip" inputMode="decimal" defaultValue={initial?.targetIP} required />
@@ -270,6 +304,20 @@ export function EncryptedRuleForm({ initial = null, onClose, resource }: {
         <Input name="targetPort" type="number" min={1} max={65535} defaultValue={initial?.targetPort} required />
       </label>
     </div>
+    {hysteria && <details className="rounded-md border p-2" open={hopPorts > 0 ? true : undefined}>
+      <summary className="cursor-pointer text-sm">{t("高级选项 · UDP 端口跳跃")}</summary>
+      <div className="mt-2 space-y-2">
+        <Label htmlFor="hysteria-rule-hops">{t("连续 UDP 端口数量")}</Label>
+        <Select value={String(hopPorts)} onValueChange={value => setHopPorts(Number(value))} disabled={!editable}>
+          <SelectTrigger id="hysteria-rule-hops"><SelectValue /></SelectTrigger>
+          <SelectContent><SelectItem value="0">{t("单端口")}</SelectItem>
+            {[2, 3, 4, 5, 6, 7, 8].map(count => <SelectItem key={count} value={String(count)}>
+              {count === 4 ? t("4 个端口（推荐）") : t("{0} 个端口", [count])}
+            </SelectItem>)}</SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">{t("从填写的端口起连续分配。确认客户端支持跳跃，再在云安全组放通该规则的 UDP 范围。")}</p>
+      </div>
+    </details>}
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onClose}>{t("取消")}</Button>
       <Button disabled={create.isPending || update.isPending}>{t("保存")}</Button>
@@ -306,6 +354,12 @@ export function RealityRuleList({ monitoring = false, hostId, search = "" }: { m
         </div>
         <p className="break-all text-xs text-muted-foreground">{rule.publicIp}:{rule.port} → {rule.targetIP}:{rule.targetPort} · {rule.protocol === "hysteria" ? "UDP → TCP" : "TCP"}</p>
         <p className="text-xs text-muted-foreground">{rule.resourceName} · {t("公网连通性未验证")}</p>
+        {rule.hopPorts > 0 && <p className="text-xs text-muted-foreground">
+          {t("UDP 范围")} {rule.port}–{rule.port + rule.hopPorts - 1} · {t("节点收到 UDP 的端口")} {rule.observedUDPPorts.join(", ") || t("未上报")}
+        </p>}
+        {rule.certificateExpiresAt && <p className="text-xs text-muted-foreground">
+          {t("证书有效期至")} {new Date(rule.certificateExpiresAt * 1000).toLocaleString()}
+        </p>}
         {rule.error && <p className="text-xs text-destructive">{t(errors[rule.error] ?? "部署检测失败。")}</p>}
         <dl className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
           {([
@@ -349,7 +403,27 @@ export function RealityRuleList({ monitoring = false, hostId, search = "" }: { m
           <div><dt className="text-muted-foreground">{t("入口地址")}</dt><dd>{details.connection.address}:{details.connection.port}</dd></div>
           <div><dt className="text-muted-foreground">SNI</dt><dd>{details.connection.serverName}</dd></div>
           {details.connection.protocol === "hysteria" ? (
-            <div><dt className="text-muted-foreground">{t("认证密码")}</dt><dd className="font-mono">{details.connection.password}</dd></div>
+            <>
+              <div><dt className="text-muted-foreground">{t("认证密码")}</dt><dd className="font-mono">{details.connection.password}</dd></div>
+              {details.connection.hopPorts > 0 && <div><dt className="text-muted-foreground">{t("云安全组放行 UDP")}</dt>
+                <dd>{details.connection.port}–{details.connection.port + details.connection.hopPorts - 1}</dd></div>}
+              {details.connection.privateCA && <div><dt className="text-muted-foreground">{t("客户端证书信任")}</dt>
+                <dd>{details.connection.trust?.ca ? <>
+                  <p>{t("客户端应导入此资源的 CA 并开启 TLS 验证。服务器填写入口 IPv4，SNI 使用上方的证书名称。")}</p>
+                  <Button type="button" size="sm" variant="outline" className="my-1" onClick={() => {
+                    if (details.connection.protocol !== "hysteria" || !details.connection.trust?.ca) return;
+                    const url = URL.createObjectURL(new Blob([details.connection.trust.ca], { type: "application/x-pem-file" }));
+                    const download = document.createElement("a");
+                    download.href = url;
+                    download.download = "forwardmax-hysteria-ca.pem";
+                    download.click();
+                    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                  }}>{t("下载 CA 证书")}</Button>
+                  <p className="text-xs">{t("叶证书 SHA-256")} {details.connection.trust.fingerprint}</p>
+                  {!!details.connection.trust.caExpiresAt && <p className="text-xs">{t("CA 有效期至")} {new Date(details.connection.trust.caExpiresAt * 1000).toLocaleString()}</p>}
+                </> : t("节点尚未上报 CA 证书。")}</dd>
+              </div>}
+            </>
           ) : (["uuid", "publicKey", "shortID"] as const).map(key =>
             <div key={key}><dt className="text-muted-foreground">{{ uuid: "UUID", publicKey: "Public Key", shortID: "Short ID" }[key]}</dt>
               <dd className="font-mono">{details.connection.protocol === "reality" ? details.connection[key] : ""}</dd></div>)}
