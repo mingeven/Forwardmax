@@ -172,6 +172,7 @@ test("direct port resources fan out to an entry group and preserve unrelated lis
         assert.equal((await children(multi.id))[0].sourcePort,10017);
         await assert.rejects(admin.update({id:multi.id,targetIp:"dual-stack.example.test"}),/IPv4/);
         await assert.rejects(groupAdmin.toggle({id:onePortId,isEnabled:false}),/关闭所有/);
+        await assert.rejects(groupAdmin.updateFields({id:onePortId,isEnabled:false}),/关闭所有/);
         await assert.rejects(groupAdmin.delete({id:onePortId,confirmRules:true}),/先删除或移走/);
         const scoped = await admin.listPage({page:1,pageSize:12,scope:"all",resourceType:"local",resourceId:onePortId});
         assert.deepEqual(scoped.items.map(rule => rule.id).sort((a,b) => a-b),[legacy.id,multi.id].sort((a,b) => a-b));

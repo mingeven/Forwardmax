@@ -267,6 +267,9 @@ export async function updateForwardGroupFromInput(id: number, input: ForwardGrou
   const normalized = await normalizeForwardGroupInput({ ...input, forwardType: input.forwardType ?? existing.forwardType }, Number(existing.userId));
   const desiredEnabled = !!normalized.data.isEnabled;
   const enabledChanged = !!existing.isEnabled !== desiredEnabled;
+  if (enabledChanged && !desiredEnabled && existing.groupMode === "port") {
+    await assertPortResourceCanStop(id);
+  }
   const memberPriorityChanged = memberPrioritySignature((existing?.members || []) as ForwardGroupMemberRequest[])
     !== memberPrioritySignature(normalized.members as ForwardGroupMemberRequest[]);
   const membersChanged = memberRuntimeSignature((existing?.members || []) as ForwardGroupMemberRequest[])
@@ -361,6 +364,12 @@ export async function getForwardGroupDeleteImpact(groupId: number) {
       managed: !rule.isForwardGroupTemplate,
     })),
   };
+}
+
+export async function assertPortResourceCanStop(id: number) {
+  if ((await getForwardGroupDeleteImpact(id)).enabledRuleCount) {
+    throw new Error("请在此资源的转发规则中关闭所有仍启用的规则，再停用端口转发资源。");
+  }
 }
 
 export async function deleteForwardGroupWithImpact(id: number, confirmRules?: boolean) {

@@ -7,6 +7,7 @@ import { latencyHistoryQueryCache } from "../ruleLatencyQueryCache";
 import { latencyChartBucketSeconds } from "../../shared/latencyHistory";
 import { latencyHistoryWindowInput, resolveLatencyHistoryWindow } from "../latencyHistoryWindow";
 import {
+  assertPortResourceCanStop,
   createForwardGroupFromInput,
   deleteForwardGroupWithImpact,
   getForwardGroupDeleteImpact,
@@ -321,8 +322,7 @@ export const forwardGroupsRouter = router({
     .input(z.object({ id: z.number().int().positive(), isEnabled: z.boolean() }))
     .mutation(async ({ input }) => withKeyedTaskLock(`forward-group:${input.id}`, async () => {
       if (!input.isEnabled && (await db.getForwardGroupById(input.id))?.groupMode === "port") {
-        const impact = await getForwardGroupDeleteImpact(input.id);
-        if (impact.enabledRuleCount) throw new Error("请在此资源的转发规则中关闭所有仍启用的规则，再停用端口转发资源。");
+        await assertPortResourceCanStop(input.id);
       }
       return db.setForwardGroupEnabled(input.id, input.isEnabled);
     })),
