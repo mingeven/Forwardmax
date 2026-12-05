@@ -8,7 +8,7 @@
 | 面板与浏览器 → `api.github.com` 的 `mingeven/Forwardmax` | 默认启用的版本检查，管理员查看版本或手动刷新 | 请求源 IP、GitHub 路径和常规 HTTP 元数据 | 可在系统设置关闭。离线时版本提示可用性受影响，核心服务继续本地运行。 |
 | 发布及受控安装 → `github.com`、`release-assets.githubusercontent.com`、`ghcr.io` | 显式拉取或构建 | 公开版本、镜像摘要、软件包或仓库元数据 | 可从已校验的本地缓存或用户自有镜像部署。Agent 基础安装优先使用面板的本地资产。 |
 | 校时 → 管理员提供的 HTTPS 源 | `FORWARDX_PANEL_TIME_SYNC` 显式启用并配置 `FORWARDX_PANEL_TIME_SOURCES` | HTTPS 时间探测，目的服务会看到请求来源 | 默认关闭，部署时维护宿主机时间。 |
-| 地理补全 → `ipapi.co` | `FORWARDMAX_EXTERNAL_GEO=1` | 节点公开 IP | 默认关闭。保留本地地理库和缓存。Agent 不再调用 ipify、icanhazip 或 ident.me。NAT 节点可在面板配置管理地址。 |
+| 地理补全 → `ipapi.co` | `FORWARDMAX_EXTERNAL_GEO=1` | 节点公开 IP | 默认关闭。保留本地地理库和缓存。常规心跳不调用 IP 回显服务。NAT 节点可在面板配置管理地址。 |
 | 开发者公告 → `raw.githubusercontent.com/mingeven/Forwardmax` | `FORWARDMAX_DEVELOPER_FEED=1` 且后台读取消息 | 公开公告文件请求 | 默认关闭。面板运营者可继续发布本地公告。 |
 | DNS、DDNS、ACME | 解析配置域名、签发 HTTPS、启用 DDNS | 查询域名、验证请求、DDNS 凭据和更新 IP | 使用系统或代理配置。面板证书由现有 Caddy 管理，DNS 服务商由运营者配置。 |
 | VLESS + REALITY → 指定的 IPv4:443 掩护站点 | 启用 VLESS 规则及传输握手时 | 掩护域名的 TLS SNI、连接源 IPv4 及常规 TLS 记录 | 部署检查验证证书。REALITY 未通过认证的握手可以进入已保存掩护站点的回落路径。 |
@@ -17,6 +17,7 @@
 | Hysteria2 Agent → Let’s Encrypt 及指定落地 | 启用 Hysteria2 规则或维护资源证书 | IPv4 ACME 订单及验证数据，规则的原始 TCP 数据 | 组件来自自有主控。使用规则的固定 IPv4，单资源共享证书。 |
 | HTTPS 正向代理 → `acme-v02.api.letsencrypt.org` 或 `acme-staging-v02.api.letsencrypt.org` | 已创建并启用的代理申请证书或续期 | 代理域名、CSR、ACME 挑战数据和节点出口 IP | 按资源启用。仅 IPv4 HTTPS 请求及对应的入站 ACME 挑战。删除资源后停止。 |
 | HTTPS 正向代理 → `api.ipify.org` | 部署后首次实际验证、定期检查、手动点击检测 | 目标收到代理 IPv4 出站和普通 HTTPS 请求。代理认证信息只用于外层 TLS 内的代理握手 | 仅已启用的正式环境资源触发。使用真实认证 CONNECT 和目标证书校验。 |
+| 主机网络诊断 → `api.ipify.org` | 管理员点「采集诊断」 | IP 回显服务看到一次普通 IPv4 HTTPS 请求及其出口地址 | 使用已有的 IPv4 回显机制，3 秒超时。常态无外联，失败显示未知。 |
 | 平台公共域名 → `api.cloudflare.com` | 超级管理员配置或测试 Zone，创建、重试或删除公共域名代理 | Zone ID、密封存储的 Zone Token 在 TLS 内的授权头、代理域名、主机公网 IPv4、记录 ID 和随机资源标记 | IPv4 HTTPS。可停用新增。停用后已运行代理和 DNS 保留，清理需要原 Zone 权限。 |
 | 主控与经授权的国内观测 Agent → 代理监听 | 已启用代理定期检测或手动检测，由超级管理员绑定国内观测点 | TCP/TLS 握手，观测点与代理端可见彼此 IPv4 | 国内观测用现有服务管理，解除绑定可停止在代理界面显示。删除服务探测可停止 Agent 向其探测。 |
 | 主机运维邮件 → 面板配置的 SMTP 服务器 | 超级管理员确认收件人，主机启用指定邮件提醒且达到阈值 | 主机名称、到期和续费信息、套餐流量、面板地址 | 默认关闭，沿用现有 SMTP 安全设置。只发送给运维名单。 |

@@ -1,3 +1,6 @@
+import { clientEntryAddressesSchema } from "../../shared/clientEntryAddresses";
+import { readHostNetworkDiagnostics, requestHostNetworkDiagnostics } from "../hostNetworkDiagnostics";
+import { isHostStatusOnline } from "../hostStatusNotifier";
 import { resources as realityResources, rules as realityRules, realityView } from "../realityService";
 import { quoteIdentifier } from "../dbCompat";
 import { proxyRows } from "../httpsProxyService";
@@ -646,6 +649,14 @@ export const hostsRouter = router({
     const [counts, alerts] = await Promise.all([db.getHostManagementCounts(), getResourceAlertServices()]);
     return { ...counts, services: counts.services + alerts.length };
   }),
+  networkDiagnostics: adminProcedure.input(z.object({ hostId: z.number().int().positive() })).query(async ({ ctx, input }) => {
+    const host = await requireHostAccess(ctx, input.hostId);
+    return readHostNetworkDiagnostics(input.hostId, isHostStatusOnline(host));
+  }),
+  requestNetworkDiagnostics: adminProcedure.input(z.object({ hostId: z.number().int().positive() })).mutation(async ({ ctx, input }) => {
+    const host = await requireHostAccess(ctx, input.hostId);
+    return requestHostNetworkDiagnostics(input.hostId, isHostStatusOnline(host));
+  }),
   resourceAlertServices: adminProcedure.query(() => getResourceAlertServices()),
   saveResourceAlertService: adminProcedure.input(z.object({ id: z.string().min(1).max(64).optional(), service: resourceAlertServiceSchema })).mutation(async ({ input }) => {
     try { return await saveResourceAlertService(input.service, input.id); }
@@ -1130,6 +1141,7 @@ export const hostsRouter = router({
         networkInterface: networkInterfaceSchema,
         sortOrder: hostSortOrderSchema,
         entryIp: optionalHostAddressSchema,
+        clientEntries: clientEntryAddressesSchema.optional(),
         tunnelEntryIp: optionalHostAddressSchema,
         portRangeStart: z.number().int().min(1).max(65535).nullable().optional(),
         portRangeEnd: z.number().int().min(1).max(65535).nullable().optional(),
@@ -1188,9 +1200,10 @@ export const hostsRouter = router({
           ? normalizeHostDdnsPayload(input)
           : { ddnsEnabled: false, ddnsDomain: null, ddnsRecordType: "A", ddnsIpVersion: "ipv4" };
         if ((ddnsConfig as any).ddnsEnabled) await assertHostDdnsServiceConfigured();
-        const { renewalCost, ...hostInput } = input;
+        const { renewalCost, clientEntries, ...hostInput } = input;
         const id = await db.createHost({
           ...hostInput,
+          ...(clientEntries && { clientEntryAddresses: JSON.stringify(clientEntries) }),
           ...hostRenewalCostColumns(renewalCost ?? null),
           ...trafficConfig,
           ...ddnsConfig,
@@ -1237,6 +1250,7 @@ export const hostsRouter = router({
         networkInterface: networkInterfaceSchema,
         sortOrder: hostSortOrderSchema,
         entryIp: optionalHostAddressSchema,
+        clientEntries: clientEntryAddressesSchema.optional(),
         tunnelEntryIp: optionalHostAddressSchema,
         portRangeStart: z.number().int().min(1).max(65535).nullable().optional(),
         portRangeEnd: z.number().int().min(1).max(65535).nullable().optional(),
@@ -1288,7 +1302,8 @@ export const hostsRouter = router({
         const nextPortAllowlist = input.portAllowlist !== undefined
           ? normalizePortAllowlist(input.portAllowlist)
           : String((host as any).portAllowlist || "");
-        const { id, renewalCost, ...data } = input;
+        const { id, renewalCost, clientEntries, ...fields } = input;
+        const data = { ...fields, ...(clientEntries && { clientEntryAddresses: JSON.stringify(clientEntries) }) };
         const hasAgentPanelUrlInput = input.agentPanelUrl !== undefined || input.agentPanelUrlEnabled !== undefined;
         const nextAgentPanelUrl = hasAgentPanelUrlInput ? normalizeHostAgentPanelUrl(input, host) : null;
         const agentPanelUrlChanged = !!nextAgentPanelUrl && (

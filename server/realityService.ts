@@ -28,6 +28,12 @@ const report = z.object({
   trust: z.object({ ca: z.string().max(4096).regex(/^-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\r?\n?$/).optional(),
     caExpiresAt: counter.optional(), expiresAt: counter, fingerprint: z.string().regex(/^[a-f0-9]{64}$/).optional() }).optional(),
   observedUDPPorts: z.array(z.number().int().min(1).max(65535)).max(8).optional(),
+  runtime: z.object({
+    protocol: z.literal("vless-reality"), kernel: z.literal("Xray"), version: z.string().max(32),
+    address: z.string().max(15), port: z.number().int().min(1).max(65535),
+    configured: z.boolean(), started: z.boolean(), listening: z.boolean(),
+    handshake: z.boolean(), targetConnected: z.boolean(),
+  }).optional(),
 });
 type Traffic = z.infer<typeof usage>;
 type Report = z.infer<typeof report>;
@@ -38,6 +44,7 @@ export type RealityResource = {
   resourceKey?: string; publicIp?: string; platformDomainId?: number | null; dnsRecordId?: string | null;
   privateCA?: boolean; congestion?: "bbr" | "brutal"; sendMbps?: number; receiveMbps?: number;
   protocol: EncryptedForwardProtocol;
+  enabled?: boolean | number;
 };
 export type RealityRule = {
   id: number; ruleKey: string; userId: number; hostId: number; resourceId: number; name: string;
@@ -141,6 +148,7 @@ export function realityView(rule: RealityRule, now = Date.now()) {
   return {
     phase: !online ? "offline" : current?.report.phase ?? "queued",
     error: online ? current?.report.error : undefined,
+    runtime: online && rule.protocol === "reality" ? current?.report.runtime ?? null : null,
     rx: online ? sample?.rx ?? null : null,
     tx: online ? sample?.tx ?? null : null,
     connections: online ? sample?.connections ?? null : null,
@@ -229,7 +237,7 @@ export async function realityPresence(hostId: number, body: { realityVersion?: u
     if (row.state !== "enabled") return [base];
     const resource = configs.find(value => value.protocol === row.protocol &&
       Number(value.id) === Number(row.resourceId) && Number(value.userId) === Number(row.userId));
-    if (!resource) return [];
+    if (!resource || resource.enabled === false || resource.enabled === 0) return [];
     try {
       const spec = { ...base, hostIP: row.publicIp, port: Number(row.port), targetIP: row.targetIP, targetPort: Number(row.targetPort),
         serverName: resource.serverName, rateMbps: Number(resource.rateMbps) };

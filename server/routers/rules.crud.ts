@@ -2,6 +2,7 @@ import { protectedProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { assertNoDirectSelfForwardLoop } from "../directForwardLoop";
+import { activeClientEntries, clientEntryIPv4 } from "../../shared/clientEntryAddresses";
 import { ruleLimitInputShape, ruleLimitPatch, hasRuleLimitInput, validateRuleLimitInput, validateRuleRateLimitTargets } from "./ruleLimitInput";
 import { assertRuleWritable, isAdminManagedRule } from "../../shared/ruleLimits";
 import { reconcileRuleLimits } from "../ruleLimits";
@@ -112,6 +113,13 @@ function parseFailoverTargets(raw: unknown) {
       .slice(0, MAX_FAILOVER_TARGETS);
   } catch {
     return [];
+  }
+}
+
+function assertDirectIPv4Targets(target: string, failover: unknown) {
+  const targets = Array.isArray(failover) ? failover : parseFailoverTargets(failover);
+  if (!clientEntryIPv4(target.trim()) || targets.some(target => !clientEntryIPv4(String(target.targetIp ?? "").trim()))) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "多入口 GOST 直转的主目标和备用目标须使用 IPv4 地址。" });
   }
 }
 
@@ -1124,9 +1132,17 @@ export const crudRulesRouter = router({
         const forwardType = lockedForwardTypeForGroup(group, input.forwardType);
         requireForwardTypeAllowedForActor(ctx.user, forwardType);
         const groupIsTunnel = !isForwardChain && (group as any).groupType === "tunnel";
+        let ipv4Only = false;
         if (!isForwardChain && !groupIsTunnel) {
-          for (const entryHostId of await db.getForwardGroupRuleEntryHostIds(forwardGroupId)) {
+          for (const entryHostId of entryHostIds) {
             const host = await db.getHostById(entryHostId);
+            if (isPortGroup && !group.entryGroupId && forwardType === "gost") {
+              const entries = activeClientEntries(host?.clientEntryAddresses);
+              if (entries.length) {
+                ipv4Only = true;
+                assertDirectIPv4Targets(input.targetIp, input.failoverEnabled ? input.failoverTargets : []);
+              }
+            }
             assertNoDirectSelfForwardLoop({
               host,
               sourcePort,
@@ -1173,6 +1189,7 @@ export const crudRulesRouter = router({
           forwardGroupRuleId: null,
           forwardGroupMemberId: null,
           isForwardGroupTemplate: true,
+          ipv4Only,
           sourcePort,
           targetIp: normalizeRuleTargetIp(input.targetIp, { tunnelId: forwardType === "gost" && !isForwardChain && (group as any).groupType === "tunnel" ? 1 : null }),
           targetPort: input.targetPort,
@@ -1309,6 +1326,10 @@ export const crudRulesRouter = router({
       validateRuleLimitInput(ctx.user.role, input, rule);
       if (ctx.user.role !== "admin" && rule.userId !== ctx.user.id) throw new Error("无权操作此规则");
       assertRuleWritable(ctx.user, rule);
+      if (dbBool(rule.ipv4Only)) {
+        const failover = input.failoverEnabled ?? dbBool(rule.failoverEnabled);
+        assertDirectIPv4Targets(input.targetIp ?? rule.targetIp, failover ? input.failoverTargets ?? rule.failoverTargets : []);
+      }
       if (ctx.user.role === "admin" && (isAdminManagedRule(rule) || hasRuleLimitInput(input))) {
         Object.assign(input, { adminManaged: true });
       }

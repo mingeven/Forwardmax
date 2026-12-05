@@ -305,7 +305,7 @@ const tables: TableDef[] = [
       c("id", "id"), c("name", "text", { notNull: true }), c("ip", "text", { notNull: true }),
       c("ipv4", "text"), c("ipv6", "text"), c("hostType", "varchar", { length: 32, notNull: true, default: "slave" }),
       c("ipv4Addresses", "text"), c("ipv6Addresses", "text"), c("preferredIpv4", "text"), c("preferredIpv6", "text"),
-      c("agentToken", "text"), c("agentInstallationId", "varchar", { length: 64 }), c("entryIp", "text"), c("tunnelEntryIp", "text"), c("osInfo", "text"), c("cpuInfo", "text"),
+      c("agentToken", "text"), c("agentInstallationId", "varchar", { length: 64 }), c("entryIp", "text"), c("clientEntryAddresses", "text"), c("tunnelEntryIp", "text"), c("osInfo", "text"), c("cpuInfo", "text"),
       c("agentPanelUrlEnabled", "bool", { notNull: true, default: false }), c("agentPanelUrl", "text"),
       c("memoryTotal", "bigint"), c("agentVersion", "text"),
       c("mimicAvailable", "bool"), c("mimicVersion", "text"), c("mimicStatus", "varchar", { length: 64 }),
@@ -396,7 +396,7 @@ const tables: TableDef[] = [
       c("gostMode", "varchar", { length: 32, notNull: true, default: "direct" }), c("gostRelayHost", "text"), c("gostRelayPort", "int"),
       c("tunnelId", "int"), c("tunnelExitPort", "int"),
       c("forwardGroupId", "int"), c("forwardGroupRuleId", "int"), c("forwardGroupMemberId", "int"),
-      c("isForwardGroupTemplate", "bool", { notNull: true, default: false }),
+      c("isForwardGroupTemplate", "bool", { notNull: true, default: false }), c("ipv4Only", "bool", { notNull: true, default: false }),
       c("sourcePort", "int", { notNull: true }), c("targetIp", "text", { notNull: true }),
       c("targetPort", "int", { notNull: true }),
       c("rateLimitMbps", "int", { notNull: true, default: 0 }),
@@ -598,6 +598,7 @@ const tables: TableDef[] = [
     c("enabled", "bool", { notNull: true, default: true }),
   ], unique: [["serverName"]] },
   { name: "reality_resources", columns: [
+    c("enabled", "bool", { notNull: true, default: true }),
     c("id", "id"), c("userId", "int", { notNull: true }), c("hostId", "int", { notNull: true }),
     c("name", "varchar", { length: 100, notNull: true }), c("coverIP", "varchar", { length: 16, notNull: true }),
     c("serverName", "varchar", { length: 253, notNull: true }),
@@ -614,6 +615,7 @@ const tables: TableDef[] = [
     c("usage", "text"), c("usageAt", "bigint"),
   ], unique: [["ruleKey"], ["hostId", "port"]], indexes: [["userId"], ["resourceId"]] },
   { name: "hysteria_resources", columns: [
+    c("enabled", "bool", { notNull: true, default: true }),
     c("id", "id"), c("resourceKey", "varchar", { length: 32, notNull: true }),
     c("userId", "int", { notNull: true }), c("hostId", "int", { notNull: true }),
     c("name", "varchar", { length: 100, notNull: true }), c("serverName", "varchar", { length: 253, notNull: true }),

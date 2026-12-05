@@ -123,8 +123,14 @@ func TestNativeRealityFixedTarget(t *testing.T) {
 		}
 		start("server.json", serverProfile(s, "127.0.0.1", cover,
 			r.listener.Addr().(*net.TCPAddr).Port, r.secret))
+		if !waitTCPListener(ruleCtx, net.JoinHostPort("127.0.0.1", strconv.Itoa(s.Port))) {
+			t.Fatal("native IPv4 listener not observed")
+		}
 		if err := probe(ruleCtx, binary, dir, "127.0.0.1", s, r); err != nil {
 			t.Fatalf("%s managed readiness probe: %v", name, err)
+		}
+		if !r.matched.Load() {
+			t.Fatal("the compatible client did not reach the authenticated fixed-target relay")
 		}
 		port, secret := freePort(t), newSecret()
 		start("client.json", clientProfile(s, "127.0.0.1", port, secret))

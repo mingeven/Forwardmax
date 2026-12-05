@@ -40,7 +40,7 @@ import (
 	"os/signal"
 )
 
-var Version = "2.2.228"
+var Version = "2.2.229"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -858,6 +858,7 @@ func (e agentHTTPStatusError) Error() string {
 type heartbeatResp struct {
 	HTTPSProxy                 *httpsproxy.Instructions `json:"httpsProxy,omitempty"`
 	Reality                    *reality.Instructions    `json:"reality,omitempty"`
+	NetworkDiagnosticRequest   string                   `json:"networkDiagnosticRequest,omitempty"`
 	verifiedHTTPSProxyResponse bool
 	TrafficShutdownCheck       bool                     `json:"trafficShutdownCheck,omitempty"`
 	Actions                    []action                 `json:"actions"`
@@ -4285,6 +4286,12 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 			payload["realityReports"] = reports
 		}
 	}
+	if strings.HasPrefix(currentPanelURL(cfg), "https://") {
+		payload["networkDiagnosticsVersion"] = 1
+		if report := networkDiagnosticSnapshot(); report != nil {
+			payload["networkDiagnostics"] = report
+		}
+	}
 	production := productionExitExecution && strings.HasPrefix(currentPanelURL(cfg), "https://")
 	if production {
 		payload["productionExitExecution"] = true
@@ -4348,6 +4355,9 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 	}
 	if realityManager != nil && resp.Reality != nil && resp.verifiedHTTPSProxyResponse {
 		realityManager.Enqueue(*resp.Reality)
+	}
+	if resp.verifiedHTTPSProxyResponse {
+		requestNetworkDiagnostic(resp.NetworkDiagnosticRequest)
 	}
 	monitoringRequested.Store(resp.MonitoringRequested)
 	monitoringContinuous.Store(resp.MonitoringContinuous)

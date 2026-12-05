@@ -143,6 +143,41 @@ test("direct port resources fan out to an entry group and preserve unrelated lis
         await runtime.executeRaw('UPDATE "forward_rules" SET "isRunning"=0 WHERE "pendingDelete"=1');
         await ruleRepository.purgeSettledPendingForwardRuleDeletes();
         assert.equal((await runtime.queryRaw('SELECT "id" FROM "forward_rules" WHERE "forwardGroupRuleId"=100')).length,0,"archived links are released with the logical rule");
+        const { hostsRouter } = await import("./server/routers/hosts.ts");
+        const hostAdmin = hostsRouter.createCaller({user:{id:1,role:"admin"},req:{headers:{}},res:{}});
+        const aliasConfig = {enabled:true,defaultIndex:2,entries:[
+          {label:"电信",address:"192.0.2.10",enabled:true},
+          {label:"联通",address:"192.0.2.11",enabled:true},
+          {label:"移动",address:"192.0.2.12",enabled:true},
+          {label:"域名",address:"provider.example.test",enabled:true},
+        ]};
+        const onePortId = await service.createForwardGroupFromInput({...portInput,entryGroupId:null,members:[member(1)]},1);
+        const direct = { ...apiInput, forwardGroupId:onePortId, sourcePort:10016 };
+        const legacy = await admin.create(direct);
+        await runtime.executeRaw('ALTER TABLE "hosts" DROP COLUMN "clientEntryAddresses"');
+        await runtime.executeRaw('ALTER TABLE "forward_rules" DROP COLUMN "ipv4Only"');
+        await (await import("./server/dbSchema.ts")).ensureDatabaseSchema();
+        await hostAdmin.update({id:1,clientEntries:aliasConfig});
+        assert.equal((await groups.getForwardGroupById(onePortId)).members.length,1);
+        assert.equal((await children(legacy.id))[0].ipv4Only,0);
+        assert.equal((await children(legacy.id))[0].sourcePort,10016);
+        await assert.rejects(admin.create({...direct,sourcePort:10017,targetIp:"::1"}),/IPv4/);
+        await assert.rejects(admin.create({...direct,sourcePort:10017,targetIp:"192.0.2.10",targetPort:10017}),/转发死循环/);
+        const multi = await admin.create({...direct,sourcePort:10017,name:"三网共用一条规则"});
+        const oneRuntime = await children(multi.id);
+        assert.equal(oneRuntime.length,1);
+        assert.equal(oneRuntime[0].ipv4Only,1);
+        await hostAdmin.update({id:1,clientEntries:{...aliasConfig,defaultIndex:0}});
+        assert.equal((await children(multi.id))[0].id,oneRuntime[0].id);
+        assert.equal((await children(multi.id))[0].sourcePort,10017);
+        await assert.rejects(admin.update({id:multi.id,targetIp:"dual-stack.example.test"}),/IPv4/);
+        await assert.rejects(groupAdmin.toggle({id:onePortId,isEnabled:false}),/关闭所有/);
+        await assert.rejects(groupAdmin.delete({id:onePortId,confirmRules:true}),/先删除或移走/);
+        const scoped = await admin.listPage({page:1,pageSize:12,scope:"all",resourceType:"local",resourceId:onePortId});
+        assert.deepEqual(scoped.items.map(rule => rule.id).sort((a,b) => a-b),[legacy.id,multi.id].sort((a,b) => a-b));
+        await metrics.insertTrafficStatsBatch([{stat:{ruleId:oneRuntime[0].id,hostId:1,bytesIn:75,bytesOut:110,connections:3,recordedAt:new Date()},userId:1}]);
+        const totals = (await metrics.getForwardGroupTrafficSummaries([onePortId],1)).get(onePortId);
+        assert.equal(totals.totalBytes,185);
       } finally { await runtime.closeDatabase(); }
     `], { cwd: process.cwd(), env: { ...process.env, DATABASE_TYPE: "sqlite", FORWARDX_TEST_DB: path.join(directory,"test.db"), FORWARDX_LOG_DIR: path.join(directory,"logs") }, encoding: "utf8", timeout: 60_000, windowsHide: true });
     assert.equal(result.status,0,result.stderr || result.stdout);

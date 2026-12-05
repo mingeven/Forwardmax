@@ -25,6 +25,20 @@ type Report struct {
 	Usage            *Usage            `json:"usage,omitempty"`
 	Trust            *certificateTrust `json:"trust,omitempty"`
 	ObservedUDPPorts []int             `json:"observedUDPPorts,omitempty"`
+	Runtime          *RuntimeEvidence  `json:"runtime,omitempty"`
+}
+
+type RuntimeEvidence struct {
+	Protocol        string `json:"protocol"`
+	Kernel          string `json:"kernel"`
+	Version         string `json:"version"`
+	Address         string `json:"address"`
+	Port            int    `json:"port"`
+	Configured      bool   `json:"configured"`
+	Started         bool   `json:"started"`
+	Listening       bool   `json:"listening"`
+	Handshake       bool   `json:"handshake"`
+	TargetConnected bool   `json:"targetConnected"`
 }
 
 type Instructions struct {
@@ -228,6 +242,16 @@ func (m *Manager) serve(parent context.Context, rule *deployment, config string)
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	s := rule.spec
+	evidence := RuntimeEvidence{Protocol: "vless-reality", Kernel: "Xray", Address: ingressIPv4(s.HostIP), Port: s.Port}
+	publish := func() {
+		snapshot := evidence
+		m.mu.Lock()
+		rule.report.Runtime = &snapshot
+		m.mu.Unlock()
+	}
+	m.mu.Lock()
+	rule.report.Runtime = nil
+	m.mu.Unlock()
 	m.set(rule, "installing", "", nil)
 	m.assetMu.Lock()
 	binary, err := installComponent(ctx, m.root, m.panel(), m.client)
@@ -240,7 +264,7 @@ func (m *Manager) serve(parent context.Context, rule *deployment, config string)
 	if !verifyRealityCover(ctx, s.CoverIP, s.ServerName) {
 		return errors.New("cover_tls")
 	}
-	listener := ingressIPv4(s.HostIP)
+	listener := evidence.Address
 	if listener == "" {
 		return errors.New("listener_address")
 	}
@@ -263,20 +287,57 @@ func (m *Manager) serve(parent context.Context, rule *deployment, config string)
 	if err != nil {
 		return errors.New("xray_config")
 	}
+	evidence.Version, evidence.Configured = XrayVersion, true
+	publish()
 	cmd := xrayCommand(ctx, binary, config)
 	if err := cmd.Start(); err != nil {
 		return errors.New("xray_start")
 	}
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); cancel(); close(exited) }()
-	defer func() { cancel(); <-exited }()
+	defer func() {
+		cancel()
+		<-exited
+		evidence.Started, evidence.Listening = false, false
+		publish()
+	}()
+	evidence.Started = true
+	publish()
 	m.set(rule, "checking", "", nil)
-	if err := probe(ctx, binary, filepath.Dir(config), listener, s, link); err != nil {
+	address := listener
+	if !waitTCPListener(ctx, net.JoinHostPort(address, strconv.Itoa(s.Port))) {
+		return errors.New("probe_listener")
+	}
+	evidence.Listening = true
+	publish()
+	err = probe(ctx, binary, filepath.Dir(config), address, s, link)
+	evidence.Handshake, evidence.TargetConnected = link.matched.Load(), err == nil
+	publish()
+	if err != nil {
 		return err
 	}
 	m.set(rule, "running", "", link)
 	<-exited
 	return errors.New("xray_exit")
+}
+
+func waitTCPListener(parent context.Context, address string) bool {
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		conn, err := (&net.Dialer{Timeout: 250 * time.Millisecond}).DialContext(ctx, "tcp4", address)
+		if err == nil {
+			_ = conn.Close()
+			return true
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return false
+		}
+	}
 }
 
 func xrayCommand(ctx context.Context, binary, config string) *exec.Cmd {

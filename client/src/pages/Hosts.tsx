@@ -1,3 +1,6 @@
+import HostClientEntries from "@/components/hosts/HostClientEntries";
+import HostNetworkDiagnostics from "@/components/hosts/HostNetworkDiagnostics";
+import { clientEntryAddressesSchema, readClientEntryConfig, type ClientEntryConfig } from "@shared/clientEntryAddresses";
 import { useSearch } from "wouter";
 import MonitoringCapacityForm from "@/components/MonitoringCapacityForm";
 import { countryFlagDataUrl } from "@/lib/linkTestNodeMeta";
@@ -554,6 +557,7 @@ type HostFormData = {
   hostType: "master" | "slave";
   networkInterface: string;
   entryIp: string;
+  clientEntries: ClientEntryConfig;
   tunnelEntryIp: string;
   portRangeStart: number | null;
   portRangeEnd: number | null;
@@ -600,6 +604,7 @@ const defaultFormData: HostFormData = {
   hostType: "slave",
   networkInterface: "",
   entryIp: "",
+  clientEntries: readClientEntryConfig(null),
   tunnelEntryIp: "",
   portRangeStart: null,
   portRangeEnd: null,
@@ -1734,6 +1739,7 @@ function HostsContent() {
       hostType: host.hostType,
       networkInterface: host.networkInterface || "",
       entryIp: host.entryIp || "",
+      clientEntries: readClientEntryConfig(host.clientEntryAddresses),
       tunnelEntryIp: host.tunnelEntryIp || "",
       portRangeStart: host.portRangeStart ?? null,
       portRangeEnd: host.portRangeEnd ?? null,
@@ -1891,8 +1897,14 @@ function HostsContent() {
       return;
     }
     const renewalReminderDays = clampRenewalReminderDays(form.renewalReminderDays);
+    const clientEntries = clientEntryAddressesSchema.safeParse(form.clientEntries);
+    if (user?.role === "admin" && !clientEntries.success) {
+      toast.error(translateText(clientEntries.error.issues[0]?.message || "请检查多入口地址"));
+      return;
+    }
     const trafficConfigPayload = user?.role === "admin"
       ? {
+          clientEntries: clientEntries.data,
           agentPanelUrlEnabled: form.agentPanelUrlEnabled,
           agentPanelUrl: normalizeAgentPanelUrl(form.agentPanelUrl) || null,
           purchasedAt: purchasedAt ? purchasedAt.toISOString() : null,
@@ -3110,6 +3122,8 @@ function HostsContent() {
                     </div>
                   </div>
                   <HostAddressSelectors host={displayHosts.find((host: any) => host.id === editingId)} preferredIpv4={form.preferredIpv4} preferredIpv6={form.preferredIpv6} onChange={(field, value) => setForm(previous => ({ ...previous, [field]: value }))} />
+                  {user?.role === "admin" && <HostClientEntries value={form.clientEntries} onChange={clientEntries => setForm(previous => ({ ...previous, clientEntries }))} />}
+                  {user?.role === "admin" && editingId && <HostNetworkDiagnostics hostId={editingId} entries={form.clientEntries} />}
                   <div className="mt-2.5 grid min-w-0 gap-2.5 sm:grid-cols-2">
                     <div className="min-w-0 space-y-1">
                       <Label className="text-sm">{translateText("内网地址 ")}<span className="text-xs text-muted-foreground">{translateText("可选")}</span></Label>

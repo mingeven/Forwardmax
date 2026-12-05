@@ -270,6 +270,27 @@ jobs:
             grep -F -- '--- PASS: TestPrivateHysteriaCertificateRenewal' "$evidence/qualification.txt"
             grep -F -- '--- PASS: TestIngressTLSChecksIdentity' "$evidence/qualification.txt"
             grep -F -- '--- PASS: TestNativeGOSTUDPRegression' "$evidence/qualification.txt"
+            grep -F -- '--- PASS: TestNativeGOSTMultiIngressIPv4' "$evidence/qualification.txt"
+            if [[ "$ARCH" == amd64 ]]; then
+              (cd agent && go test -c -o "$RUNNER_TEMP/network-diagnostics.test" .)
+              ns="fmx-diag-$GITHUB_RUN_ID"
+              trap 'sudo ip netns del "$ns" || true' EXIT
+              sudo ip netns add "$ns"
+              sudo ip -n "$ns" link set lo up
+              sudo ip -n "$ns" link add fmx-uplink type veth peer name fmx-peer
+              sudo ip -n "$ns" link add fmx-down type veth peer name fmx-unused
+              sudo ip -n "$ns" address add 198.18.10.2/24 dev fmx-uplink
+              sudo ip -n "$ns" link set fmx-uplink up
+              sudo ip -n "$ns" link set fmx-peer up
+              sudo ip -n "$ns" route add default via 198.18.10.1 dev fmx-uplink
+              sudo ip -n "$ns" route add 198.18.10.0/24 dev fmx-uplink table 200
+              sudo ip -n "$ns" rule add from 198.18.10.2 lookup 200
+              sudo ip netns exec "$ns" env FORWARDMAX_DIAGNOSTIC_NAMESPACE=1 "$RUNNER_TEMP/network-diagnostics.test" -test.v -test.run '^TestNativeNetworkDiagnosticsNamespace$' |
+                tee "$evidence/network-diagnostics.txt"
+              grep -F -- '--- PASS: TestNativeNetworkDiagnosticsNamespace' "$evidence/network-diagnostics.txt"
+              sudo ip netns del "$ns"
+              trap - EXIT
+            fi
             grep -F 'unrelated native GOST TCP stream remained intact' "$evidence/qualification.txt"
             export FORWARDMAX_TEST_REALITY_PRESETS="$GITHUB_WORKSPACE/server/reality-presets.json"
             (cd agent && go test -count=1 -v -run '^TestIngressPublicRealityPresets$' ./reality) | tee "$evidence/preset-probes.txt"
@@ -297,13 +318,13 @@ jobs:
           evidence="$RUNNER_TEMP/reality-$ARCH"
           pnpm install --frozen-lockfile
           pnpm exec tsc --noEmit --incremental false
-          node --import tsx --test server/reality.test.ts server/encryptedForwardingExperience.test.ts server/httpsProxyPhase02.test.ts client/src/help/manual.test.ts | tee "$evidence/panel-tests.txt"
+          node --import tsx --test server/reality.test.ts server/encryptedForwardingExperience.test.ts server/hostNetworkDiagnostics.test.ts server/portEntryGroup.test.ts server/httpsProxyPhase02.test.ts client/src/help/manual.test.ts | tee "$evidence/panel-tests.txt"
           if [[ -z "$(fc-list :lang=zh | sed -n '1p')" ]]; then
             sudo apt-get update --error-on=any
             sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           fi
           if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
-            export FORWARDMAX_BROWSER_ENCRYPTED_UX=1
+            export FORWARDMAX_BROWSER_ENCRYPTED_UX=1 FORWARDMAX_BROWSER_MULTI_INGRESS=1
           elif [[ "$GITHUB_REF_NAME" == feature/hysteria2-forwarding ]]; then
             export FORWARDMAX_BROWSER_HYSTERIA=1
           else
@@ -1084,6 +1105,7 @@ jobs:
                   grep -F -- '--- PASS: TestNativeHysteriaHopping' "$input/qualification.txt"
                   grep -F -- '--- PASS: TestPrivateHysteriaCertificateRenewal' "$input/qualification.txt"
                   grep -F -- '--- PASS: TestNativeGOSTUDPRegression' "$input/qualification.txt"
+                  grep -F -- '--- PASS: TestNativeGOSTMultiIngressIPv4' "$input/qualification.txt"
                   cp "$input/fxp-regression.txt" "$assets/fxp-$arch-regression.txt"
                   grep -F -- '--- PASS: TestIngressPublicRealityPresets' "$input/preset-probes.txt"
                   cp "$input/preset-probes.txt" "$assets/reality-$arch-preset-probes.txt"
@@ -1092,6 +1114,9 @@ jobs:
               input="$RUNNER_TEMP/reality/reality-amd64"
               if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
                 grep -F 'PASS: existing GOST default, shared Select' "$input/browser.txt"
+                grep -F 'PASS: multi-ingress host, scoped rules, alias list and clipboard' "$input/browser.txt"
+                grep -F -- '--- PASS: TestNativeNetworkDiagnosticsNamespace' "$input/network-diagnostics.txt"
+                cp "$input"/{network-diagnostics.txt,multi-ingress-host.png,host-network-diagnostics.png,scoped-port-rules.png,encrypted-resources-inline.png} "$assets/"
                 cp "$input"/{reality-light-host.png,reality-manual-mode.png,reality-presets.png,hysteria-dark-public-domain.png,hysteria-mobile-custom-domain.png,hysteria-private-ca.png,hysteria-hop-rule.png} "$assets/"
               elif [[ "$GITHUB_REF_NAME" == feature/hysteria2-forwarding ]]; then
                 grep -F 'PASS: three forwarding tools' "$input/browser.txt"
@@ -1208,7 +1233,7 @@ jobs:
           notes="Image: $DEPLOYMENT_IMAGE. Source revision: $GITHUB_SHA. Review SHA256SUMS and the CI link in forwardmax-release.json."
           if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
             notes="$notes REALITY picks from four built-in third-party sites after the IPv4 TLS check on the ingress. Availability varies by network."
-            notes="$notes New encrypted resources and Hysteria2 extended features require Agent 2.2.228. Public network and client-specific qualification remain deployment-dependent."
+            notes="$notes Panel 2.3.328 keeps legacy listeners and adds IPv4-only GOST listeners for new direct multi-ingress rules. Agent 2.2.229 adds REALITY deployment evidence and read-only network diagnostics. Carrier networks and PassWall remain deployment-dependent."
           fi
           gh release create "$release_tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             "${flags[@]}" --title "Forwardmax $version ($channel)" \

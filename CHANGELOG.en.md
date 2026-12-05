@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.328] - 2026-12-05
+
+- Manage associated rules from their port-forwarding resource, edit encrypted resources, and allocate a free TCP port from the host's allowed range.
+- Publish multiple client entry addresses for one rule. New direct multi-ingress GOST rules use one IPv4-only listener.
+- Agent 2.2.229 reports read-only host network diagnostics and REALITY runtime evidence. Existing node configurations remain compatible.
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.327] - 2026-12-05
 
 - Shuffle four built-in REALITY presets, save the first that passes the ingress IPv4 TLS check, and show per-site errors on failure. Keep manual Target and SNI settings.

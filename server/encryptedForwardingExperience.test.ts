@@ -229,6 +229,29 @@ test("encrypted resource creation, readiness and shared DNS ownership", async t 
     await state.realityPresence(1, { ...agent, realityReports: [{ id: hopped.id, revision: 2, phase: "stopped" }] });
     assert.equal(await ports.isPortUsedOnHost(1, 20002, undefined, "udp"), false);
     assert.deepEqual(await root.connection(rule), connection);
+    assert.equal((await root.listRules()).find(row => row.id === rule.id)?.runtime, null);
+    const evidence = { protocol: "vless-reality", kernel: "Xray", version: "26.11.9",
+      address: "11.77.55.80", port: 18443, configured: true, started: false, listening: false, handshake: true, targetConnected: false };
+    await state.realityPresence(1, { ...agent, realityReports: [{ id: rule.id, revision: 1, phase: "error", runtime: evidence }] });
+    assert.deepEqual((await root.listRules()).find(row => row.id === rule.id)?.runtime, evidence);
+    await root.updateResource({ protocol: "reality", id: existing.id, name: "资源新名称" });
+    await assert.rejects(root.updateResource({ protocol: "reality", id: existing.id, enabled: false }), /请先停止/);
+    await assert.rejects(root.updateResource({ protocol: "reality", id: existing.id, rateMbps: 25 }), /请先停止/);
+    await state.realityPresence(1, { ...agent, realityReports: [{ id: rule.id, revision: 1, phase: "running" }] });
+    await root.updateRule({ id: rule.id, name: "规则新名称", port: rule.port, targetIP: "11.77.55.84", targetPort: 8081 });
+    assert.deepEqual(await root.connection(rule), connection);
+    await db.executeRaw('UPDATE "hosts" SET "portRangeStart" = 23015, "portRangeEnd" = 23016 WHERE "id" = 1');
+    const random = { protocol: "reality" as const, resourceId: existing.id, name: "随机端口",
+      targetIP: "11.77.55.84", targetPort: 8443 };
+    await db.executeRaw(`CREATE TRIGGER reject_fixture_random BEFORE INSERT ON reality_rules
+      BEGIN SELECT RAISE(ABORT, 'fixture port transaction abort'); END`);
+    await assert.rejects(root.createRule(random), /fixture port transaction abort/);
+    await db.executeRaw("DROP TRIGGER reject_fixture_random");
+    const allocated = await Promise.all([root.createRule(random), root.createRule(random)]);
+    assert.deepEqual(allocated.map(row => row.port).sort(), [23015, 23016]);
+    await assert.rejects(root.createRule(random), /没有可用 TCP 端口/);
+    await assert.rejects(root.createRule({ ...random, port: 23015 }), /端口已被占用/);
+    await assert.rejects(root.createRule({ ...random, port: 23017 }), /允许|范围/);
   } finally {
     t.mock.restoreAll();
     syncBuiltinESMExports();

@@ -1,3 +1,4 @@
+import { activeClientEntries } from "@shared/clientEntryAddresses";
 import { EncryptedRuleForm, RealityRuleList } from "@/components/RealityForwarding";
 import { encryptedForwardLabels } from "@shared/reality";
 import { getFormatLocale } from "@/i18n";
@@ -902,6 +903,7 @@ function getTunnelDisplay(tunnel: any | null | undefined, showNginxLabel = true)
 }
 
 type EntryAddress = {
+  clientAlias?: boolean;
   label: string;
   value: string;
 };
@@ -2063,7 +2065,7 @@ function normalizeFailoverTargetsForSubmit(text: string) {
   return { targets };
 }
 
-function RulesContent() {
+export function RulesContent({ portResourceId }: { portResourceId?: number } = {}) {
   const confirmDialog = useConfirmDialog();
   const { user } = useAuth();
   const tableLayout = useRuleTableLayout(user);
@@ -2121,9 +2123,10 @@ function RulesContent() {
 
   const [showDialog, setShowDialog] = useState(false);
   const [encryptedResourceKey, setEncryptedResourceKey] = useState("");
-  const { data: encryptedResources = [] } = trpc.reality.listResources.useQuery(undefined, {
-    enabled: user?.role === "admin", staleTime: 10_000, retry: false,
+  const { data: allEncryptedResources = [] } = trpc.reality.listResources.useQuery(undefined, {
+    enabled: user?.role === "admin" && !portResourceId, staleTime: 10_000, retry: false,
   });
+  const encryptedResources = allEncryptedResources.filter(resource => resource.enabled);
   const encryptedKey = (resource: typeof encryptedResources[number]) => `${resource.protocol}:${resource.id}`;
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formGroupIds, setFormGroupIds] = useState<number[]>([]);
@@ -2140,9 +2143,10 @@ function RulesContent() {
   }, [showDialog, editingId]);
   const filterResourceStorageKey = ruleFilterStorageKey(RULE_FILTER_RESOURCE_STORAGE_KEY, user);
   const ruleCategoryStorageKey = ruleFilterStorageKey(RULE_CATEGORY_STORAGE_KEY, user);
-  const [filterResource, setFilterResource] = useState<RuleResourceFilter>(() => (
+  const [savedFilterResource, setFilterResource] = useState<RuleResourceFilter>(() =>
     normalizeRuleResourceFilter(getStoredString(filterResourceStorageKey, "all"))
-  ));
+  );
+  const filterResource: RuleResourceFilter = portResourceId ? `local:${portResourceId}` : savedFilterResource;
   const [ruleResourceMenuOpen, setRuleResourceMenuOpen] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [summaryCollapsed, setSummaryCollapsed] = useSummaryCollapsed("rules");
@@ -2151,7 +2155,8 @@ function RulesContent() {
   );
   // Owner scope is deliberate for this visit only. Never restore "all" or a
   // different user's scope from browser storage when opening the rule list.
-  const [filterUser, setFilterUser] = useState<string>("self");
+  const [savedFilterUser, setFilterUser] = useState<string>("self");
+  const filterUser = portResourceId ? "all" : savedFilterUser;
   const previousFilterIdentity = useRef(filterResourceStorageKey);
   useEffect(() => {
     if (previousFilterIdentity.current === filterResourceStorageKey) return;
@@ -2162,14 +2167,15 @@ function RulesContent() {
     setFilterUser("self");
   }, [filterResourceStorageKey]);
   const [ruleSearchQuery, setRuleSearchQuery] = useState("");
-  const [ruleCategory, setRuleCategory] = useUrlTab<RuleCategory>({
+  const [savedRuleCategory, setRuleCategory] = useUrlTab<RuleCategory>({
     values: RULE_CATEGORIES,
     defaultValue: "all",
-    storageKey: ruleCategoryStorageKey,
+    storageKey: portResourceId ? undefined : ruleCategoryStorageKey,
   });
+  const ruleCategory = portResourceId ? "all" : savedRuleCategory;
   const [viewMode, setViewMode] = useState<RuleViewMode>(() => getStoredRuleViewMode());
   const [ruleCardSize, setRuleCardSize] = useState<RuleCardSize>(() => getStoredRuleCardSize());
-  const effectiveViewMode: RuleViewMode = isMobile ? "card" : viewMode;
+  const effectiveViewMode: RuleViewMode = portResourceId || isMobile ? "card" : viewMode;
   const effectiveRuleCardSize: RuleCardSize = isMobile ? "standard" : ruleCardSize;
   const [rulePageSize, setRulePageSize] = useState<RulePageSize>(() =>
     getStoredRulePageSize(getStoredRuleCardSize() === "compact" ? 24 : 12)
@@ -2276,7 +2282,7 @@ function RulesContent() {
   const [importRetryState, setImportRetryState] = useState<{ ports: number[]; preservePorts: boolean } | null>(null);
   const [importingRules, setImportingRules] = useState(false);
   const importingRulesRef = useRef(false);
-  const rulePageRequest = usePersistentPageRequest("forwardx.rules.page");
+  const rulePageRequest = usePersistentPageRequest(portResourceId ? `forwardx.rules.portResource.${portResourceId}.page` : "forwardx.rules.page");
   const rulePageResource = parseRuleResourceFilter(filterResource);
   const rulePageFilterKey = [filterUser, filterResource, ruleCategory, ruleSearchQuery.trim(), rulePageSize, activePersonalGroupId].join(":");
   const previousRulePageFilterKey = useRef(rulePageFilterKey);
@@ -3075,6 +3081,7 @@ function RulesContent() {
     },
   ];
   useEffect(() => {
+    if (portResourceId) return;
     const params = new URLSearchParams(search);
     if (params.get("create") !== "local") return;
     if (rulePermissionLoading || !hostsFetched || !systemSettingsFetched) return;
@@ -3086,7 +3093,7 @@ function RulesContent() {
       return;
     }
     openCreate("local");
-  }, [search, setLocation, rulePermissionLoading, hostsFetched, systemSettingsFetched, canAdd, canUseLocalForward, canUseSavedLocalForward, canUseBillingHostLocalForward, availablePortForwardGroups, availableTrafficBillingHosts, usableForwardTypes]);
+  }, [portResourceId, search, setLocation, rulePermissionLoading, hostsFetched, systemSettingsFetched, canAdd, canUseLocalForward, canUseSavedLocalForward, canUseBillingHostLocalForward, availablePortForwardGroups, availableTrafficBillingHosts, usableForwardTypes]);
 
   const notificationConfig = systemSettings?.notificationChannel === "discord" ? systemSettings.discord : systemSettings?.telegram;
   const telegramBotReady = !!notificationConfig?.enabled && !!notificationConfig?.configured;
@@ -3735,7 +3742,7 @@ function RulesContent() {
             gostRelayPort: null,
             tunnelId: form.routeMode === "tunnel" ? form.tunnelId : null,
             forwardGroupId: isForwardGroupRouteMode ? form.forwardGroupId : null,
-            isEnabled: portStatus === "available" ? true : undefined,
+            isEnabled: !portResourceId && portStatus === "available" ? true : undefined,
           }),
         sourcePort: form.sourcePort,
         targetIp: form.targetIp,
@@ -5613,7 +5620,16 @@ function RulesContent() {
     return getRuleEntries(rule)[0]?.value || getHostEntryAddress(getRuleEntryHost(rule));
   };
 
+  const getClientEntries = (host: any): EntryAddress[] =>
+    activeClientEntries(host?.clientEntryAddresses).map((entry, index) => ({
+      label: index === 0 ? `${entry.label} · ${translateText("默认")}` : entry.label,
+      value: entry.address,
+      clientAlias: true,
+    }));
+
   const getRuleEntries = (rule: any, includeIpv6 = false): EntryAddress[] => {
+    const clientEntries = !rule.tunnelId && !rule.forwardGroupId ? getClientEntries(getRuleEntryHost(rule)) : [];
+    if (clientEntries.length) return clientEntries;
     const tunnel = rule.tunnelId ? tunnelById.get(Number(rule.tunnelId)) : null;
     const tunnelEntries = getTunnelEntryAddresses(tunnel, includeIpv6);
     if (tunnelEntries.length > 0) return tunnelEntries;
@@ -5712,6 +5728,11 @@ function RulesContent() {
     if (!group) return [];
     const rows: EntryAddress[] = [];
     const parallel = normalizeForwardGroupModeForRule(group) === "port" && Number(group.entryGroupId || 0) > 0;
+    if (normalizeForwardGroupModeForRule(group) === "port" && !parallel) {
+      const member = group.members?.find((item: any) => item.memberType === "host" && item.isEnabled !== false);
+      const clientEntries = getClientEntries(getMemberEntryHost(member));
+      if (clientEntries.length) return clientEntries;
+    }
     const domain = String(group?.domain || (parallel ? entryDomainForForwardGroup(group) : "")).trim();
     if (domain) {
       pushUniqueEntryAddress(rows, getForwardGroupRouteLabel(group), domain);
@@ -5844,12 +5865,12 @@ function RulesContent() {
       : (group?.domain || group?.members?.[0]?.entryAddress || "");
     const chainEntryItems = isForwardChainGroup(group) ? getForwardChainEntryAddresses(group, includeIpv6) : [];
     const groupEntryItems = rule.forwardGroupId && !isForwardChainGroup(group) ? getForwardGroupEntryAddresses(group, includeIpv6) : [];
-    const entryItems = rule.forwardGroupId
+    const entryItems: EntryAddress[] = rule.forwardGroupId
       ? (isForwardChainGroup(group) ? (chainEntryItems.length > 0 ? chainEntryItems : [{ label: translateText("转发链"), value: groupEntry }]) : (groupEntryItems.length > 0 ? groupEntryItems : [{ label: groupRouteLabel, value: groupEntry }]))
       : (getRuleEntries(rule, includeIpv6).length > 0
         ? getRuleEntries(rule, includeIpv6)
         : [{ label: translateText("入口"), value: "" }]);
-    const resolvedEntryAddresses = filterRuleEntryAddressesForDisplay(entryItems, includeIpv6)
+    const resolvedEntryAddresses = (entryItems.some(entry => entry.clientAlias) ? entryItems : filterRuleEntryAddressesForDisplay(entryItems, includeIpv6))
       .filter((entry) => String(entry.value || "").trim())
       .map((entry) => ({
         ...entry,
@@ -5874,6 +5895,13 @@ function RulesContent() {
       failoverEnabled: !!rule.failoverEnabled,
       failoverStrategy: normalizeFailoverStrategy(rule.failoverStrategy),
     };
+  };
+
+  const renderCopyAllEntries = (entries: ReturnType<typeof getRuleTransferDisplay>["entryAddresses"]) => {
+    const aliases = entries.filter(entry => entry.clientAlias);
+    if (aliases.length < 2) return null;
+    return <Button type="button" size="sm" variant="ghost" className="h-auto self-start px-1.5 py-0.5 text-xs"
+      onClick={() => void copyEntryText(aliases.map(entry => entry.text).join("\n"))}>{translateText("复制全部地址")}</Button>;
   };
 
   const renderTransfer = (rule: any, compact = false) => {
@@ -5922,7 +5950,8 @@ function RulesContent() {
                 className={cn("group flex max-w-full min-w-0 items-start gap-1.5 rounded px-1.5 text-left transition-colors enabled:hover:bg-muted/70 disabled:cursor-default disabled:text-muted-foreground", inlineEndpoints ? "py-0.5" : "bg-muted/35 py-1")}
                 title={entry.copyable ? translateText("复制入口地址: {0}", [entry.text]) : entry.text}
               >
-                {!inlineEndpoints && entry.copyable && (
+                {entry.clientAlias && <span className="shrink-0 text-[11px] text-muted-foreground">{entry.label}</span>}
+                {!entry.clientAlias && !inlineEndpoints && entry.copyable && (
                   <span className="w-[4ch] shrink-0 text-[11px] leading-4 text-muted-foreground">
                     {addressFamily(entry.value) === "ipv6" ? "IPv6" : "IPv4"}
                   </span>
@@ -5931,6 +5960,7 @@ function RulesContent() {
                 {entry.copyable && <Copy className="mt-0.5 h-3 w-3 flex-shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100" />}
               </button>
             ))}
+            {renderCopyAllEntries(entryAddresses)}
           </div>
         </div>
         <div className="flex justify-center">
@@ -5954,7 +5984,7 @@ function RulesContent() {
   const renderTableTransferEntry = (rule: any) => {
     const { entryAddresses, entryTitle } = getRuleTransferDisplay(rule);
     return (
-      <div className="flex min-w-0 items-center gap-1 overflow-hidden font-mono text-[11px] leading-5">
+      <div className={cn("flex min-w-0 items-center gap-1 overflow-hidden font-mono text-[11px] leading-5", entryAddresses.some(entry => entry.clientAlias) && "flex-wrap")}>
         {entryAddresses.map((entry) => (
           <button
             key={`${entry.label}:${entry.value}`}
@@ -5969,6 +5999,7 @@ function RulesContent() {
             {entry.copyable && <Copy className="h-3 w-3 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100" />}
           </button>
         ))}
+        {renderCopyAllEntries(entryAddresses)}
       </div>
     );
   };
@@ -6640,7 +6671,13 @@ function RulesContent() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className={portResourceId ? "space-y-3" : "space-y-6"}>
+      {portResourceId ? <section aria-label={translateText("关联转发规则")} className="space-y-3">
+        {isLoading ? <DataSectionLoading label={translateText("正在读取关联规则")} /> : rulePageQuery.error ? <p role="alert" className="text-sm text-destructive">{rulePageQuery.error.message}</p>
+          : !rules?.length ? <p className="text-sm text-muted-foreground">{translateText("暂无关联转发规则")}</p>
+          : <div className="grid gap-3 sm:grid-cols-2">{rules.map(rule => renderRuleCard(rule))}</div>}
+        <PersistentPagination pagination={rulePagination} itemName={translateText("条规则")} />
+      </section> : <>
       <div className="pearl-page-header flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold sm:text-2xl">{translateText("转发规则")}</h1>
@@ -7168,6 +7205,7 @@ function RulesContent() {
         </Card>
       )}
       </RuleContentTransition>
+      </>}
 
       {trafficDetailRule && (
         <TcpingDetailDialog
@@ -7473,7 +7511,7 @@ function RulesContent() {
                     <Input
                       type="text"
                       pattern="[0-9]*"
-                      placeholder={isForwardGroupRouteMode ? translateText("例如 8080") : translateText("0=随机")}
+                      placeholder={translateText(editingId ? "例如 8080" : form.protocol === "udp" ? "0=随机" : "留空则随机分配端口")}
                       value={form.sourcePort || ""}
                       inputMode="numeric"
                       onChange={(e) => {

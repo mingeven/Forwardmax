@@ -83,7 +83,7 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ContentTransition } from "@/components/ui/content-transition";
 import { toast } from "@/lib/localizedToast";
 import {
@@ -120,6 +120,8 @@ import {
 } from "@shared/exitStrategy";
 
 type GroupType = "host" | "tunnel";
+const PortResourceRules = lazy(() => import("./Rules").then(module => ({ default: module.RulesContent })));
+
 type GroupMode = "port" | "failover" | "chain" | "entry" | "exit";
 type FailoverStrategy = "fallback" | "round_robin" | "random" | "ip_hash";
 type MemberForm = {
@@ -799,6 +801,7 @@ export function ForwardGroupsContent({
   const [latencyGroup, setLatencyGroup] = useState<{ id: number; name: string } | null>(null);
   const [testGroup, setTestGroup] = useState<{ id: number; name: string } | null>(null);
   const [deleteGroup, setDeleteGroup] = useState<any | null>(null);
+  const [portRulesGroupId, setPortRulesGroupId] = useState<number | null>(null);
   const [resetTrafficGroup, setResetTrafficGroup] = useState<any | null>(null);
   const [advancedSettingsOpen, setAdvancedSettingsOpen] = useState(false);
   const lastCreateRequestKeyRef = useRef(createRequestKey ?? 0);
@@ -1532,7 +1535,7 @@ export function ForwardGroupsContent({
         onToggleSuccess={(checked) => toast.success(translateText("{0}已{1}", [resourceLabel, checked ? translateText("开启") : translateText("关闭")]))}
         onToggleError={(error) => toast.error(error instanceof Error ? error.message : translateText("切换{0}状态失败", [resourceLabel]))}
         className="scale-75"
-        title={enabled ? translateText("关闭后该资源及关联规则将停止下发和转发") : translateText("开启后将恢复此前由该资源受控关闭的规则")}
+        title={enabled ? translateText(normalizeGroupMode(group.groupMode) === "port" ? "请先关闭关联规则，再停用端口转发资源" : "关闭后该资源及关联规则将停止下发和转发") : translateText("开启后将恢复此前由该资源受控关闭的规则")}
         aria-label={`${enabled ? translateText("停用") : translateText("启用")}${group?.name || translateText("链路资源")}`}
       />
     );
@@ -1717,6 +1720,21 @@ export function ForwardGroupsContent({
     storeForwardGroupViewMode(nextViewMode);
   };
   const isPortMode = activeGroupMode === "port";
+  const encryptedResources = trpc.reality.listResources.useQuery(undefined, { enabled: isPortMode, refetchInterval: 10_000, retry: false });
+  const visibleEncryptedResources = (encryptedResources.data ?? []).filter(resource =>
+    [resource.name, resource.coverIP ?? "", resource.serverName].some(text => text.toLowerCase().includes(normalizedSearchQuery)));
+  const portRulesGroup = isPortMode ? visibleGroups.find((group: any) => Number(group.id) === portRulesGroupId) : undefined;
+  const portRulesAnchor = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (portRulesGroupId) portRulesAnchor.current?.scrollIntoView({ block: "nearest" });
+  }, [portRulesGroupId]);
+  const renderPortRulesButton = (group: any) => normalizeGroupMode(group.groupMode) === "port" && (
+    <Button type="button" size="sm" variant="outline" aria-expanded={portRulesGroupId === Number(group.id)}
+      aria-controls={portRulesGroupId === Number(group.id) ? "port-resource-rules" : undefined}
+      onClick={() => setPortRulesGroupId(portRulesGroupId === Number(group.id) ? null : Number(group.id))}>
+      {translateText("转发规则")}
+    </Button>
+  );
   const isChainMode = activeGroupMode === "chain";
   const runtimeConfigMode = isPortMode || isChainMode || activeGroupMode === "failover";
   const runtimeTcpOptionsSupported = runtimeConfigMode && form.protocol !== "udp";
@@ -1923,6 +1941,7 @@ export function ForwardGroupsContent({
                   <div className="action-card-footer flex justify-end gap-1 border-t border-border/40 pt-2">
                     {chainLatencyActions(group)}
                     {renderNativeEnrollment(group)}
+                    {renderPortRulesButton(group)}
                     {resourceTrafficResetAction(group)}
                     <Button variant="ghost" size="icon" className="h-8 w-8" title={translateText("同步规则")} aria-label={translateText("同步规则")} disabled={syncMutation.isPending} onClick={() => syncMutation.mutate({ id: group.id })}>
                       <RefreshCw className="h-3.5 w-3.5" />
@@ -2004,6 +2023,7 @@ export function ForwardGroupsContent({
                   <div className="action-card-footer flex justify-end gap-1 border-t border-border/40 pt-2">
                     {chainLatencyActions(group)}
                     {renderNativeEnrollment(group)}
+                    {renderPortRulesButton(group)}
                     {resourceTrafficResetAction(group)}
                     <Button variant="ghost" size="icon" className="h-8 w-8" title={translateText("同步规则")} aria-label={translateText("同步规则")} disabled={syncMutation.isPending} onClick={() => syncMutation.mutate({ id: group.id })}>
                       <RefreshCw className="h-3.5 w-3.5" />
@@ -2090,6 +2110,7 @@ export function ForwardGroupsContent({
                         <div className="flex justify-end gap-1">
                           {chainLatencyActions(group)}
                           {renderNativeEnrollment(group)}
+                          {renderPortRulesButton(group)}
                           {resourceTrafficResetAction(group)}
                           <Button variant="ghost" size="icon" className="h-8 w-8" title={translateText("同步规则")} aria-label={translateText("同步规则")} disabled={syncMutation.isPending} onClick={() => syncMutation.mutate({ id: group.id })}>
                             <RefreshCw className="h-3.5 w-3.5" />
@@ -2122,7 +2143,7 @@ export function ForwardGroupsContent({
         )}
           <PersistentPagination pagination={groupPagination} itemName={paginationItemName} className="mt-5" />
         </>
-      ) : (
+      ) : isPortMode && (visibleEncryptedResources.length || encryptedResources.isLoading || encryptedResources.isError) ? null : (
         <Card className="border-border/40 bg-card/60">
           <CardContent className="flex flex-col items-center justify-center py-20 text-muted-foreground">
             <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/30">
@@ -2135,8 +2156,15 @@ export function ForwardGroupsContent({
           </CardContent>
         </Card>
         )}
+        {portRulesGroup && <Card id="port-resource-rules" ref={portRulesAnchor} className="mt-3"><CardContent className="space-y-3 p-4">
+          <h2 className="break-all text-sm font-medium">{portRulesGroup.name} · {translateText("关联转发规则")}</h2>
+          <Suspense fallback={<DataSectionLoading label={translateText("正在读取关联规则")} />}>
+            <PortResourceRules key={portRulesGroup.id} portResourceId={portRulesGroup.id} />
+          </Suspense>
+        </CardContent></Card>}
+        {isPortMode && encryptedResources.isError && <p role="alert" className="my-3 text-sm text-destructive">{encryptedResources.error.message}</p>}
+        {isPortMode && <RealityResources resources={visibleEncryptedResources} />}
       </ForwardGroupViewTransition>
-      {isPortMode && <RealityResources search={searchQuery} />}
 
       <Dialog
         open={showDialog}
@@ -2755,7 +2783,7 @@ export function ForwardGroupsContent({
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{normalizeGroupMode(deleteGroup?.groupMode) === "port" ? translateText("删除端口转发") : normalizeGroupMode(deleteGroup?.groupMode) === "chain" ? translateText("删除转发链") : normalizeGroupMode(deleteGroup?.groupMode) === "entry" ? translateText("删除入口组") : normalizeGroupMode(deleteGroup?.groupMode) === "exit" ? translateText("删除出口组") : translateText("删除转发组")}</DialogTitle>
-            <DialogDescription>{translateText("确认删除 \"")}{deleteGroup?.name}{translateText("\"？引用它的转发规则会被同步清理，已下发到 Agent 的运行状态也会刷新。")}</DialogDescription>
+            <DialogDescription>{translateText("确认删除 \"")}{deleteGroup?.name}{translateText(normalizeGroupMode(deleteGroup?.groupMode) === "port" ? "\"？请先解除所有关联规则。" : "\"？引用它的转发规则会被同步清理，已下发到 Agent 的运行状态也会刷新。")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             {deleteImpactQuery.isLoading ? (
@@ -2784,8 +2812,8 @@ export function ForwardGroupsContent({
             <Button variant="outline" onClick={() => setDeleteGroup(null)}>{translateText("取消")}</Button>
             <Button
               variant="destructive"
-              disabled={!deleteGroup || deleteMutation.isPending || deleteImpactQuery.isLoading}
-              onClick={() => deleteGroup && deleteMutation.mutate({ id: deleteGroup.id, confirmRules: true })}
+              disabled={!deleteGroup || deleteMutation.isPending || !deleteImpactQuery.data || (normalizeGroupMode(deleteGroup.groupMode) === "port" && deleteImpactQuery.data.forwardRuleCount > 0)}
+              onClick={() => deleteGroup && deleteMutation.mutate({ id: deleteGroup.id, confirmRules: normalizeGroupMode(deleteGroup.groupMode) !== "port" })}
             >
               {deleteMutation.isPending ? translateText("删除中...") : translateText("确认删除")}
             </Button>

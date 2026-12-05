@@ -392,3 +392,44 @@ sudo scripts/forwardmax-delivery.sh rollback "$BACKUP_ID"
 ## HTTPS 代理平台化管理
 
 [Phase 02 运维与验收](HTTPS_PROXY_PHASE02.md) · [v2rayN 专用链接](HTTPS_PROXY_V2RAYN.md)
+
+## v2.3.328 候选升级与回滚
+
+从候选 Release 获取脚本及已独立核对的 SHA256SUMS 摘要。版本工件审核后，在现有 `/opt/forwardmax-lab` 主控的维护窗口执行。下面的交互命令要求填写已审核的候选标签及摘要。
+
+```bash
+(
+  set -euo pipefail
+  read -rp 'v2.3.328 候选标签 ' fmx_tag
+  read -rp '已审核的 SHA256SUMS 摘要 ' fmx_sums
+  [[ "$fmx_tag" =~ ^v2\.3\.328-encrypted-ux-rc\.[0-9a-f]{8}$ && "$fmx_sums" =~ ^[0-9a-f]{64}$ ]]
+  fmx_work=$(mktemp -d)
+  cd "$fmx_work"
+  fmx_repo=https://github.com/mingeven/Forwardmax/releases/download
+  curl -q -4fsSL --proto '=https' --proto-redir '=https' "$fmx_repo/$fmx_tag/SHA256SUMS" -o SHA256SUMS
+  printf '%s  SHA256SUMS\n' "$fmx_sums" | sha256sum -c --strict
+  curl -q -4fsSL --proto '=https' --proto-redir '=https' "$fmx_repo/$fmx_tag/panel-release-upgrade.sh" -o panel-release-upgrade.sh
+  awk '$2 == "panel-release-upgrade.sh" {print; count++} END {if (count != 1) exit 1}' SHA256SUMS | sha256sum -c --strict -
+  sudo bash ./panel-release-upgrade.sh "$fmx_tag" "$fmx_sums"
+)
+```
+
+升级脚本会备份旧 SQLite 与镜像并打印备份编号。已有 Agent 2.2.228 可以继续转发。启用新诊断或 REALITY 运行证据时，先在入口备份并安排维护窗口，再按 [节点升级](FINAL_HANDOVER.md) 使用本候选的 `forwardmax-agent-delivery.sh` 和已核对的安装器摘要执行：
+
+```bash
+read -rp '主控 HTTPS 地址 ' HTTPS_PANEL
+read -rp '已审查的该主控安装脚本 SHA-256 ' INSTALLER_SHA
+sudo bash "$FMX_TOOLS/scripts/forwardmax-agent-delivery.sh" upgrade "$HTTPS_PANEL" 2.3.328 "$INSTALLER_SHA"
+sudo fwxm agent status
+```
+
+手动备份与恢复使用经校验的源码包中维护工具。用当前主控自己的备份编号回退。先记录升级后新增的变更，停止并确认撤销快照不包含的规则。
+
+```bash
+sudo env FORWARDMAX_SAVE_ROLLBACK_IMAGE=1 bash "$FMX_TOOLS/scripts/forwardmax-delivery.sh" backup
+read -rp '要恢复的本机备份 ID ' BACKUP_ID
+sudo bash "$FMX_TOOLS/scripts/forwardmax-delivery.sh" rollback "$BACKUP_ID"
+sudo bash "$FMX_TOOLS/scripts/forwardmax-delivery.sh" status
+```
+
+[单机多入口与网络诊断](MULTI_INGRESS.md) · [专项验收](MULTI_INGRESS_ACCEPTANCE.md)

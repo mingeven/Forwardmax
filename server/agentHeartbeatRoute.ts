@@ -1,4 +1,5 @@
 import { realityPresence, recordRealityEnrollment } from "./realityService";
+import { recordHostNetworkDiagnostics } from "./hostNetworkDiagnostics";
 import { proxyAgentPresence } from "./httpsProxyService";
 import { Router, Request, Response } from "express";
 import { isDatabaseBusyError } from "./databaseHealthState";
@@ -1483,9 +1484,11 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
     recordRealityEnrollment(Number(host.id), encryptedForwardingAuthorized);
     const reality = encryptedForwardingAuthorized
       ? await realityPresence(Number(host.id), req.body).catch(() => undefined) : undefined;
+    const networkDiagnosticRequest = encryptedForwardingAuthorized
+      ? recordHostNetworkDiagnostics(Number(host.id), req.body) : undefined;
     res.json({
-      ...presence, httpsProxy, reality, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
-      nextPresenceInterval: monitoringLive.active(Number(host.id)) || req.body?.realityReports?.length || reality?.checks?.length ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,
+      ...presence, httpsProxy, reality, networkDiagnosticRequest, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
+      nextPresenceInterval: monitoringLive.active(Number(host.id)) || req.body?.realityReports?.length || reality?.checks?.length || networkDiagnosticRequest ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,
       tcpExitPolicies,
     });
   } catch (error) {
@@ -3780,7 +3783,8 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
           const serviceListenPort = useRuleGuard && !tunnel ? guardBackendPort(r) : Number(r.sourcePort);
           const service: any = {
             name: `fwx-${r.id}-${proto}`,
-            addr: useRuleGuard && !tunnel ? `127.0.0.1:${serviceListenPort}` : `:${serviceListenPort}`,
+            addr: useRuleGuard && !tunnel ? `127.0.0.1:${serviceListenPort}`
+              : !tunnel && runtimeBool(r.ipv4Only) ? `0.0.0.0:${serviceListenPort}` : `:${serviceListenPort}`,
             handler: tunnel
               ? {
                   type: proto,

@@ -348,6 +348,7 @@ export async function getForwardGroupDeleteImpact(groupId: number) {
   const childRules = ((await db.getForwardGroupChildRules(groupId)) as any[])
     .filter((rule) => !rule.pendingDelete);
   return {
+    enabledRuleCount: [...templateRules, ...childRules].filter(rule => Boolean(rule.isEnabled)).length,
     templateRuleCount: templateRules.length,
     childRuleCount: childRules.length,
     forwardRuleCount: templateRules.length + childRules.length,
@@ -366,8 +367,9 @@ export async function deleteForwardGroupWithImpact(id: number, confirmRules?: bo
   const group = await db.getForwardGroupById(id);
   if (!group) throw new Error("转发组不存在");
   const impact = await getForwardGroupDeleteImpact(id);
-  if (impact.forwardRuleCount > 0 && !confirmRules) {
-    throw new Error(`此转发组仍有关联转发规则 ${impact.forwardRuleCount} 条，请确认后再删除`);
+  if (impact.forwardRuleCount > 0) {
+    if (group.groupMode === "port") throw new Error("请先删除或移走关联转发规则，再删除端口转发资源。");
+    if (!confirmRules) throw new Error(`此转发组仍有关联转发规则 ${impact.forwardRuleCount} 条，请确认后再删除`);
   }
   await db.deleteForwardGroup(id);
   return { success: true };

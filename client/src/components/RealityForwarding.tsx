@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link } from "wouter";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -221,40 +221,118 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
   </>;
 }
 
-export function RealityResources({ search }: { search: string }) {
+export function RealityResources({ resources }: { resources: EncryptedResource[] }) {
   const utils = trpc.useUtils();
-  const resources = trpc.reality.listResources.useQuery(undefined, { refetchInterval: 10_000, retry: false });
-  const rules = trpc.reality.listRules.useQuery(undefined, { refetchInterval: 3_000, retry: false });
+  const [opened, setOpened] = useState<string | null>(null);
+  const [editor, setEditor] = useState<EncryptedResource | null>(null);
+  const [confirm, setConfirm] = useState<{ resource: EncryptedResource; action: "disable" | "delete" } | null>(null);
+  const rules = trpc.reality.listRules.useQuery(undefined, { refetchInterval: 3_000, retry: false, enabled: resources.length > 0 });
+  const refresh = () => utils.reality.listResources.invalidate();
   const remove = trpc.reality.deleteResource.useMutation({
-    onError: handleError, onSuccess: () => utils.reality.listResources.invalidate(),
+    onError: handleError, onSuccess: async () => { setConfirm(null); await refresh(); },
   });
-  const dns = trpc.reality.retryDNS.useMutation({ onError: handleError, onSuccess: () => utils.reality.listResources.invalidate() });
-  const visible = resources.data?.filter(resource =>
-    [resource.name, resource.coverIP ?? "", resource.serverName].some(part => part.toLowerCase().includes(search.toLowerCase())));
-  if (!visible?.length) return null;
-  return <section className="grid gap-3 md:grid-cols-2" aria-label={t("加密转发资源")}>
-    {visible.map(resource => {
+  const update = trpc.reality.updateResource.useMutation({
+    onError: handleError, onSuccess: async () => { setEditor(null); setConfirm(null); await refresh(); },
+  });
+  const dns = trpc.reality.retryDNS.useMutation({ onError: handleError, onSuccess: refresh });
+  if (!resources.length) return null;
+  return <section className="space-y-3" aria-label={t("加密转发资源")}>
+    {resources.map(resource => {
+      const key = resource.protocol + resource.id;
       const related = rules.data?.filter(rule => rule.protocol === resource.protocol && rule.resourceId === resource.id) ?? [];
       const running = related.filter(rule => rule.phase === "running").length;
-      return <Card key={resource.protocol + resource.id}><CardContent className="space-y-2 p-3">
+      const active = related.some(rule => rule.state !== "stopped" || rule.phase !== "stopped");
+      return <Card key={key}><CardContent className="space-y-2 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="break-all font-medium">{resource.name}</h3>
-          <Badge variant="outline">{encryptedForwardLabels[resource.protocol]}</Badge>
+          <Badge variant="outline">{encryptedForwardLabels[resource.protocol]} · {t(resource.enabled ? "已启用" : "已停用")}</Badge>
         </div>
         <p className="text-xs text-muted-foreground">
-          {resource.protocol === "reality" ? "Xray" : "Hysteria2"} {resource.componentVersion} · {resource.available ? t("Agent 已就绪") : t("Agent 离线或需要升级")} · {related.length ? t("{0} 条运行 / {1} 条规则", [running, related.length]) : t("等待添加规则")}
+          {resource.protocol === "reality" ? "Xray" : "Hysteria2"} {resource.componentVersion} · {resource.available ? t("Agent 已就绪") : t("Agent 离线或需要升级")} · {rules.data ? t("{0} 条运行 / {1} 条规则", [running, related.length]) : t("关联规则尚未读取")}
         </p>
-        <p className="text-xs text-muted-foreground">{resource.privateCA ? t("免域名 · 独立 CA") : resource.serverName} · {resource.coverIP ? `${resource.coverIP}:443 · ` : ""} {resource.rateMbps ? `${resource.rateMbps} Mbps` : t("不限速")}</p>
+        <p className="break-all text-xs text-muted-foreground">{resource.privateCA ? t("免域名 · 独立 CA") : resource.serverName} · {resource.coverIP ? `${resource.coverIP}:443 · ` : ""} {resource.rateMbps ? `${resource.rateMbps} Mbps` : t("不限速")}</p>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" asChild><Link href="/rules">{t("转发规则")}</Link></Button>
+          <Button size="sm" variant="outline" aria-expanded={opened === key} onClick={() => setOpened(opened === key ? null : key)}>{t("转发规则")}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setEditor(resource)}>{t("编辑资源")}</Button>
           {resource.pendingDNS && <Button size="sm" variant="outline" disabled={dns.isPending}
             onClick={() => dns.mutate({ id: resource.id })}>{t("重试 DNS")}</Button>}
-          <Button size="sm" variant="ghost" disabled={!!related.length || remove.isPending}
-            onClick={() => remove.mutate({ id: resource.id, protocol: resource.protocol })}>{t("删除")}</Button>
+          <Button size="sm" variant="ghost" disabled={update.isPending || (resource.enabled && (!rules.data || active))}
+            onClick={() => resource.enabled ? setConfirm({ resource, action: "disable" }) : update.mutate({ id: resource.id, protocol: resource.protocol, enabled: true })}>
+            {t(resource.enabled ? "停用资源" : "启用资源")}
+          </Button>
+          <Button size="sm" variant="ghost" disabled={!rules.data || !!related.length || remove.isPending}
+            onClick={() => setConfirm({ resource, action: "delete" })}>{t("删除资源")}</Button>
         </div>
+        {active && <p className="text-xs text-muted-foreground">{t("停用或修改限速前，请先在此处停止关联规则并等待 Agent 确认。删除资源前需删除关联规则。")}</p>}
+        {opened === key && <RealityRuleList resource={resource} />}
       </CardContent></Card>;
     })}
+    <Dialog open={!!editor} onOpenChange={open => !open && setEditor(null)}>
+      {editor && <DialogContent>
+        <DialogHeader><DialogTitle>{t("编辑资源")}</DialogTitle>
+          <DialogDescription>{t("主机、协议、站点和证书设置继续沿用。规则端口和凭据保留。")}</DialogDescription>
+        </DialogHeader>
+        <form className="space-y-3" onSubmit={event => {
+          event.preventDefault();
+          const form = new FormData(event.currentTarget);
+          update.mutate({ id: editor.id, protocol: editor.protocol, name: String(form.get("name")), rateMbps: Number(form.get("rate")) });
+        }}>
+          <label className="block space-y-1 text-sm">{t("资源名称")}<Input name="name" required maxLength={100} defaultValue={editor.name} /></label>
+          <label className="block space-y-1 text-sm">{t("单规则限速（Mbps，0 为不限速）")}<Input name="rate" type="number" step="any" min={0} max={10000} required defaultValue={editor.rateMbps} /></label>
+          <DialogFooter><Button disabled={update.isPending}>{t("保存")}</Button></DialogFooter>
+        </form>
+      </DialogContent>}
+    </Dialog>
+    <Dialog open={!!confirm} onOpenChange={open => !open && setConfirm(null)}>
+      {confirm && <DialogContent>
+        <DialogHeader><DialogTitle>{t(confirm.action === "delete" ? "删除资源" : "停用资源")} · {confirm.resource.name}</DialogTitle>
+          <DialogDescription>{t("系统会再次检查关联规则。")}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter><Button variant="outline" onClick={() => setConfirm(null)}>{t("取消")}</Button>
+          <Button disabled={remove.isPending || update.isPending} onClick={() => {
+            const input = { id: confirm.resource.id, protocol: confirm.resource.protocol };
+            if (confirm.action === "delete") remove.mutate(input);
+            else update.mutate({ ...input, enabled: false });
+          }}>{t("确认")}</Button>
+        </DialogFooter>
+      </DialogContent>}
+    </Dialog>
   </section>;
+}
+
+function ClientAddresses({ entries, port }: { entries: Rule["clientEntries"]; port: number }) {
+  async function copy(text: string) {
+    if (await copyTextToClipboard(text)) toast.success(t("已复制入口地址"));
+    else toast.error(t("复制失败"));
+  }
+  if (!entries.length) return null;
+  return <div className="flex flex-wrap gap-1">
+    {entries.map((entry, index) => <Button type="button" key={entry.address} variant="outline" size="sm" className="h-auto max-w-full whitespace-normal break-all text-xs"
+      onClick={() => void copy(`${entry.address}:${port}`)}>{entry.label}{index === 0 && ` · ${t("默认")}`} · {entry.address}:{port}</Button>)}
+    {entries.length > 1 && <Button type="button" variant="ghost" size="sm" onClick={() => void copy(entries.map(entry => `${entry.address}:${port}`).join("\n"))}>{t("复制全部地址")}</Button>}
+  </div>;
+}
+
+function RealityRuntime({ rule }: { rule: Rule }) {
+  const evidence = rule.runtime;
+  return <details className="rounded-md border p-2 text-xs">
+    <summary className="cursor-pointer font-medium">{t("REALITY 链路验证")}</summary>
+    <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+      {([
+        [t("配置入口协议"), "VLESS + REALITY"],
+        [t("Agent 实际入站"), evidence?.started ? "VLESS + REALITY" : null],
+        [t("运行内核"), evidence?.version && evidence.started ? `${evidence.kernel} ${evidence.version}` : null],
+        [t("实际监听"), evidence?.listening ? `${evidence.address}:${evidence.port} (TCP/IPv4)` : null],
+        [t("配置已生成"), evidence && t(evidence.configured ? "通过" : "未通过")],
+        [t("服务已启动"), evidence && t(evidence.started ? "运行中" : "未运行")],
+        [t("端口已监听"), evidence && t(evidence.listening ? "已观测" : "未观测")],
+        [t("最近一次启动的客户端协议握手"), evidence && t(evidence.handshake ? "本机客户端认证通过" : "未验证")],
+        [t("固定目标转发"), `TCP → ${rule.targetIP}:${rule.targetPort}`],
+        [t("最近一次启动的固定目标连接"), evidence && t(evidence.targetConnected ? "实际 TCP 连接通过" : "未验证")],
+      ] as const).map(([label, value]) => <div key={label}><dt className="text-muted-foreground">{label}</dt><dd className="break-all">{value ?? t("未上报")}</dd></div>)}
+    </dl>
+    <p className="mt-2 text-muted-foreground">{t("本机客户端检测验证入口认证及固定目标 TCP 连接。上游映射、公网入口和客户端业务仍需端到端测试。")}</p>
+  </details>;
 }
 
 export function EncryptedRuleForm({ initial = null, onClose, resource }: {
@@ -268,15 +346,19 @@ export function EncryptedRuleForm({ initial = null, onClose, resource }: {
     await utils.reality.listRules.invalidate();
     onClose();
   };
-  const create = trpc.reality.createRule.useMutation({ onError: handleError, onSuccess: complete });
+  const create = trpc.reality.createRule.useMutation({ onError: handleError, onSuccess: data => {
+    toast.success(t("规则已创建，实际入口端口 {0}", [data.port]));
+    return complete();
+  } });
   const update = trpc.reality.updateRule.useMutation({ onError: handleError, onSuccess: complete });
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    const input = { name: String(fields.get("name")), port: Number(fields.get("port") ?? initial?.port),
+    const input = { name: String(fields.get("name")),
       targetIP: String(fields.get("ip")), targetPort: Number(fields.get("targetPort")), ...(hysteria && { hopPorts }) };
-    if (initial) update.mutate({ ...input, id: initial.id });
-    else if (resource) create.mutate({ ...input, resourceId: Number(resource.id), protocol: resource.protocol });
+    const portInput = String(fields.get("port") ?? "");
+    if (initial) update.mutate({ ...input, port: portInput ? Number(portInput) : initial.port, id: initial.id });
+    else if (resource) create.mutate({ ...input, port: portInput ? Number(portInput) : undefined, resourceId: Number(resource.id), protocol: resource.protocol });
   }
   return <form className="space-y-3" onSubmit={submit}>
     <label className="block space-y-2"><Label asChild><span>{t("规则名称")}</span></Label>
@@ -284,8 +366,8 @@ export function EncryptedRuleForm({ initial = null, onClose, resource }: {
     </label>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="space-y-2"><Label asChild><span>{t((initial?.protocol ?? resource?.protocol) === "hysteria" ? "入口 UDP 端口" : "入口 TCP 端口")}</span></Label>
-        <Input name="port" type="number" min={1} max={65535} defaultValue={initial?.port} required
-          disabled={!editable} />
+        <Input name="port" type="number" min={1} max={65535} defaultValue={initial?.port} required={!!initial || hysteria}
+          placeholder={!initial && !hysteria ? t("留空则随机分配端口") : undefined} disabled={!editable} />
       </label>
       <label className="space-y-2"><Label asChild><span>{t("目标落地 IPv4")}</span></Label>
         <Input name="ip" inputMode="decimal" defaultValue={initial?.targetIP} required />
@@ -315,7 +397,7 @@ export function EncryptedRuleForm({ initial = null, onClose, resource }: {
   </form>;
 }
 
-export function RealityRuleList({ monitoring = false, hostId, search = "" }: { monitoring?: boolean; hostId?: number; search?: string }) {
+export function RealityRuleList({ monitoring = false, hostId, search = "", resource }: { monitoring?: boolean; hostId?: number; search?: string; resource?: EncryptedResource }) {
   const utils = trpc.useUtils();
   const rules = trpc.reality.listRules.useQuery(undefined, { refetchInterval: 3000, retry: false });
   const [editor, setEditor] = useState<Rule | null>(null);
@@ -330,10 +412,12 @@ export function RealityRuleList({ monitoring = false, hostId, search = "" }: { m
     connection.reset();
   } });
   const visible = (rules.data ?? []).filter(rule => (!hostId || hostId === rule.hostId) &&
-    [rule.name, rule.resourceName ?? "", rule.publicIp, rule.targetIP, String(rule.port)].some(value => value.toLowerCase().includes(search.trim().toLowerCase())));
-  if (!visible.length) return null;
+    (!resource || (resource.id === rule.resourceId && resource.protocol === rule.protocol)) &&
+    [rule.name, rule.resourceName ?? "", rule.publicIp, rule.targetIP, String(rule.port), ...rule.clientEntries.map(entry => entry.address)].some(value => value.toLowerCase().includes(search.trim().toLowerCase())));
+  if (!visible.length && !resource) return null;
   return <section className="space-y-2" aria-label={t("加密转发规则")}>
     {rules.error && <p className="text-sm text-destructive" role="alert">{rules.error.message}</p>}
+    {resource && !visible.length && <p className="text-sm text-muted-foreground">{t(rules.isLoading ? "正在读取关联规则" : "暂无关联转发规则")}</p>}
     <div className="grid gap-3 lg:grid-cols-2">
       {visible.map(rule => <Card key={rule.id}><CardContent className="space-y-2 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -342,8 +426,10 @@ export function RealityRuleList({ monitoring = false, hostId, search = "" }: { m
             {t(rule.state === "delete" && rule.phase !== "offline" ? "等待节点确认删除" : phases[rule.phase] ?? "等待部署")}
           </Badge>
         </div>
-        <p className="break-all text-xs text-muted-foreground">{rule.publicIp}:{rule.port} → {rule.targetIP}:{rule.targetPort} · {rule.protocol === "hysteria" ? "UDP → TCP" : "TCP"}</p>
+        <p className="break-all text-xs text-muted-foreground">{rule.clientEntries[0]?.address ?? rule.publicIp}:{rule.port} → {rule.targetIP}:{rule.targetPort} · {rule.protocol === "hysteria" ? "UDP → TCP" : "TCP"}</p>
         <p className="text-xs text-muted-foreground">{rule.resourceName} · {t("公网连通性未验证")}</p>
+        {!monitoring && <ClientAddresses entries={rule.clientEntries} port={rule.port} />}
+        {!monitoring && rule.protocol === "reality" && <RealityRuntime rule={rule} />}
         {rule.hopPorts > 0 && <p className="text-xs text-muted-foreground">
           {t("UDP 范围")} {rule.port}–{rule.port + rule.hopPorts - 1} · {t("节点收到 UDP 的端口")} {rule.observedUDPPorts.join(", ") || t("未上报")}
         </p>}
@@ -391,6 +477,7 @@ export function RealityRuleList({ monitoring = false, hostId, search = "" }: { m
         </DialogHeader>
         <dl className="space-y-1 break-all text-sm">
           <div><dt className="text-muted-foreground">{t("入口地址")}</dt><dd>{details.connection.address}:{details.connection.port}</dd></div>
+          <ClientAddresses entries={details.connection.clientEntries} port={details.connection.port} />
           <div><dt className="text-muted-foreground">SNI</dt><dd>{details.connection.serverName}</dd></div>
           {details.connection.protocol === "hysteria" ? (
             <>

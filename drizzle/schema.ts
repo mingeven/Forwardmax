@@ -254,6 +254,7 @@ export const hosts = table("hosts", {
   agentInstallationId: varchar("agentInstallationId", { length: 64 }),
   // 用户自定义的入口 IP/域名，为空时回退使用 ip
   entryIp: text("entryIp"),
+  clientEntryAddresses: text("clientEntryAddresses"),
   // 隧道链路使用的内网/专用入口地址（可选）
   tunnelEntryIp: text("tunnelEntryIp"),
   osInfo: text("osInfo"),
@@ -409,6 +410,7 @@ export const forwardRules = table("forward_rules", {
   forwardGroupRuleId: int("forwardGroupRuleId"),
   forwardGroupMemberId: int("forwardGroupMemberId"),
   isForwardGroupTemplate: boolean("isForwardGroupTemplate").notNull().default(false),
+  ipv4Only: boolean("ipv4Only").notNull().default(false),
   sourcePort: int("sourcePort").notNull(),
   targetIp: text("targetIp").notNull(),
   targetPort: int("targetPort").notNull(),

@@ -48,6 +48,7 @@ type relay struct {
 	last     Usage
 	count    atomic.Int64
 	active   atomic.Int64
+	matched  atomic.Bool
 	opened   chan struct{}
 	workers  sync.WaitGroup
 	closed   chan struct{}
@@ -170,6 +171,7 @@ func (r *relay) forward(client *net.TCPConn) {
 	if !r.authorize(client) {
 		return
 	}
+	r.matched.Store(true)
 	target, err := (&net.Dialer{Timeout: 8 * time.Second}).DialContext(r.ctx, "tcp4", r.target)
 	if err != nil {
 		_, _ = client.Write([]byte{5, 5, 0, 1, 0, 0, 0, 0, 0, 0})
