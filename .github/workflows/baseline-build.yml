@@ -357,33 +357,6 @@ jobs:
         with:
           go-version: "1.24.13"
           cache-dependency-path: agent/go.sum
-      - name: Require approved and reachable REALITY presets
-        if: github.ref_name == 'fix/encrypted-forwarding-experience'
-        run: |
-          set -euo pipefail
-          if ! jq -e 'length >= 3 and length <= 4' server/reality-presets.json >/dev/null; then
-            echo "::error::Release blocked until 3 to 4 explicitly authorized REALITY presets are approved." >&2
-            exit 1
-          fi
-
-      - uses: pnpm/action-setup@v4
-        if: github.ref_name == 'fix/encrypted-forwarding-experience'
-        with:
-          version: "10.28.1"
-
-      - uses: actions/setup-node@v4
-        if: github.ref_name == 'fix/encrypted-forwarding-experience'
-        with:
-          node-version: "22"
-          cache: pnpm
-
-      - name: Validate preset DNS, IPv4 and trusted TLS 1.3 before publication
-        if: github.ref_name == 'fix/encrypted-forwarding-experience'
-        run: |
-          set -euo pipefail
-          pnpm install --frozen-lockfile
-          pnpm exec tsx -e 'import { qualifyRealityPresets } from "./server/realitySites"; qualifyRealityPresets().catch(error => { console.error(error.message); process.exitCode = 1; })'
-
       - uses: actions/download-artifact@v4
         with:
           name: tested-image-amd64
@@ -856,6 +829,33 @@ jobs:
             cat deploy/phase06-release-hold >&2
             exit 1
           fi
+
+      - name: Require approved and reachable REALITY presets
+        if: github.ref_name == 'fix/encrypted-forwarding-experience'
+        run: |
+          set -euo pipefail
+          if ! jq -e 'length >= 3 and length <= 4' server/reality-presets.json >/dev/null; then
+            echo "::error::Release blocked until 3 to 4 explicitly authorized REALITY presets are approved." >&2
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+        if: github.ref_name == 'fix/encrypted-forwarding-experience'
+        with:
+          version: "10.28.1"
+
+      - uses: actions/setup-node@v4
+        if: github.ref_name == 'fix/encrypted-forwarding-experience'
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Validate preset DNS, IPv4 and trusted TLS 1.3 before publication
+        if: github.ref_name == 'fix/encrypted-forwarding-experience'
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm exec tsx -e 'import { qualifyRealityPresets } from "./server/realitySites"; qualifyRealityPresets().catch(error => { console.error(error.message); process.exitCode = 1; })'
 
       - uses: actions/download-artifact@v4
         with:
