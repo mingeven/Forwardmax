@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.326] - 2026-12-05
+
+- Select authorized REALITY covers automatically, with domain-based manual selection and validation.
+- Use the shared encrypted forwarding selectors and actionable host readiness messages. Hysteria2 defaults to configured public domains and allocates its subdomain automatically.
+- Candidate publication requires 3–4 explicitly authorized presets with reachable IPv4, verified TLS 1.3 and trusted certificates.
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.325] - 2026-12-05
 
 - Unify port rule creation, add authorized REALITY cover selection and native single-host Hysteria2 forwarding.

@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { Resolver } from "node:dns/promises";
+import { once } from "node:events";
+import fs from "node:fs";
+import https from "node:https";
+import { syncBuiltinESMExports } from "node:module";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import tls from "node:tls";
+
+test("encrypted resource creation, readiness and shared DNS ownership", async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fmx-experience-"));
+  const cwd = process.cwd();
+  const panelPath = path.join(dir, "panel.db");
+  const good = "cover.fixture.example";
+  const zone = "hy.fixture.example";
+  const zoneId = "1".repeat(32);
+  const publicIp = "11.77.55.80";
+  const goodIP = "11.77.55.81";
+  const fakeCloudflare = new Map<string, Record<string, unknown>>();
+  let collide = false;
+  let cloudWrites = 0;
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", `/CN=${good}`,
+    "-addext", `subjectAltName=DNS:${good},DNS:api.cloudflare.com`, "-keyout", path.join(dir, "key.pem"), "-out", path.join(dir, "cert.pem")],
+    { stdio: "ignore" });
+  const cert = fs.readFileSync(path.join(dir, "cert.pem"));
+  const key = fs.readFileSync(path.join(dir, "key.pem"));
+  const fixture = https.createServer({ key, cert, minVersion: "TLSv1.3" }, async (req, res) => {
+    const url = new URL(req.url!, "https://api.cloudflare.com");
+    const reply = (result: unknown) => {
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify({ success: true, result }));
+    };
+    if (url.pathname.endsWith(zoneId)) return reply({ id: zoneId, name: zone, status: "active" });
+    const name = url.searchParams.get("name.exact");
+    if (req.method === "GET") {
+      if (name?.startsWith("hy2-") && collide) {
+        collide = false;
+        fakeCloudflare.set(name, { id: "2".repeat(32), name, type: "A", content: "11.77.55.99",
+          proxied: false, comment: "forwardmax-https-proxy:" + "3".repeat(32) });
+      }
+      return reply(name && fakeCloudflare.has(name) ? [fakeCloudflare.get(name)] : []);
+    }
+    assert.equal(req.method, "POST");
+    let body = "";
+    for await (const part of req) body += part;
+    const record = { ...JSON.parse(body), id: "4".repeat(32) };
+    assert.ok(!fakeCloudflare.has(record.name));
+    fakeCloudflare.set(record.name, record);
+    cloudWrites++;
+    reply(record);
+  });
+  fixture.listen(0, "127.0.0.1");
+  await once(fixture, "listening");
+  const address = fixture.address() as import("node:net").AddressInfo;
+
+  const originalTls = tls.connect.bind(tls);
+  const sni: string[] = [];
+  t.mock.method(tls, "connect", (options: tls.ConnectionOptions) => {
+    if (options.servername === "api.cloudflare.com") {
+      assert.equal(Number(options.port), address.port);
+      return originalTls(options);
+    }
+    assert.equal(options.minVersion, "TLSv1.3");
+    assert.equal(options.rejectUnauthorized, true);
+    sni.push(options.servername!);
+    return originalTls({ ...options, host: "127.0.0.1", port: address.port, ca: cert });
+  });
+  const originalRequest = https.request.bind(https);
+  t.mock.method(https, "request", (endpoint: URL, options: https.RequestOptions, callback: (response: any) => void) => {
+    assert.equal(endpoint.hostname, "api.cloudflare.com");
+    assert.equal(options.family, 4);
+    return originalRequest({ ...options, hostname: "127.0.0.1", port: address.port, servername: endpoint.hostname,
+      path: endpoint.pathname + endpoint.search, ca: cert }, callback);
+  });
+  syncBuiltinESMExports();
+  const lookedUp: string[] = [];
+  t.mock.method(Resolver.prototype, "getServers", () => ["127.0.0.1", "::1"]);
+  t.mock.method(Resolver.prototype, "setServers", (addresses: string[]) => assert.deepEqual(addresses, ["127.0.0.1"]));
+  t.mock.method(Resolver.prototype, "resolve4", async (name: string) => {
+    lookedUp.push(name);
+    if (name.endsWith(`.${zone}.`)) return [publicIp];
+    return name === "missing.fixture.example." ? [] : [goodIP];
+  });
+  t.mock.method(Resolver.prototype, "resolve6", async () => []);
+
+  process.env.DATABASE_TYPE = "sqlite";
+  process.env.SQLITE_PATH = panelPath;
+  process.env.DATABASE_CONFIG_PATH = path.join(dir, "database.json");
+  process.env.FORWARDX_LOG_DIR = path.join(dir, "logs");
+  const db = await import("./dbRuntime");
+  await db.connectDatabase({ type: "sqlite", sqlite: { path: panelPath } });
+  try {
+    await (await import("./dbSchema")).ensureDatabaseSchema();
+    await db.insertAndGetId("users", { id: 1, username: "owner", password: "unused", role: "admin" });
+    const { realityRouter } = await import("./routers/reality");
+    const { qualifyRealityPresets, realityPresets, selectRealitySite } = await import("./realitySites");
+    const state = await import("./realityService");
+    const { savePlatformDomain } = await import("./httpsProxyDomains");
+    const root = realityRouter.createCaller({ user: { id: 1, role: "admin" }, req: { secure: true, headers: {} }, res: {} } as any);
+    const base = { userId: 1, ip: publicIp, agentVersion: "2.2.227", isOnline: true, lastHeartbeat: new Date() };
+    for (const [index, fields] of [
+      {}, { agentVersion: "2.2.220" }, { isOnline: false }, {}, { blockTls: true }, { ip: "127.0.0.1" },
+    ].entries()) await db.insertAndGetId("hosts", { ...base, ...fields, id: index + 1, name: "fixture-" + index });
+    await state.realityPresence(1, { realityVersion: 1, hysteriaVersion: 1 });
+    state.recordRealityEnrollment(1, true);
+    state.recordRealityEnrollment(4, false);
+    process.chdir(dir);
+    assert.equal((await root.hosts({ protocol: "reality" })).bundled, false);
+    for (const [version, component] of [["26.11.9", "xray"], ["2.14.0", "hysteria"]]) {
+      const folder = path.join(dir, "agent-assets", `v${version}`);
+      fs.mkdirSync(folder, { recursive: true });
+      for (const arch of ["amd64", "arm64"]) fs.writeFileSync(path.join(folder, `forwardmax-${component}-linux-${arch}`), Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
+    }
+    const hosts = await root.hosts({ protocol: "hysteria" });
+    assert.equal(hosts.bundled, true);
+    const issue = (id: number) => hosts.hosts.find(host => host.id === id)?.issue ?? "";
+    assert.equal(issue(1), "");
+    assert.match(issue(2), /版本过低/);
+    assert.match(issue(3), /离线/);
+    assert.match(issue(4), /接入方式/);
+    assert.match(issue(5), /协议过滤/);
+    assert.match(issue(6), /缺少公网 IPv4/);
+
+    const resource = { name: "自动站点", hostId: 1, rateMbps: 0, protocol: "reality" as const };
+    if (realityPresets.length === 0) {
+      await assert.rejects(root.createResource(resource), /缺少 3～4 个已获授权/);
+      await assert.rejects(qualifyRealityPresets(), /缺少 3～4 个已获授权/);
+      assert.deepEqual(lookedUp, []);
+    }
+    await root.saveSite({ serverName: good, enabled: true, authorized: true });
+    await root.createResource(resource);
+    const existing = (await root.listResources())[0];
+    assert.equal(existing.serverName, good);
+    assert.equal(existing.coverIP, goodIP);
+    assert.ok(Number(existing.coverCheckedAt) > 0);
+    const rule = await root.createRule({ protocol: "reality", resourceId: existing.id, name: "原有规则", port: 18443, targetIP: "11.77.55.84", targetPort: 8081 });
+    const agent = { realityVersion: 1, hysteriaVersion: 1 };
+    const desired = (await state.realityPresence(1, agent))?.rules.find(row => row.id === rule.id);
+    assert.ok(desired && "privateKey" in desired && desired.privateKey &&
+      "uuid" in desired && desired.uuid && "shortID" in desired && desired.shortID);
+    await state.realityPresence(1, { ...agent, realityReports: [{ id: rule.id, revision: 1, phase: "running" }] });
+    const connection = await root.connection(rule);
+    assert.ok(connection.protocol === "reality" && connection.uuid && connection.publicKey && connection.shortID);
+    const presets = ["missing.fixture.example", "wrong-name.fixture.example", good].map(serverName => ({ serverName, authorization: "隔离测试" }));
+    assert.equal((await selectRealitySite(publicIp, undefined, undefined, undefined, presets)).serverName, good);
+    assert.equal((await selectRealitySite(publicIp, { mode: "preset", serverName: good }, undefined, undefined, presets)).coverIP, goodIP);
+    await assert.rejects(selectRealitySite(publicIp, { mode: "preset", serverName: "unapproved.fixture.example" }, undefined, undefined, presets), /不在当前版本/);
+    await assert.rejects(root.createResource({ ...resource, site: { mode: "custom", serverName: "wrong-name.fixture.example", authorized: true } }), /所选站点不可用/);
+    assert.ok(sni.includes(good) && sni.includes("wrong-name.fixture.example"));
+    await root.createResource({ ...resource, name: "手动站点", site: { mode: "custom", serverName: good, authorized: true } });
+    assert.deepEqual(await root.connection(rule), connection);
+    assert.deepEqual((await root.listResources()).find(row => row.id === existing.id && row.protocol === "reality"), existing);
+
+    const zoneKey = Number(await savePlatformDomain({ domain: zone, zoneId, enabled: true, token: "test-only-cloudflare-token" }));
+    collide = true;
+    assert.equal((await root.createResource({ ...resource, protocol: "hysteria", platform: { id: zoneKey } })).dnsError, null);
+    const hy = (await root.listResources()).filter(row => row.protocol === "hysteria");
+    assert.equal(hy.length, 1);
+    assert.match(hy[0].serverName, /^hy2-[0-9a-f]{12}\.hy\.fixture\.example$/);
+    assert.equal(hy[0].pendingDNS, false);
+    assert.equal(cloudWrites, 1);
+    assert.equal(fakeCloudflare.size, 2);
+    const written = fakeCloudflare.get(hy[0].serverName);
+    assert.equal(written?.content, publicIp);
+    assert.equal(written?.proxied, false);
+    assert.match(String(written?.comment), /^forwardmax-hysteria:[0-9a-f]{32}$/);
+    const hyRule = await root.createRule({ protocol: "hysteria", resourceId: hy[0].id, name: "QUIC", port: 18443, targetIP: "11.77.55.84", targetPort: 8081 });
+    await state.realityPresence(1, { ...agent, realityReports: [{ id: hyRule.id, revision: 1, phase: "running" }] });
+    const hyConnection = await root.connection(hyRule);
+    assert.ok(hyConnection.protocol === "hysteria" && hyConnection.password.length === 43);
+    assert.deepEqual(await root.connection(rule), connection);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    process.chdir(cwd);
+    await db.closeDatabase();
+    fixture.closeAllConnections();
+    await new Promise<void>(resolve => fixture.close(() => resolve()));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

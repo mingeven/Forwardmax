@@ -2,15 +2,24 @@ import { Resolver } from "node:dns/promises";
 import { isIP } from "node:net";
 import { connect } from "node:tls";
 import { TRPCError } from "@trpc/server";
+import { z } from "zod";
+import { httpsProxyDomain } from "../shared/httpsProxy";
 import { quoteIdentifier as q } from "./dbCompat";
 import { executeRaw, insertAndGetId, queryRaw } from "./dbRuntime";
 import { publicProxyIPv4 } from "./httpsProxyProbe";
 import { withKeyedTaskLock } from "./keyedTaskLock";
+import approvedPresets from "./reality-presets.json";
 
 type RealitySite = { id: number; serverName: string; enabled: boolean | number };
 const table = q("reality_sites");
 const maxSites = 32;
 export const realitySites = () => queryRaw<RealitySite>(`SELECT * FROM ${table} ORDER BY ${q("id")}`);
+const presetSchema = z.array(z.object({ serverName: httpsProxyDomain, authorization: z.string().trim().min(1) })).max(4)
+  .refine(sites => new Set(sites.map(site => site.serverName)).size === sites.length, "预设站点域名不能重复");
+export const realityPresets = presetSchema.parse(approvedPresets);
+export const realityPresetBlocked = "此版本缺少 3～4 个已获授权的 REALITY 预设站点，开箱即用交付待完成。";
+
+type SiteChoice = { mode: "preset" | "custom"; serverName: string } | { coverIP: string; serverName: string };
 
 export function saveRealitySite(serverName: string, enabled: boolean) {
   return withKeyedTaskLock("reality-authorized-sites", async () => {
@@ -45,16 +54,26 @@ function tls13(address: string, serverName: string) {
 }
 
 export async function selectRealitySite(
-  ingress: string, manual?: { coverIP: string; serverName: string },
-  verify = tls13, resolve4 = coverAddresses,
+  ingress: string, choice?: SiteChoice,
+  verify = tls13, resolve4 = coverAddresses, presets = realityPresets,
 ) {
-  if (manual) {
-    if (manual.coverIP === ingress || !publicProxyIPv4(manual.coverIP) || !await verify(manual.coverIP, manual.serverName)) {
+  if (choice && "coverIP" in choice) {
+    if (choice.coverIP === ingress || !publicProxyIPv4(choice.coverIP) || !await verify(choice.coverIP, choice.serverName)) {
       throw new TRPCError({ code: "PRECONDITION_FAILED", message: "手动站点的 IPv4 或 TLS 1.3 证书验证失败。" });
     }
-    return { ...manual, coverSiteId: null, coverCheckedAt: Date.now() };
+    return { ...choice, coverSiteId: null, coverCheckedAt: Date.now() };
   }
-  const sites = (await realitySites()).filter(site => site.enabled);
+  if (choice?.mode === "preset" && !presets.some(site => site.serverName === choice.serverName)) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "所选域名不在当前版本已授权的预设站点中。" });
+  }
+  const candidates = await realitySites();
+  const overrides = new Map(candidates.map(site => [site.serverName, site]));
+  const packaged = presets.map(site => overrides.get(site.serverName) ?? { ...site, id: null, enabled: true });
+  const packagedNames = new Set(presets.map(site => site.serverName));
+  const sites = choice?.mode === "custom" ? [{ serverName: choice.serverName, id: null, enabled: true }] :
+    (choice ? packaged.filter(site => site.serverName === choice.serverName) :
+      [...packaged, ...candidates.filter(site => !packagedNames.has(site.serverName))]).filter(site => site.enabled);
+  if (!sites.length && !choice) throw new TRPCError({ code: "PRECONDITION_FAILED", message: realityPresetBlocked });
   for (let offset = 0; offset < sites.length; offset += 8) {
     const checks = await Promise.all(sites.slice(offset, offset + 8).map(async site => {
       const ips = (await resolve4(site.serverName).catch(() => [])).filter(ip => ip !== ingress && publicProxyIPv4(ip));
@@ -66,5 +85,16 @@ export async function selectRealitySite(
     const selected = checks.find(check => check !== null);
     if (selected) return selected;
   }
-  throw new TRPCError({ code: "PRECONDITION_FAILED", message: "没有通过 IPv4 和 TLS 1.3 检查的已授权站点。请检查站点库或使用高级手动配置。" });
+  throw new TRPCError({ code: "PRECONDITION_FAILED", message: choice
+    ? "所选站点不可用。请检查公网 IPv4、TLS 1.3 和证书，或选用其他已授权站点。"
+    : "当前所有已授权候选站点均未通过公网 IPv4、TLS 1.3 或证书检查。请稍后重试。" });
+}
+
+export async function qualifyRealityPresets() {
+  if (realityPresets.length < 3) throw new Error(realityPresetBlocked);
+  await Promise.all(realityPresets.map(async ({ serverName }) => {
+    const candidates = (await coverAddresses(serverName)).filter(publicProxyIPv4).slice(0, 4);
+    const checks = await Promise.all(candidates.map(ip => tls13(ip, serverName)));
+    if (!checks.some(Boolean)) throw new Error(`预设站点 ${serverName} 未通过公网 IPv4、TLS 1.3 和证书检查。`);
+  }));
 }

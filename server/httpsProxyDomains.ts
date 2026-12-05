@@ -42,7 +42,7 @@ function unseal(group: PlatformDomain) {
 }
 
 export class CloudflareDnsError extends Error {
-  constructor(readonly code: string) { super(code); }
+  constructor(readonly code: string, readonly nameOccupied = false) { super(code); }
 }
 
 export async function canUseProxyDomains(actor: ProxyActor) {
@@ -155,7 +155,7 @@ export async function ensureProxyDns(node: DNSOwner) {
   const records = await domainRecords(node, group, token);
   if (records.length) {
     if (records.length === 1 && matches(node, records[0]) && (!node.dnsRecordId || node.dnsRecordId === records[0].id)) return records[0].id;
-    throw new CloudflareDnsError("cloudflare_conflict");
+    throw new CloudflareDnsError("cloudflare_conflict", true);
   }
   // A vanished previously-owned record is an external change; never replace it implicitly.
   if (node.dnsRecordId) throw new CloudflareDnsError("cloudflare_conflict");

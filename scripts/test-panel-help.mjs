@@ -16,6 +16,7 @@ const id = "fmx-help-" + randomBytes(6).toString("hex");
 const finishing = process.env.FORWARDMAX_BROWSER_FINISH;
 const reality = process.env.FORWARDMAX_BROWSER_REALITY === "1";
 const hysteria = process.env.FORWARDMAX_BROWSER_HYSTERIA === "1";
+const encryptedUX = process.env.FORWARDMAX_BROWSER_ENCRYPTED_UX === "1";
 const httpsProxy = process.env.FORWARDMAX_BROWSER_HTTPS_PROXY;
 const shareFile = process.env.FORWARDMAX_V2RAYN_LINK_FILE;
 const admin = nativeOrigin ? JSON.parse(process.env.FORWARDMAX_BROWSER_FIXTURE_ADMIN)
@@ -40,7 +41,8 @@ try {
   if (nativeOrigin) {
     origin = nativeOrigin;
   } else {
-    docker("run", "-d", "--name", id, "-p", "127.0.0.1::3000", "-e", "DATABASE_TYPE=sqlite", image);
+    docker("run", "-d", "--name", id, "-p", "127.0.0.1::3000", "-e", "DATABASE_TYPE=sqlite",
+      ...(encryptedUX ? ["-e", "FORWARDX_TRUST_PROXY=1"] : []), image);
     started = true;
     origin = "http://" + docker("port", id, "3000/tcp");
     await retry(() => rpc("setup.status"), 35);
@@ -48,7 +50,7 @@ try {
     await rpc("setup.createAdmin", { email: admin.username, password: admin.password, name: "帮助验收" });
     await rpc("auth.login", admin);
     await rpc("users.create", { ...reader, name: "文档读者" });
-    if (hysteria) {
+    if (hysteria || encryptedUX) {
       // Only saved resource definitions are seeded. No monitored rule,
       // throughput sample, credential or online node is simulated.
       docker("exec", id, "node", "-e", `
@@ -58,6 +60,12 @@ try {
           .run(user.id, 1, '隔离测试入口', 'cover.fixture.example', '11.77.55.82', 0);
         db.prepare('INSERT INTO hysteria_resources (resourceKey,userId,hostId,name,serverName,publicIp,rateMbps) VALUES (?,?,?,?,?,?,?)')
           .run('f'.repeat(32), user.id, 1, '隔离测试 QUIC', 'hy.fixture.example','11.77.55.80', 0);
+        if (${encryptedUX}) {
+          db.prepare('INSERT INTO hosts (id,userId,name,ip,agentVersion,isOnline,lastHeartbeat) VALUES (?,?,?,?,?,?,?)')
+            .run(1, user.id, '隔离验收入口', '11.77.55.80', '2.2.224', 1, Math.floor(Date.now()/1000));
+          db.prepare('INSERT INTO https_proxy_domains (domain,zoneId,credential,enabled) VALUES (?,?,?,1)')
+            .run('hy.fixture.example','a'.repeat(32),'read-only-browser-fixture');
+        }
         db.close();
       `);
     }
@@ -160,12 +168,13 @@ try {
 
   await send("Page.enable");
   await send("Network.enable");
+  if (encryptedUX) await send("Network.setExtraHTTPHeaders", { headers: { "X-Forwarded-Proto": "https" } });
   // Page rendering and interactions must work while external HTTPS is blocked.
   await send("Network.setBlockedURLs", { urls: ["https://*"] });
   if (!nativeOrigin) await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source: "if (!localStorage.getItem('forwardx-theme')) localStorage.setItem('forwardx-theme','light');" +
-      (finishing || httpsProxy || reality || hysteria ? "localStorage.setItem('forwardx.language','zh-CN');" : ""),
+      (finishing || httpsProxy || reality || hysteria || encryptedUX ? "localStorage.setItem('forwardx.language','zh-CN');" : ""),
   });
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 980, deviceScaleFactor: 1, mobile: false });
 
@@ -174,7 +183,48 @@ try {
   await eventually(`location.pathname === "/login" && !document.querySelector("[data-help-center]")`);
   assert.equal(await signIn(admin), "admin");
 
-  if (hysteria) {
+  if (encryptedUX) {
+    const tool = `${dialog}?.querySelector('[aria-labelledby="port-forwarding-tool"]')`;
+    async function openResource(kind) {
+      await visit("/tunnels?tab=ports");
+      await click(button("新增"));
+      await eventually(`${tool}?.textContent.trim() === "GOST 普通转发"`);
+      if (kind === "GOST") return;
+      await click(tool);
+      await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === ${JSON.stringify(kind)})`);
+      await eventually(`!!${dialog}?.querySelector('#encrypted-host')`);
+    }
+    stage = "light REALITY uses the shared Select and collapses manual controls";
+    await openResource("VLESS + REALITY");
+    await eventually(`!!${dialog}?.querySelector("details:not([open])") && ${dialog}.innerText.includes("默认自动使用已授权站点")`);
+    await click(`document.querySelector('#encrypted-host:not([disabled])')`);
+    await eventually(`document.querySelector('[role="listbox"] [role="option"][data-disabled]')?.innerText.includes('版本过低') === true`);
+    await screenshot("reality-light-host.png");
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await eventually(`!document.querySelector('[role="listbox"]')`);
+    await click(`${dialog}.querySelector('summary')`);
+    await click("document.querySelector('#reality-site-mode')");
+    await eventually(`!![...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('手动选择预设站点'))`);
+    await screenshot("reality-manual-mode.png");
+    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('自有或已授权域名'))`);
+    await eventually(`!!${dialog}.querySelector('input[name=serverName]') && !${dialog}.querySelector('input[name=cover]')`);
+
+    stage = "dark Hysteria defaults to the configured public domain";
+    await evaluate("localStorage.setItem('forwardx-theme', 'dark')");
+    await openResource("Hysteria2");
+    await eventually(`document.documentElement.classList.contains('dark') && document.querySelector('#hysteria-domain-source')?.innerText.includes('平台公共域名')`);
+    await eventually(`document.querySelector('#hysteria-zone')?.innerText.includes('hy.fixture.example') && !${dialog}.querySelector('input[name=prefix]')`);
+    await click("document.querySelector('#hysteria-zone')");
+    await eventually(`document.querySelector('[role="listbox"]')?.innerText.includes('hy.fixture.example')`);
+    await screenshot("hysteria-dark-public-domain.png");
+    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('hy.fixture.example'))`);
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true, screenWidth: 390, screenHeight: 844 });
+    await click("document.querySelector('#hysteria-domain-source')");
+    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('自定义域名'))`);
+    await eventually(`!!${dialog}.querySelector('input[name=domain]') && document.documentElement.scrollWidth <= window.innerWidth`);
+    await screenshot("hysteria-mobile-custom-domain.png");
+    console.log("PASS: existing GOST default, shared Select in light/dark, mobile, REALITY manual controls and Hysteria public domain default");
+  } else if (hysteria) {
     stage = "three port forwarding choices";
     await visit("/tunnels?tab=ports");
     await click(button("新增"));

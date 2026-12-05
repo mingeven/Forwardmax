@@ -99,8 +99,18 @@ export const hysteriaCredential = (node: Pick<RealityRule, "ruleKey" | "credenti
 
 const capability = new Map<number, number>();
 const hysteriaCapability = new Map<number, number>();
+const enrollment = new Map<number, { at: number; authorized: boolean }>();
 const live = new Map<string, { at: number; sampleAt: number; report: Report }>();
 const freshness = 35_000;
+
+export function recordRealityEnrollment(hostId: number, authorized: boolean) {
+  setBoundedMapValue(enrollment, hostId, { at: Date.now(), authorized }, 8192);
+}
+
+export function realityEnrollment(hostId: number) {
+  const attempt = enrollment.get(hostId);
+  return attempt && Date.now() - attempt.at < freshness ? attempt.authorized : null;
+}
 
 export function realityAgentAvailable(hostId: number, protocol: EncryptedForwardProtocol = "reality") {
   const registry = protocol === "hysteria" ? hysteriaCapability : capability;

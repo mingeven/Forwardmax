@@ -7,6 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/i18n";
 import { encryptedForwardLabels, type EncryptedForwardProtocol } from "@shared/reality";
 import { trpc } from "@/lib/trpc";
@@ -27,7 +28,7 @@ const errors: Record<string, string> = {
   invalid_config: "配置无效或无法读取凭据。", state_storage: "检查节点状态目录权限及磁盘空间。",
   component_unsupported: "此系统或 CPU 架构不受支持。", component_storage: "检查节点组件目录权限及磁盘空间。",
   component_https_required: "请确认 Agent 使用 HTTPS 连接主控。", component_download: "检查 Agent 到主控的 HTTPS 连接和主控组件工件。",
-  component_checksum: "工件校验失败。请核对主控镜像和工件。", component_execution: "检查节点是否能运行对应架构的 Xray。",
+  component_checksum: "工件校验失败。请核对主控镜像和工件。", component_execution: "检查节点是否能运行对应架构的转发组件。",
   listener_address: "节点没有明确的本机 IPv4 监听地址。请核对主机登记地址及网络接口。",
   cover_tls: "检查掩护站点 IPv4、SNI、TLS 1.3 及证书链。",
   listener_unavailable: "检查监听端口占用及绑定权限。", relay_unavailable: "检查节点本机 TCP 监听权限。",
@@ -49,8 +50,8 @@ function RealitySiteLibrary({ close }: { close: () => void }) {
       <DialogDescription>{t("仅登记自管或已明确授权的站点。停用只影响新建资源。")}</DialogDescription></DialogHeader>
     {sites.error && <p role="alert" className="text-sm text-destructive">{sites.error.message}</p>}
     <ul className="max-h-52 space-y-1 overflow-y-auto text-sm">
-      {sites.data?.map(site => <li key={site.id} className="flex flex-wrap items-center justify-between gap-2">
-        <span className="break-all">{site.serverName}</span>
+      {sites.data?.map(site => <li key={site.serverName} className="flex flex-wrap items-center justify-between gap-2">
+        <span className="break-all">{site.serverName}{site.preset && <Badge className="ml-2" variant="outline">{t("预设")}</Badge>}</span>
         <Button size="sm" variant="outline" disabled={save.isPending} onClick={() =>
           save.mutate({ serverName: site.serverName, enabled: !site.enabled, authorized: true })}>
           {t(site.enabled ? "停用" : "启用")}
@@ -73,9 +74,19 @@ function RealitySiteLibrary({ close }: { close: () => void }) {
 export function RealityResourceForm({ protocol, onClose }: { protocol: EncryptedForwardProtocol; onClose: () => void }) {
   const hosts = trpc.reality.hosts.useQuery({ protocol });
   const domains = trpc.reality.platformDomains.useQuery(undefined, { enabled: protocol === "hysteria", retry: false });
+  const sites = trpc.reality.sites.useQuery(undefined, { enabled: protocol === "reality", retry: false });
   const utils = trpc.useUtils();
-  const [domainSource, setDomainSource] = useState("custom");
+  const [host, setHost] = useState("");
+  const [zone, setZone] = useState("");
+  const [domainSource, setDomainSource] = useState<string>();
+  const [siteMode, setSiteMode] = useState("auto");
+  const [preset, setPreset] = useState("");
   const [library, setLibrary] = useState(false);
+  const publicDomains = domains.data ?? [];
+  const source = domainSource ?? (publicDomains.length ? "platform" : "custom");
+  const effectiveZone = publicDomains.some(item => String(item.id) === zone) ? zone : String(publicDomains[0]?.id ?? "");
+  const presetSites = sites.data?.filter(site => site.preset && site.enabled) ?? [];
+  const readyHost = hosts.data?.hosts.find(node => String(node.id) === host && !node.issue);
   const create = trpc.reality.createResource.useMutation({
     onError: handleError,
     onSuccess: async ({ dnsError }) => {
@@ -88,76 +99,101 @@ export function RealityResourceForm({ protocol, onClose }: { protocol: Encrypted
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
-    const coverIP = String(fields.get("cover") || "").trim();
+    if (!readyHost || !hosts.data?.bundled) return;
     const serverName = String(fields.get("serverName") || "").trim();
-    if (coverIP && !fields.has("coverAuthorized")) return toast.error(t("请确认已获得手动站点的使用授权"));
-    if (Boolean(coverIP) !== Boolean(serverName)) return toast.error(t("高级配置需同时填写掩护站点 IPv4 和 SNI"));
+    if (protocol === "reality" && siteMode === "custom" && !fields.has("coverAuthorized")) {
+      return toast.error(t("请确认已获得手动站点的使用授权"));
+    }
+    if (protocol === "reality" && siteMode === "preset" && !preset) return toast.error(t("请选择预设站点"));
     create.mutate({
-      protocol, name: String(fields.get("name")), hostId: Number(fields.get("host")), rateMbps: Number(fields.get("rate")),
-      ...(protocol === "reality" && coverIP && serverName ? { manual: { coverIP, serverName, authorized: true as const } } : {}),
-      ...(protocol === "hysteria" && (domainSource === "platform"
-        ? { platform: { id: Number(fields.get("zone")), prefix: String(fields.get("prefix")) } }
+      protocol, name: String(fields.get("name")), hostId: Number(readyHost.id), rateMbps: Number(fields.get("rate")),
+      ...(protocol === "reality" && siteMode === "preset" && { site: { mode: "preset", serverName: preset } }),
+      ...(protocol === "reality" && siteMode === "custom" && { site: { mode: "custom", serverName, authorized: true as const } }),
+      ...(protocol === "hysteria" && (source === "platform"
+        ? { platform: { id: Number(effectiveZone) } }
         : { domain: String(fields.get("domain")) })),
     });
   }
-  const selectClass = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
   return <>
     <form onSubmit={submit} className="min-h-0 space-y-3 overflow-y-auto px-0.5">
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="space-y-2"><span className="text-sm font-medium">{t("端口转发名称")}</span>
           <Input name="name" maxLength={100} required />
         </label>
-        <label className="space-y-2"><span className="text-sm font-medium">{t("所属主机")} · {t("单台主机")}</span>
-          <select name="host" required defaultValue="" className={selectClass}>
-            <option value="" disabled>{t("选择所属主机")}</option>
-            {hosts.data?.hosts.map(host => <option key={host.id} value={host.id} disabled={!host.available}>
-              {host.name} · {host.address}{host.available ? "" : ` · ${t("未就绪")}`}
-            </option>)}
-          </select>
-        </label>
+        <div className="min-w-0 space-y-2"><Label htmlFor="encrypted-host">{t("所属主机")} · {t("单台主机")}</Label>
+          <Select value={host} onValueChange={setHost} disabled={!hosts.data?.hosts.length}>
+            <SelectTrigger id="encrypted-host"><SelectValue placeholder={t("选择所属主机")} /></SelectTrigger>
+            <SelectContent className="max-w-[calc(100vw-2rem)]">{hosts.data?.hosts.map(node =>
+              <SelectItem key={node.id} value={String(node.id)} disabled={Boolean(node.issue)}>
+                {node.name}{node.address ? ` · ${node.address}` : ""}{node.issue ? ` · ${t(node.issue)}` : ""}
+              </SelectItem>)}</SelectContent>
+          </Select>
+        </div>
         <label className="space-y-2"><span className="text-sm font-medium">{t("每条规则限速（Mbps，0 为不限速）")}</span>
           <Input name="rate" type="number" min={0} max={10000} step={0.01} defaultValue={0} required />
         </label>
         <label className="space-y-2"><span className="text-sm font-medium">{t("流量倍率（固定 1 倍）")}</span><Input defaultValue="1" disabled /></label>
       </div>
       {protocol === "reality" ? <>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-sm">{t("自动从已授权站点库选择并固定 IPv4 和 SNI")}</span>
-          <Button type="button" size="sm" variant="outline" onClick={() => setLibrary(true)}>{t("管理站点库")}</Button>
-        </div>
+        <p className="text-sm">{t("默认自动使用已授权站点，解析并保存 Target IPv4 和 SNI。")}</p>
+        {sites.data && sites.data.filter(site => site.preset).length < 3 && <p className="text-sm text-destructive" role="alert">
+          {t("此版本尚缺少 3～4 个已授权的预设站点。已登记的授权站点仍可自动使用。")}
+        </p>}
         <details className="rounded-md border p-2">
           <summary className="cursor-pointer text-sm">{t("高级手动配置")}</summary>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2">
-            <label className="space-y-1">{t("掩护站点 IPv4")}<Input name="cover" inputMode="decimal" /></label>
-            <label className="space-y-1">{t("掩护站点域名（SNI）")}<Input name="serverName" maxLength={253} /></label>
+          <div className="mt-2 space-y-2">
+            <Label htmlFor="reality-site-mode">{t("站点来源")}</Label>
+            <Select value={siteMode} onValueChange={setSiteMode}>
+              <SelectTrigger id="reality-site-mode"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">{t("自动选择")}</SelectItem>
+                <SelectItem value="preset" disabled={!presetSites.length}>{t("手动选择预设站点")}</SelectItem>
+                <SelectItem value="custom">{t("自有或已授权域名")}</SelectItem>
+              </SelectContent>
+            </Select>
+            {siteMode === "preset" && <>
+              <Label htmlFor="reality-preset">{t("预设站点")}</Label>
+              <Select value={preset} onValueChange={setPreset}>
+                <SelectTrigger id="reality-preset"><SelectValue placeholder={t("请选择预设站点")} /></SelectTrigger>
+                <SelectContent>{presetSites.map(site => <SelectItem key={site.serverName} value={site.serverName}>{site.serverName}</SelectItem>)}</SelectContent>
+              </Select>
+            </>}
+            {siteMode === "custom" && <>
+              <label className="block space-y-1">{t("站点域名")}<Input name="serverName" maxLength={253} /></label>
+              <label className="flex items-center gap-2 text-sm"><input name="coverAuthorized" type="checkbox" />{t("此站点由我管理或已获明确授权")}</label>
+            </>}
+            <Button type="button" size="sm" variant="outline" onClick={() => setLibrary(true)}>{t("管理站点库")}</Button>
           </div>
-          <label className="mt-2 flex items-center gap-2 text-sm"><input name="coverAuthorized" type="checkbox" />{t("此站点由我管理或已获明确授权")}</label>
         </details>
       </> : <>
-        <label className="block space-y-1 text-sm">{t("域名来源")}
-          <select className={selectClass} value={domainSource} onChange={event => setDomainSource(event.target.value)}>
-            <option value="custom">{t("自定义域名")}</option>
-            <option value="platform" disabled={!domains.data?.length}>{t("平台公共域名")}</option>
-          </select>
-        </label>
-        {domainSource === "platform" ? <div className="grid gap-2 sm:grid-cols-2">
-          <label className="space-y-1 text-sm">{t("子域名前缀")}<Input name="prefix" maxLength={63} required /></label>
-          <label className="space-y-1 text-sm">{t("平台公共域名")}<select name="zone" required className={selectClass}>
-            {domains.data?.map(zone => <option key={zone.id} value={zone.id}>{zone.domain}</option>)}
-          </select></label>
-        </div> : <label className="block space-y-1 text-sm">{t("域名")}
+        <div className="space-y-1"><Label htmlFor="hysteria-domain-source">{t("域名来源")}</Label>
+          <Select value={domains.isLoading ? "" : source} onValueChange={setDomainSource} disabled={domains.isLoading}>
+            <SelectTrigger id="hysteria-domain-source"><SelectValue placeholder={t("正在读取平台公共域名")} /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="platform" disabled={!publicDomains.length}>{t("平台公共域名")}</SelectItem>
+              <SelectItem value="custom">{t("自定义域名")}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        {source === "platform" ? <div className="space-y-1">
+          <Label htmlFor="hysteria-zone">{t("平台公共域名")}</Label>
+          <Select value={effectiveZone} onValueChange={setZone}>
+            <SelectTrigger id="hysteria-zone"><SelectValue /></SelectTrigger>
+            <SelectContent>{publicDomains.map(item => <SelectItem key={item.id} value={String(item.id)}>{item.domain}</SelectItem>)}</SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">{t("保存时自动分配可用的子域名并创建 DNS 记录。")}</p>
+        </div> : !domains.isLoading && <label className="block space-y-1 text-sm">{t("域名")}
           <Input name="domain" maxLength={253} required />
         </label>}
+        {domains.error && <p role="alert" className="text-sm text-destructive">{domains.error.message}</p>}
         <p className="text-xs text-muted-foreground">{t("域名的 A 记录需指向所属主机 IPv4。首次启用规则会使用空闲 TCP 80 或 443 签发证书。业务走规则的 UDP 端口。")}</p>
       </>}
       {hosts.error && <p role="alert" className="text-sm text-destructive">{hosts.error.message}</p>}
       {hosts.data && !hosts.data.bundled && <p role="alert" className="text-sm text-destructive">{t("当前主控缺少对应组件的双架构工件。")}</p>}
-      {hosts.data && !hosts.data.hosts.some(host => host.available) && <p className="text-sm text-muted-foreground">
-        {t("请通过 HTTPS 接入主控，并将所需节点升级至 Agent {0}。", [hosts.data.minimumAgent])}
-      </p>}
+      {hosts.data?.hosts.length === 0 && <p className="text-sm text-muted-foreground">{t("请先在主机管理接入单台主机。")}</p>}
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>{t("取消")}</Button>
-        <Button disabled={!hosts.data?.bundled || !hosts.data.hosts.some(host => host.available) || create.isPending}>{t("创建")}</Button>
+        <Button disabled={!hosts.data?.bundled || !readyHost || create.isPending || (protocol === "hysteria" && domains.isLoading)}>{t("创建")}</Button>
       </DialogFooter>
     </form>
     {library && <RealitySiteLibrary close={() => setLibrary(false)} />}

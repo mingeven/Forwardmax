@@ -7,6 +7,7 @@ import { encryptedForwardProtocols, HYSTERIA_MIN_AGENT, HYSTERIA_VERSION, REALIT
   REALITY_XRAY_VERSION, type EncryptedForwardProtocol } from "../../shared/reality";
 import { protectedProcedure, router } from "../_core/trpc";
 import { getBundledAgentAssetPath, REALITY_ASSET_NAMES, HYSTERIA_ASSET_NAMES } from "../agentAssets";
+import { isAgentVersionAtLeast } from "../agentRouteUtils";
 import * as db from "../db";
 import { quoteIdentifier as q } from "../dbCompat";
 import { executeRaw, insertAndGetId } from "../dbRuntime";
@@ -20,8 +21,8 @@ import { requirePlatformAdministrator } from "../platformAdministrator";
 import { isPortAllowedByPolicy, portPolicyFrom } from "../portPolicy";
 import { reserveSpecificHostPort } from "../portReservations";
 import { createHysteriaCredential, createRealityCredential, hysteriaCredential, realityAgentAvailable, realityCredential,
-  realityKey, realityView, resourceTable, resources, ruleTable, rules, type RealityResource } from "../realityService";
-import { realitySites, saveRealitySite, selectRealitySite } from "../realitySites";
+  realityEnrollment, realityKey, realityView, resourceTable, resources, ruleTable, rules, type RealityResource } from "../realityService";
+import { realityPresets, realitySites, saveRealitySite, selectRealitySite } from "../realitySites";
 
 const https = protectedProcedure.use(({ ctx, next }) => {
   if (!ctx.req.secure || ctx.impersonation) throw new TRPCError({ code: "FORBIDDEN", message: "请通过 HTTPS 以自己的账号操作。" });
@@ -42,17 +43,33 @@ const resourceCommon = z.object({ name: httpsProxyName, hostId: id, rateMbps: z.
 const resourceCreate = resourceCommon.extend({
   protocol,
   manual: z.object({ coverIP: ipv4, serverName: httpsProxyDomain, authorized: z.literal(true) }).optional(),
+  site: z.discriminatedUnion("mode", [z.object({ mode: z.literal("preset"), serverName: httpsProxyDomain }),
+    z.object({ mode: z.literal("custom"), serverName: httpsProxyDomain, authorized: z.literal(true) })]).optional(),
   domain: httpsProxyDomain.optional(),
-  platform: z.object({ id, prefix: proxyDomainPrefix }).optional(),
+  platform: z.object({ id, prefix: proxyDomainPrefix.optional() }).optional(),
 });
+
+const minimumAgent = (kind: EncryptedForwardProtocol) => kind === "hysteria" ? HYSTERIA_MIN_AGENT : REALITY_MIN_AGENT;
+
+function hostReadiness(host: Host, kind: EncryptedForwardProtocol) {
+  if (!proxyHostIPv4(host)) return "主机缺少公网 IPv4";
+  if (host.blockTls || host.blockHttp || host.blockSocks) return "主机的协议过滤不允许加密转发";
+  if (!isHostStatusOnline(host)) return "Agent 离线";
+  if (realityEnrollment(Number(host.id)) === false) return "Agent 接入方式不符合要求，请使用 HTTPS 和新版认证";
+  if (realityAgentAvailable(Number(host.id), kind)) return null;
+  if (host.agentVersion && !isAgentVersionAtLeast(host.agentVersion, minimumAgent(kind))) {
+    return `Agent ${host.agentVersion} 版本过低，需要 ${minimumAgent(kind)} 或更新版本`;
+  }
+  if (realityEnrollment(Number(host.id)) === true) return "Agent 尚未上报此协议的运行能力";
+  return "尚未收到 Agent 的 HTTPS 认证心跳，请检查接入方式";
+}
 
 async function hostConfig(hostId: number, kind: EncryptedForwardProtocol) {
   const host = await db.getHostById(hostId) as Host | undefined;
   const publicIp = host && proxyHostIPv4(host);
   if (!host || !publicIp) throw new TRPCError({ code: "BAD_REQUEST", message: "请选择具备公网 IPv4 的受管主机。" });
-  if (!isHostStatusOnline(host) || !realityAgentAvailable(hostId, kind)) {
-    const minimum = kind === "hysteria" ? HYSTERIA_MIN_AGENT : REALITY_MIN_AGENT;
-    throw new TRPCError({ code: "PRECONDITION_FAILED", message: `请让节点通过 HTTPS 上线并升级至支持版本 Agent ${minimum}。` });
+  if (!isHostStatusOnline(host) || realityEnrollment(hostId) === false || !realityAgentAvailable(hostId, kind)) {
+    throw new TRPCError({ code: "PRECONDITION_FAILED", message: hostReadiness(host, kind) ?? "等待 Agent 上报协议状态。" });
   }
   return { host, publicIp };
 }
@@ -106,13 +123,13 @@ function dnsOwner(resource: RealityResource) {
     domain: resource.serverName, platformDomainId: resource.platformDomainId ?? null, dnsRecordId: resource.dnsRecordId ?? null };
 }
 
-async function provisionDNS(resource: RealityResource) {
+async function provisionDNS(resource: RealityResource, rejectOccupied = false) {
   try {
     const record = await ensureProxyDns(dnsOwner(resource));
     await executeRaw(`UPDATE ${q("hysteria_resources")} SET ${q("dnsRecordId")} = ? WHERE ${q("id")} = ?`, [record, resource.id]);
     return null;
   } catch (error) {
-    if (!(error instanceof CloudflareDnsError)) throw error;
+    if (!(error instanceof CloudflareDnsError) || (rejectOccupied && error.nameOccupied)) throw error;
     return proxyErrors[error.code] ?? "公共域名尚未就绪，请检查配置后重试。";
   }
 }
@@ -130,7 +147,13 @@ function createCredential(kind: EncryptedForwardProtocol, key: string) {
 }
 
 export const realityRouter = router({
-  sites: provision.query(realitySites),
+  sites: provision.query(async () => {
+    const saved = await realitySites();
+    const entries = realityPresets.map(({ serverName }) => ({ serverName, preset: true,
+      enabled: Boolean(saved.find(site => site.serverName === serverName)?.enabled ?? true) }));
+    return [...entries, ...saved.filter(site => !entries.some(preset => preset.serverName === site.serverName))
+      .map(({ serverName, enabled }) => ({ serverName, preset: false, enabled: Boolean(enabled) }))];
+  }),
   saveSite: provision.input(z.object({ serverName: httpsProxyDomain, enabled: z.boolean(), authorized: z.literal(true) }))
     .mutation(({ input }) => saveRealitySite(input.serverName, input.enabled)),
   platformDomains: provision.query(async () => (await platformDomains()).filter(domain => domain.enabled)
@@ -149,11 +172,11 @@ export const realityRouter = router({
     await requirePlatformAdministrator(ctx.user, ctx.impersonation);
     const kind = input?.protocol ?? "reality";
     const hosts = await db.getHosts() as Host[];
-    return { bundled: bundled(kind), minimumAgent: kind === "reality" ? REALITY_MIN_AGENT : HYSTERIA_MIN_AGENT,
-      hosts: hosts.filter(host => proxyHostIPv4(host)).map(host => ({
-        id: Number(host.id), name: host.name, address: proxyHostIPv4(host),
-        available: isHostStatusOnline(host) && realityAgentAvailable(Number(host.id), kind),
-      })) };
+    return { bundled: bundled(kind), minimumAgent: minimumAgent(kind),
+      hosts: hosts.map(host => {
+        const issue = hostReadiness(host, kind);
+        return { id: Number(host.id), name: host.name, address: proxyHostIPv4(host), available: !issue, issue };
+      }) };
   }),
   createResource: provision.input(resourceCreate).mutation(({ ctx, input }) => withKeyedTaskLock(`https-proxy-host:${input.hostId}`, async () => {
     const kind = input.protocol;
@@ -164,28 +187,41 @@ export const realityRouter = router({
     if (existing.length >= REALITY_MAX_RULES) throw new TRPCError({ code: "CONFLICT", message: "该主机的资源数量已达上限。" });
     const shared = { name: input.name, userId: ctx.user.id, hostId: input.hostId, rateMbps: input.rateMbps };
     if (kind === "reality") {
-      const manual = input.manual && { coverIP: input.manual.coverIP, serverName: input.manual.serverName };
-      const selected = await selectRealitySite(publicIp, manual);
+      if (input.manual && input.site) throw new TRPCError({ code: "BAD_REQUEST", message: "请选择一种站点配置方式。" });
+      const selected = await selectRealitySite(publicIp, input.site ?? (input.manual && {
+        coverIP: input.manual.coverIP, serverName: input.manual.serverName,
+      }));
       await insertAndGetId("reality_resources", { ...shared, ...selected });
       return { ok: true, dnsError: null };
     }
 
     if (Boolean(input.platform) === Boolean(input.domain)) throw new TRPCError({ code: "BAD_REQUEST", message: "请选择一种域名来源。" });
-    const domain = input.platform ? await resolvePlatformProxyDomain(ctx.user, input.platform.id, input.platform.prefix) : input.domain!;
-    return withKeyedTaskLock(`https-proxy-domain:${domain}`, async () => {
-      if (!input.platform && (await platformDomains()).some(row => domain === row.domain || domain.endsWith("." + row.domain))) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "该域名属于平台公共域名范围，请使用公共域名模式。" });
-      }
-      if ((await proxyRows(`WHERE ${q("domain")} = ?`, [domain])).length ||
-          (await resources(`WHERE ${q("serverName")} = ?`, [domain], kind)).length) {
-        throw new TRPCError({ code: "CONFLICT", message: "该域名已归属另一项资源。" });
-      }
-      const resourceKey = randomBytes(16).toString("hex");
-      const fields = { ...shared, resourceKey, publicIp, serverName: domain, platformDomainId: input.platform?.id ?? null };
-      const created = Number(await insertAndGetId("hysteria_resources", fields));
-      const dnsError = input.platform ? await provisionDNS({ ...fields, id: created, protocol: kind }) : null;
-      return { ok: true, dnsError };
-    });
+    const automatic = input.platform !== undefined && input.platform.prefix === undefined;
+    for (let attempt = 0; attempt < (automatic ? 4 : 1); attempt++) {
+      const domain = input.platform ? await resolvePlatformProxyDomain(ctx.user, input.platform.id,
+        input.platform.prefix ?? `hy2-${randomBytes(6).toString("hex")}`) : input.domain!;
+      const result = await withKeyedTaskLock(`https-proxy-domain:${domain}`, async () => {
+        if (!input.platform && (await platformDomains()).some(row => domain === row.domain || domain.endsWith("." + row.domain))) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "该域名属于平台公共域名范围，请使用公共域名模式。" });
+        }
+        if ((await proxyRows(`WHERE ${q("domain")} = ?`, [domain])).length ||
+            (await resources(`WHERE ${q("serverName")} = ?`, [domain], kind)).length) return null;
+        const resourceKey = randomBytes(16).toString("hex");
+        const fields = { ...shared, resourceKey, publicIp, serverName: domain, platformDomainId: input.platform?.id ?? null };
+        const created = Number(await insertAndGetId("hysteria_resources", fields));
+        try {
+          const dnsError = input.platform ? await provisionDNS({ ...fields, id: created, protocol: kind }, automatic) : null;
+          return { ok: true, dnsError };
+        } catch (error) {
+          if (!(error instanceof CloudflareDnsError && automatic && error.nameOccupied)) throw error;
+          // The DNS lookup proved another owner already holds this name. No record was written.
+          await executeRaw(`DELETE FROM ${q("hysteria_resources")} WHERE ${q("id")} = ?`, [created]);
+          return null;
+        }
+      });
+      if (result) return result;
+    }
+    throw new TRPCError({ code: "CONFLICT", message: automatic ? "未能分配可用的公共域名前缀，请重试。" : "该域名已归属另一项资源。" });
   })),
   retryDNS: provision.input(z.object({ id })).mutation(async ({ ctx, input }) => {
     const first = await ownedResource(input.id, ctx.user.id, "hysteria");

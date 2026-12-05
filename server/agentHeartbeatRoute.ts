@@ -1,4 +1,4 @@
-import { realityPresence } from "./realityService";
+import { realityPresence, recordRealityEnrollment } from "./realityService";
 import { proxyAgentPresence } from "./httpsProxyService";
 import { Router, Request, Response } from "express";
 import { isDatabaseBusyError } from "./databaseHealthState";
@@ -1479,7 +1479,9 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
       : undefined;
     const httpsProxy = req.secure && hasClocklessAgentAuth(req)
       ? await proxyAgentPresence(Number(host.id), req.body).catch(() => undefined) : undefined;
-    const reality = req.secure && hasClocklessAgentAuth(req)
+    const encryptedForwardingAuthorized = req.secure && hasClocklessAgentAuth(req);
+    recordRealityEnrollment(Number(host.id), encryptedForwardingAuthorized);
+    const reality = encryptedForwardingAuthorized
       ? await realityPresence(Number(host.id), req.body).catch(() => undefined) : undefined;
     res.json({
       ...presence, httpsProxy, reality, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
