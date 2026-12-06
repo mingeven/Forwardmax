@@ -400,7 +400,9 @@ try {
       protocol, resourceId: oldResource.id, name: "legacy QUIC", port: legacyPort,
       targetIP, targetPort: 15000,
     });
-    const occupied = () => Boolean(docker("exec", agent, "ss", "-H", "-4", "-lun", "sport = :" + legacyPort));
+    const hexPort = legacyPort.toString(16).toUpperCase().padStart(4, "0");
+    const occupied = () => docker("exec", agent, "cat", "/proc/net/udp").split("\n")
+      .some(line => line.trim().split(/\s+/)[1]?.endsWith(":" + hexPort));
     const desiredFile = "/var/lib/forwardx-agent/vless-reality/rules/" + oldRule.id + "/desired.json";
     await retry(() => assert.ok(occupied(), "old Agent did not open its HY2 UDP port"), 35, 650);
     assert.match(docker("exec", agent, "cat", desiredFile), /"state":"enabled"/);
