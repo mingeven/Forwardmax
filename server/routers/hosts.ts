@@ -1593,9 +1593,6 @@ export const hostsRouter = router({
         if (currentVersion && isAgentVersionAtLeast(currentVersion, targetVersion)) {
           return { success: true, pushed: false, alreadyLatest: true };
         }
-        if (await hasLegacyForwardingHost(host.id, false)) {
-          throw new Error("请先在端口转发页面撤销旧协议规则并等待 Agent 回执，再升级该节点。");
-        }
         appendPanelLog("info", `[AgentUpgrade] request host=${host.id} name=${host.name} current=${currentVersion || "-"} target=${targetVersion}`);
         await assertAgentReleaseAssetsReady(targetVersion);
         await db.requestHostAgentUpgrade(input.hostId, targetVersion);

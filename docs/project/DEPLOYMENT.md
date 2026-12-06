@@ -436,4 +436,4 @@ sudo bash "$FMX_TOOLS/scripts/forwardmax-delivery.sh" status
 
 ## v2.3.329 定向回滚候选
 
-含旧 VLESS + REALITY 或 Hysteria2 资源的安装，先保存升级前的主控、节点与 DNS 备份。主控先升级，按「链路管理 → 端口转发 → 旧协议清理」等待旧 Agent 回执后再升级节点。只使用候选 Release 对应的 `panel-release-upgrade.sh`、`SHA256SUMS` 与不可变镜像摘要。[旧规则迁移和回滚](TARGETED_ROLLBACK.md)
+含旧 VLESS + REALITY 或 Hysteria2 资源的安装，先保存升级前的主控、节点与 DNS 备份。主控先升级，按「链路管理 → 端口转发 → 旧版接入规则迁移」等待旧 Agent 回执后再升级节点。只使用候选 Release 对应的 `panel-release-upgrade.sh`、`SHA256SUMS` 与不可变镜像摘要。[旧规则迁移和回滚](TARGETED_ROLLBACK.md)

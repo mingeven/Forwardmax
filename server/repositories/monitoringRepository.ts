@@ -345,7 +345,14 @@ export async function getBalancingTelemetry(hostIds: number[], tunnelIds: number
 
 export async function getMonitoringSnapshot(view: "overview" | "hosts" | "rules" | "links" | "events", focus?: { hostId?: number; ruleId?: number; businessId?: number; linkId?: number }) {
   const data = await inventory();
-  const online = new Set(data.hosts.filter(isHostStatusOnline).map(host => host.id));
+  const detailedHost = view === "hosts" && focus?.hostId && !data.hosts.some(host => host.id === focus.hostId)
+    ? await db.getHostById(focus.hostId) : undefined;
+  const inventoryHosts = detailedHost ? [...data.hosts, {
+    id: Number(detailedHost.id), name: String(detailedHost.name), isOnline: detailedHost.isOnline,
+    lastHeartbeat: detailedHost.lastHeartbeat, agentVersion: detailedHost.agentVersion,
+    config: readMonitoringCapacity(detailedHost.monitoringConfig),
+  }] : data.hosts;
+  const online = new Set(inventoryHosts.filter(isHostStatusOnline).map(host => host.id));
   const rules = monitoredRules(data, online);
   const affectedRules = rules.filter(rule => (!focus?.hostId || [ ...rule.entryIds, ...rule.exitIds, ...rule.relayIds ].includes(focus.hostId))
     && (!focus?.linkId || rule.tunnelIds.includes(focus.linkId))
@@ -365,7 +372,7 @@ export async function getMonitoringSnapshot(view: "overview" | "hosts" | "rules"
   const persisted = hostDetails ? await metadataCache.get(focus?.hostId ? `host-rate:${focus.hostId}` : "host-rate", { ttlMs: 12_000 },
     () => db.getLatestHostMetricRows(focus?.hostId ? [focus.hostId] : data.hosts.slice(0, 256).map(host => host.id))) : [];
   const metrics = new Map(persisted.flatMap(metric => metric ? [[Number(metric.hostId), metric] as const] : []));
-  const hosts = data.hosts.map(host => {
+  const hosts = inventoryHosts.map(host => {
     const network = readHostBandwidth(host.id, host.config, online.has(host.id), metrics.get(host.id));
     const { live, isOnline, ...bandwidth } = network;
     return {

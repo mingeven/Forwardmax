@@ -1073,7 +1073,7 @@ jobs:
               input="$RUNNER_TEMP/stability/stability-amd64"
               grep -F 'PASS: multi-ingress host, scoped rules, alias clipboard' "$input/browser.txt"
               cp "$input"/{browser.txt,panel-tests.txt,multi-ingress-host.png,host-network-diagnostics.png,scoped-port-rules.png,monitoring-hosts.png,monitoring-host-detail.png} "$assets/"
-              cp "$RUNNER_TEMP/https-proxy-phase01/https-proxy-acceptance.jsonl" "$assets/"
+              cp "$RUNNER_TEMP/https-proxy-phase01/"{https-proxy-acceptance.jsonl,gost-transparent.txt,https-proxy-details.png,v2rayn-import.png} "$assets/"
               cp "$RUNNER_TEMP/native-operations/native-operations.jsonl" "$assets/"
               cp scripts/panel-release-upgrade.sh "$assets/"
               ;;

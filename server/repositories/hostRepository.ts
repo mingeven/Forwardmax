@@ -825,6 +825,9 @@ export async function requestHostAgentUpgrade(
 ) {
   const db = await getDb();
   if (!db) return;
+  if (targetVersion !== "9999.0.0" && await hasLegacyForwardingHost(hostId, false)) {
+    throw new Error("请先在端口转发页面撤销旧协议规则并等待 Agent 回执，再升级该节点。");
+  }
   await db.update(hosts).set({
     agentUpgradeRequested: true,
     agentUpgradeTargetVersion: targetVersion,

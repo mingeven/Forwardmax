@@ -60,7 +60,10 @@ try {
     const service = startXray({
       inbounds: [{ listen: address, port: landing, protocol, settings: protocol === "shadowsocks"
         ? { method, password, network: "tcp" } : { clients: [{ id }] } }],
-      outbounds: [{ protocol: "freedom" }],
+      // The installed Xray denies loopback by default. Allow just this isolated origin.
+      outbounds: [{ protocol: "freedom", settings: { finalRules: [
+        { action: "allow", network: "tcp", ip: ["127.0.0.1/32"], port: String(origin) },
+      ] } }],
     });
     await available(service, landing);
     const relay = start(gost, ["-L", `tcp://${address}:${listener}/${address}:${landing}`]);

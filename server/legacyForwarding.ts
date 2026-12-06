@@ -11,8 +11,8 @@ const key = z.string().regex(/^[a-f0-9]{32}$/);
 const acknowledgement = z.object({ id: key, revision: z.number().int().positive(), phase: z.string() });
 const ruleTable = (protocol: Protocol) => q(protocol + "_rules");
 const resourceTable = (protocol: Protocol) => q(protocol + "_resources");
-const outstanding = `${q("retiredAt")} IS NULL`;
-const hostWhere = `${q("hostId")} = ?`;
+const outstanding = () => `${q("retiredAt")} IS NULL`;
+const hostWhere = () => `${q("hostId")} = ?`;
 
 type LegacyRule = { ruleKey: string; hostId: number; name: string; revision: number; state: string; retiredAt: number | null; port: number; hopPorts?: number };
 type LegacyResource = { id: number; hostId: number; name: string; serverName: string; platformDomainId?: number; publicIp?: string; resourceKey?: string; dnsRecordId?: string };
@@ -26,8 +26,8 @@ async function legacyRules(protocol: Protocol, where: string, args: unknown[]) {
 export async function legacyForwardingStatus() {
   const rows = await Promise.all(legacyProtocols.map(async protocol => {
     const [rules, resources] = await Promise.all([
-      legacyRules(protocol, outstanding, []),
-      queryRaw<LegacyResource>(`SELECT id, ${q("hostId")}, name, ${q("serverName")} FROM ${resourceTable(protocol)} WHERE ${outstanding}`, []),
+      legacyRules(protocol, outstanding(), []),
+      queryRaw<LegacyResource>(`SELECT id, ${q("hostId")}, name, ${q("serverName")} FROM ${resourceTable(protocol)} WHERE ${outstanding()}`, []),
     ]);
     return {
       rules: rules.map(({ ruleKey, hostId, name, state, port, hopPorts }) => ({ protocol, ruleKey, hostId, name, state, port, hopPorts })),
@@ -39,10 +39,10 @@ export async function legacyForwardingStatus() {
 
 export async function hasLegacyForwardingHost(hostId: number, includeResources = true) {
   for (const protocol of legacyProtocols) {
-    const [rule] = await queryRaw(`SELECT id FROM ${ruleTable(protocol)} WHERE ${hostWhere} AND ${outstanding} LIMIT 1`, [hostId]);
+    const [rule] = await queryRaw(`SELECT id FROM ${ruleTable(protocol)} WHERE ${hostWhere()} AND ${outstanding()} LIMIT 1`, [hostId]);
     if (rule) return true;
     if (includeResources) {
-      const [resource] = await queryRaw(`SELECT id FROM ${resourceTable(protocol)} WHERE ${hostWhere} AND ${outstanding} LIMIT 1`, [hostId]);
+      const [resource] = await queryRaw(`SELECT id FROM ${resourceTable(protocol)} WHERE ${hostWhere()} AND ${outstanding()} LIMIT 1`, [hostId]);
       if (resource) return true;
     }
   }
@@ -50,27 +50,27 @@ export async function hasLegacyForwardingHost(hostId: number, includeResources =
 }
 
 export async function legacyHysteriaDomainExists(domain: string) {
-  const [row] = await queryRaw(`SELECT id FROM ${resourceTable("hysteria")} WHERE ${q("serverName")} = ? AND ${outstanding} LIMIT 1`, [domain]);
+  const [row] = await queryRaw(`SELECT id FROM ${resourceTable("hysteria")} WHERE ${q("serverName")} = ? AND ${outstanding()} LIMIT 1`, [domain]);
   return Boolean(row);
 }
 
 export async function retireLegacyRule(protocol: Protocol, id: string) {
-  const where = `${q("ruleKey")} = ? AND ${outstanding}`;
+  const where = `${q("ruleKey")} = ? AND ${outstanding()}`;
   await executeRaw(`UPDATE ${ruleTable(protocol)} SET ${q("state")} = 'delete', ${q("revision")} = ${q("revision")} + 1
     WHERE ${where} AND ${q("state")} <> 'delete'`, [id]);
 }
 
 export async function retireLegacyResource(protocol: Protocol, id: number) {
   const table = resourceTable(protocol);
-  const load = async () => (await queryRaw<LegacyResource>(`SELECT * FROM ${table} WHERE id = ? AND ${outstanding}`, [id]))[0];
+  const load = async () => (await queryRaw<LegacyResource>(`SELECT * FROM ${table} WHERE id = ? AND ${outstanding()}`, [id]))[0];
   const first = await load();
   if (!first) return;
   await withKeyedTaskLock(`https-proxy-host:${first.hostId}`, async () => {
     const node = await load();
     if (!node) return;
-    const [rule] = await queryRaw(`SELECT id FROM ${ruleTable(protocol)} WHERE ${q("resourceId")} = ? AND ${outstanding} LIMIT 1`, [id]);
+    const [rule] = await queryRaw(`SELECT id FROM ${ruleTable(protocol)} WHERE ${q("resourceId")} = ? AND ${outstanding()} LIMIT 1`, [id]);
     if (rule) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "请先等待关联规则收到 Agent 撤销回执。" });
-    const archive = () => executeRaw(`UPDATE ${table} SET ${q("retiredAt")} = ? WHERE id = ? AND ${outstanding}`, [Date.now(), id]);
+    const archive = () => executeRaw(`UPDATE ${table} SET ${q("retiredAt")} = ? WHERE id = ? AND ${outstanding()}`, [Date.now(), id]);
     if (protocol === "hysteria" && node.platformDomainId) {
       await withKeyedTaskLock(`https-proxy-domain:${node.serverName}`, async () => {
         if (!node.resourceKey || !node.publicIp) throw new TRPCError({ code: "CONFLICT", message: "旧 DNS 记录缺少归属信息，请核对旧备份。" });
@@ -91,15 +91,15 @@ export async function legacyRetirementPresence(hostId: number, body: { realityVe
   const forget: string[] = [];
   for (const protocol of legacyProtocols) {
     if (protocol === "hysteria" && body.hysteriaVersion !== 1) continue;
-    const where = `${hostWhere} AND ${q("state")} = 'delete'`;
+    const where = `${hostWhere()} AND ${q("state")} = 'delete'`;
     const reportedKeys = [...reported.keys()];
     const archiveFilter = reportedKeys.length ? ` OR ${q("ruleKey")} IN (${reportedKeys.map(() => "?").join(",")})` : "";
-    for (const node of await legacyRules(protocol, `${where} AND (${outstanding}${archiveFilter})`, [hostId, ...reportedKeys])) {
+    for (const node of await legacyRules(protocol, `${where} AND (${outstanding()}${archiveFilter})`, [hostId, ...reportedKeys])) {
       const report = reported.get(node.ruleKey);
       const revision = Number(node.revision);
       if (report?.phase === "deleted" && report.revision === revision) {
         if (node.retiredAt === null) await executeRaw(`UPDATE ${ruleTable(protocol)} SET ${q("retiredAt")} = ? WHERE
-          ${where} AND ${q("ruleKey")} = ? AND ${q("revision")} = ? AND ${outstanding}`, [Date.now(), hostId, node.ruleKey, revision]);
+          ${where} AND ${q("ruleKey")} = ? AND ${q("revision")} = ? AND ${outstanding()}`, [Date.now(), hostId, node.ruleKey, revision]);
         forget.push(node.ruleKey);
       } else if (node.retiredAt === null && rules.length < 32) {
         rules.push({ id: node.ruleKey, revision, state: "delete" });
