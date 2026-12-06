@@ -1,12 +1,13 @@
-export const APP_VERSION = "2.3.328";
+export const APP_VERSION = "2.3.329";
 export const ANDROID_APP_VERSION = "2.4.22";
 export const IOS_APP_VERSION = "2.4.22";
-export const ANDROID_APK_RELEASE_VERSION = "2.3.328";
-export const AGENT_VERSION = "2.2.229";
+export const ANDROID_APK_RELEASE_VERSION = "2.3.329";
+export const AGENT_VERSION = "2.2.230";
 
 export const PANEL_AGENT_COMPATIBILITY_LIMIT = 5;
 export const PANEL_AGENT_COMPATIBILITY = [
   { panelVersion: APP_VERSION, agentVersion: AGENT_VERSION },
+  { panelVersion: "2.3.328", agentVersion: "2.2.229" },
   { panelVersion: "2.3.327", agentVersion: "2.2.228" },
   { panelVersion: "2.3.326", agentVersion: "2.2.228" },
   { panelVersion: "2.3.324", agentVersion: "2.2.226" },

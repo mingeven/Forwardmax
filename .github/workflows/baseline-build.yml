@@ -20,9 +20,7 @@ on:
       - "feature/https-proxy-v2rayn"
       - "feature/https-proxy-phase02"
       - "release/final-stabilization"
-      - "feature/vless-reality-forwarding"
-      - "feature/hysteria2-forwarding"
-      - "fix/encrypted-forwarding-experience"
+      - "fix/targeted-rollback-stability"
       - "release/autonomy-*"
       - "release/phase-03-1-*"
       - "release/phase-04-*"
@@ -85,7 +83,7 @@ jobs:
           [[ "$CONFIRMED_SHA" =~ ^[0-9a-f]{40}$ && "$CONFIRMED_SHA" == "$GITHUB_SHA" ]]
 
       - name: Validate lab installer and Compose exposure
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization' && github.ref_name != 'feature/vless-reality-forwarding' && github.ref_name != 'feature/hysteria2-forwarding' && github.ref_name != 'fix/encrypted-forwarding-experience'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization'
         env:
           DOMAIN: panel.example.com
           BIND_IPV4: 192.0.2.10
@@ -191,11 +189,11 @@ jobs:
           curl --max-time 5 --fail --silent --show-error "http://$address/" > /dev/null
 
       - name: Verify panel and Agent enrollment with no external network
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization' && github.ref_name != 'feature/vless-reality-forwarding' && github.ref_name != 'feature/hysteria2-forwarding' && github.ref_name != 'fix/encrypted-forwarding-experience'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization'
         run: bash scripts/test-autonomous-panel.sh forwardmax:ci
 
       - name: Verify measured bandwidth on an isolated TCP stream
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization' && github.ref_name != 'feature/vless-reality-forwarding' && github.ref_name != 'feature/hysteria2-forwarding' && github.ref_name != 'fix/encrypted-forwarding-experience'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization'
         run: |
           set -euo pipefail
           instance="$(docker run -d --network none --memory 1g --cpus 2 -e DATABASE_TYPE=sqlite forwardmax:ci)"
@@ -208,139 +206,76 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization' && github.ref_name != 'feature/vless-reality-forwarding' && github.ref_name != 'feature/hysteria2-forwarding' && github.ref_name != 'fix/encrypted-forwarding-experience'
+        if: always() && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization'
         with:
           name: monitoring-live-${{ matrix.arch }}
           path: ${{ runner.temp }}/monitoring-live-${{ matrix.arch }}.jsonl
           if-no-files-found: ignore
 
       - name: Verify shared proxy and Compose isolation
-        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization' && github.ref_name != 'feature/vless-reality-forwarding' && github.ref_name != 'feature/hysteria2-forwarding' && github.ref_name != 'fix/encrypted-forwarding-experience'
+        if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization'
         run: bash scripts/test-lab-shared-compose.sh forwardmax:ci
 
       - uses: actions/setup-go@v5
-        if: (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience'))
+        if: github.ref_name == 'fix/targeted-rollback-stability'
         with:
           go-version: "1.24.13"
-          cache-dependency-path: agent/go.sum
+          cache-dependency-path: |
+            agent/go.sum
+            forwardx-fxp/go.sum
 
-      - name: Verify native Xray delivery and fixed TCP forwarding
-        if: (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience'))
+      - name: Verify native GOST, FXP and authenticated Agent compatibility
+        if: github.ref_name == 'fix/targeted-rollback-stability'
         run: |
           set -euo pipefail
-          evidence="$RUNNER_TEMP/reality-$ARCH"
+          evidence="$RUNNER_TEMP/stability-$ARCH"
           mkdir -p "$evidence"
           container="$(docker create forwardmax:ci)"
           trap 'docker rm -v "$container" >/dev/null' EXIT
-          version="$(sed -nE 's/^export const REALITY_XRAY_VERSION = "([^"]+)".*/\1/p' shared/reality.ts)"
-          runtime="$RUNNER_TEMP/xray"
-          docker cp "$container:/app/dist/agent/v$version/forwardmax-xray-linux-$ARCH" "$runtime"
-          chmod u+x "$runtime"
-          "$runtime" version | sed -n '1p' | tee "$evidence/runtime.txt"
-          grep -F "linux/$ARCH)" "$evidence/runtime.txt"
-          if [[ ( "$GITHUB_REF_NAME" == feature/hysteria2-forwarding || "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ) ]]; then
-            hy_version="$(sed -nE 's/^export const HYSTERIA_VERSION = "([^"]+)".*/\1/p' shared/reality.ts)"
-            export FORWARDMAX_TEST_HYSTERIA="$RUNNER_TEMP/hysteria"
-            export FORWARDMAX_TEST_HYSTERIA_INSTALL=1
-            docker cp "$container:/app/dist/agent/v$hy_version/forwardmax-hysteria-linux-$ARCH" "$FORWARDMAX_TEST_HYSTERIA"
-            chmod u+x "$FORWARDMAX_TEST_HYSTERIA"
-            "$FORWARDMAX_TEST_HYSTERIA" version | tee "$evidence/hysteria-runtime.txt"
-            grep -Fx $'Version:\tv'"$hy_version" "$evidence/hysteria-runtime.txt"
-            grep -Fx $'Platform:\tlinux' "$evidence/hysteria-runtime.txt"
-            grep -Fx $'Architecture:\t'"$ARCH" "$evidence/hysteria-runtime.txt"
-          fi
-          printf 'source=%s\n' "$GITHUB_SHA" > "$evidence/qualification.txt"
-          if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
-            export FORWARDMAX_TEST_GOST="$RUNNER_TEMP/forwardx-runtime"
-            docker cp "$container:/app/dist/agent/forwardx-runtime-linux-$ARCH" "$FORWARDMAX_TEST_GOST"
-            chmod u+x "$FORWARDMAX_TEST_GOST"
-          fi
-          (cd agent && FORWARDMAX_TEST_XRAY="$runtime" FORWARDMAX_TEST_XRAY_INSTALL=1 go test -v -count=1 ./reality ./httpsproxy) |
-            tee -a "$evidence/qualification.txt"
-          grep -F -- '--- PASS: TestNativeLandingProtocols' "$evidence/qualification.txt"
-          grep -F -- '--- PASS: TestNativeRealityFixedTarget' "$evidence/qualification.txt"
-          grep -F -- '--- PASS: TestNativeComponentInstallAndReuse' "$evidence/qualification.txt"
-          if [[ ( "$GITHUB_REF_NAME" == feature/hysteria2-forwarding || "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ) ]]; then
-            grep -F -- '--- PASS: TestNativeHysteriaInstallAndReuse' "$evidence/qualification.txt"
-            grep -F -- '--- PASS: TestNativeHysteriaFixedTCP' "$evidence/qualification.txt"
-            grep -F -- '--- PASS: TestNativeHysteriaLandingProtocols' "$evidence/qualification.txt"
-          fi
-          if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
-            grep -F -- '--- PASS: TestNativeHysteriaHopping' "$evidence/qualification.txt"
-            grep -F -- '--- PASS: TestPrivateHysteriaCertificateRenewal' "$evidence/qualification.txt"
-            grep -F -- '--- PASS: TestIngressTLSChecksIdentity' "$evidence/qualification.txt"
-            grep -F -- '--- PASS: TestNativeGOSTUDPRegression' "$evidence/qualification.txt"
-            grep -F -- '--- PASS: TestNativeGOSTMultiIngressIPv4' "$evidence/qualification.txt"
-            if [[ "$ARCH" == amd64 ]]; then
-              (cd agent && go test -c -o "$RUNNER_TEMP/network-diagnostics.test" .)
-              ns="fmx-diag-$GITHUB_RUN_ID"
-              trap 'sudo ip netns del "$ns" || true' EXIT
-              sudo ip netns add "$ns"
-              sudo ip -n "$ns" link set lo up
-              sudo ip -n "$ns" link add fmx-uplink type veth peer name fmx-peer
-              sudo ip -n "$ns" link add fmx-down type veth peer name fmx-unused
-              sudo ip -n "$ns" address add 198.18.10.2/24 dev fmx-uplink
-              sudo ip -n "$ns" link set fmx-uplink up
-              sudo ip -n "$ns" link set fmx-peer up
-              sudo ip -n "$ns" route add default via 198.18.10.1 dev fmx-uplink
-              sudo ip -n "$ns" route add 198.18.10.0/24 dev fmx-uplink table 200
-              sudo ip -n "$ns" rule add from 198.18.10.2 lookup 200
-              sudo ip netns exec "$ns" env FORWARDMAX_DIAGNOSTIC_NAMESPACE=1 "$RUNNER_TEMP/network-diagnostics.test" -test.v -test.run '^TestNativeNetworkDiagnosticsNamespace$' |
-                tee "$evidence/network-diagnostics.txt"
-              grep -F -- '--- PASS: TestNativeNetworkDiagnosticsNamespace' "$evidence/network-diagnostics.txt"
-              sudo ip netns del "$ns"
-              trap - EXIT
-            fi
-            grep -F 'unrelated native GOST TCP stream remained intact' "$evidence/qualification.txt"
-            export FORWARDMAX_TEST_REALITY_PRESETS="$GITHUB_WORKSPACE/server/reality-presets.json"
-            (cd agent && go test -count=1 -v -run '^TestIngressPublicRealityPresets$' ./reality) | tee "$evidence/preset-probes.txt"
-            grep -F -- '--- PASS: TestIngressPublicRealityPresets' "$evidence/preset-probes.txt"
-            (cd forwardx-fxp && go test -count=1 -v -run 'TestControlledFXPAddsRulesWithoutDisconnectingTCPOrUDPSessions|TestV3TCPExitRoutesRealTarget|TestV3FallbackToHealthyExitStillWorks|TestIsolatedTCPExit' .) |
-              tee "$evidence/fxp-regression.txt"
-            grep -F -- '--- PASS: TestControlledFXPAddsRulesWithoutDisconnectingTCPOrUDPSessions' "$evidence/fxp-regression.txt"
-          fi
+          export FORWARDMAX_TEST_GOST="$RUNNER_TEMP/forwardx-runtime"
+          docker cp "$container:/app/dist/agent/forwardx-runtime-linux-$ARCH" "$FORWARDMAX_TEST_GOST"
+          export FORWARDX_TEST_GOST_BINARY="$FORWARDMAX_TEST_GOST"
+          chmod u+x "$FORWARDMAX_TEST_GOST"
+          export FORWARDX_TEST_GOST_BINARY="$FORWARDMAX_TEST_GOST"
+          printf 'source=%s\n' "$GITHUB_SHA" > "$evidence/native.txt"
+          (cd agent && go test -v -count=1 ./httpsproxy && go test -v -count=1 -run 'Test(NativeGOSTMultiIngressIPv4|GostRealRuntimeAddAndPortConflictPreserveEstablishedConnections|LegacyForwarding|.*AuthProof|.*ManagementProxy)' .) |
+            tee -a "$evidence/native.txt"
+          grep -F -- '--- PASS: TestNativeGOSTMultiIngressIPv4' "$evidence/native.txt"
+          grep -F -- '--- PASS: TestGostRealRuntimeAddAndPortConflictPreserveEstablishedConnections' "$evidence/native.txt"
+          (cd forwardx-fxp && go test -count=1 -v .) | tee "$evidence/fxp.txt"
+          bash scripts/test-native-network-diagnostics.sh "$RUNNER_TEMP" | tee "$evidence/network-diagnostics.txt"
 
       - uses: pnpm/action-setup@v4
-        if: (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience')) && matrix.arch == 'amd64'
+        if: github.ref_name == 'fix/targeted-rollback-stability' && matrix.arch == 'amd64'
         with:
           version: "10.28.1"
-
       - uses: actions/setup-node@v4
-        if: (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience')) && matrix.arch == 'amd64'
+        if: github.ref_name == 'fix/targeted-rollback-stability' && matrix.arch == 'amd64'
         with:
           node-version: "22"
           cache: pnpm
-
-      - name: Verify REALITY panel authorization, typing and browser layout
-        if: (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience')) && matrix.arch == 'amd64'
+      - name: Verify migration, monitoring and port management in Chromium
+        if: github.ref_name == 'fix/targeted-rollback-stability' && matrix.arch == 'amd64'
         run: |
           set -euo pipefail
-          evidence="$RUNNER_TEMP/reality-$ARCH"
+          evidence="$RUNNER_TEMP/stability-$ARCH"
           pnpm install --frozen-lockfile
           pnpm exec tsc --noEmit --incremental false
-          node --import tsx --test server/reality.test.ts server/encryptedForwardingExperience.test.ts server/hostNetworkDiagnostics.test.ts server/portEntryGroup.test.ts server/httpsProxyPhase02.test.ts client/src/help/manual.test.ts | tee "$evidence/panel-tests.txt"
+          node --import tsx --test server/{legacyForwarding,portEntryGroup,hostNetworkDiagnostics,httpsProxyPhase02,agentInstallScripts,agentDiscovery,monitoringLive}.test.ts client/src/help/manual.test.ts | tee "$evidence/panel-tests.txt"
           if [[ -z "$(fc-list :lang=zh | sed -n '1p')" ]]; then
             sudo apt-get update --error-on=any
             sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           fi
-          if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
-            export FORWARDMAX_BROWSER_ENCRYPTED_UX=1 FORWARDMAX_BROWSER_MULTI_INGRESS=1
-          elif [[ "$GITHUB_REF_NAME" == feature/hysteria2-forwarding ]]; then
-            export FORWARDMAX_BROWSER_HYSTERIA=1
-          else
-            export FORWARDMAX_BROWSER_REALITY=1
-          fi
-          timeout 2m node scripts/test-panel-help.mjs forwardmax:ci "$evidence" | tee "$evidence/browser.txt"
-
+          FORWARDMAX_BROWSER_MULTI_INGRESS=1 timeout 2m node scripts/test-panel-help.mjs forwardmax:ci "$evidence" | tee "$evidence/browser.txt"
       - uses: actions/upload-artifact@v4
-        if: always() && (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience'))
+        if: always() && github.ref_name == 'fix/targeted-rollback-stability'
         with:
-          name: reality-${{ matrix.arch }}
-          path: ${{ runner.temp }}/reality-${{ matrix.arch }}
-          if-no-files-found: ignore
+          name: stability-${{ matrix.arch }}
+          path: ${{ runner.temp }}/stability-${{ matrix.arch }}/
+          if-no-files-found: warn
 
       - name: Generate SPDX inventory
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience'))) || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-'))))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-'))))) && github.repository == 'mingeven/Forwardmax'
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
           image: forwardmax:ci
@@ -350,7 +285,7 @@ jobs:
           upload-release-assets: false
 
       - name: Save the tested image
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience'))) || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         working-directory: ${{ runner.temp }}
         run: |
           docker save --output "$ARCH.tar" forwardmax:ci
@@ -361,7 +296,7 @@ jobs:
              version: .Config.Labels["org.opencontainers.image.version"]}' > "$ARCH.identity.json"
 
       - uses: actions/upload-artifact@v4
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience'))) || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         with:
           name: tested-image-${{ matrix.arch }}
           path: |
@@ -373,7 +308,7 @@ jobs:
           retention-days: ${{ github.ref_name == 'feature/phase-06-delivery' && '30' || github.ref_name == 'fix/exit-qualification' && '7' || '2' }}
 
   compatibility:
-    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'feature/exit-smart-balancing' || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability'))) && github.repository == 'mingeven/Forwardmax'
+    if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'fix/targeted-rollback-stability' || github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'feature/exit-smart-balancing' || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability'))) && github.repository == 'mingeven/Forwardmax'
     uses: ./.github/workflows/linux-compatibility.yml
 
   phase031:
@@ -710,7 +645,7 @@ jobs:
           retention-days: 30
 
   simplified-operations:
-    if: github.event_name == 'push' && (github.ref_name == 'release/simplified-operations' || github.ref_name == 'release/final-stabilization') && github.repository == 'mingeven/Forwardmax'
+    if: github.event_name == 'push' && (github.ref_name == 'fix/targeted-rollback-stability' || github.ref_name == 'release/simplified-operations' || github.ref_name == 'release/final-stabilization') && github.repository == 'mingeven/Forwardmax'
     needs: container
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -749,6 +684,11 @@ jobs:
             unset FORWARDMAX_PREVIOUS_IMAGE
             bash scripts/test-phase06-delivery.sh
             node --import tsx --test server/httpsProxyPhase02.test.ts server/hostRenewalCost.test.ts server/smtpTransport.test.ts server/emailReminders.test.ts
+          elif [[ "$GITHUB_REF_NAME" == fix/targeted-rollback-stability ]]; then
+            export FORWARDMAX_PREVIOUS_IMAGE=ghcr.io/mingeven/forwardmax@sha256:8440d4bd6d4e1229fe738e79306f613234b1764f6c699b602304837e498f5b1c
+            export FORWARDMAX_PREVIOUS_VERSION=2.3.323
+            export FORWARDMAX_PREVIOUS_SOURCE=9db5a3c5d91d18c6e21c78e2036b4e708fae80c3
+            docker pull "$FORWARDMAX_PREVIOUS_IMAGE"
           else
             docker pull "$FORWARDMAX_PREVIOUS_IMAGE"
           fi
@@ -762,7 +702,7 @@ jobs:
           retention-days: 30
 
   https-proxy-phase01:
-    if: github.event_name == 'push' && (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') && github.repository == 'mingeven/Forwardmax'
+    if: github.event_name == 'push' && (github.ref_name == 'fix/targeted-rollback-stability' || github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') && github.repository == 'mingeven/Forwardmax'
     needs: container
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -798,7 +738,7 @@ jobs:
             sudo apt-get update --error-on=any
             sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           fi
-          if [[ "$GITHUB_REF_NAME" == feature/https-proxy-v2rayn ]]; then
+          if [[ "$GITHUB_REF_NAME" == feature/https-proxy-v2rayn || "$GITHUB_REF_NAME" == fix/targeted-rollback-stability ]]; then
             sudo apt-get update --error-on=any
             sudo apt-get install -y --no-install-recommends xvfb xauth xclip xdotool imagemagick tesseract-ocr
             setup="$RUNNER_TEMP/v2rayn-desktop"
@@ -814,8 +754,20 @@ jobs:
             export FORWARDMAX_V2RAYN_BINARY
             # This isolated fixture address exists only on the CI bridge.
             printf '11.77.31.21 sg01.proxy.fixture.example\n' | sudo tee -a /etc/hosts >/dev/null
+            if [[ "$GITHUB_REF_NAME" == fix/targeted-rollback-stability ]]; then
+              export FORWARDMAX_HTTPS_PROXY_PHASE02=1 FORWARDMAX_FINAL_ACCEPTANCE=1
+              export FORWARDMAX_RETIRE_PREVIOUS=ghcr.io/mingeven/forwardmax@sha256:b6fb836726d88fa3c894e1c85ce9ad8f13191bd2b46f5d1d100aee190d541619
+              docker pull "$FORWARDMAX_RETIRE_PREVIOUS"
+              xray="$(find "$setup" -type f -name xray -print -quit)"
+              test -x "$xray"
+              container="$(docker create forwardmax:ci)"
+              docker cp "$container:/app/dist/agent/forwardx-runtime-linux-amd64" "$setup/gost"
+              docker rm -v "$container"
+              chmod u+x "$setup/gost"
+              timeout 30s node scripts/test-gost-transparent.mjs "$xray" "$setup/gost" | tee "$evidence/gost-transparent.txt"
+            fi
             xvfb-run -a -s '-screen 0 1600x1050x24' timeout 6m node scripts/test-https-proxy-phase01.mjs forwardmax:ci "$evidence" "$GITHUB_SHA"
-          elif [[ "$GITHUB_REF_NAME" == release/final-stabilization ]]; then
+          elif [[ "$GITHUB_REF_NAME" == release/final-stabilization || "$GITHUB_REF_NAME" == fix/targeted-rollback-stability ]]; then
             FORWARDMAX_HTTPS_PROXY_PHASE02=1 FORWARDMAX_FINAL_ACCEPTANCE=1 timeout 5m node scripts/test-https-proxy-phase01.mjs forwardmax:ci "$evidence" "$GITHUB_SHA"
           elif [[ "$GITHUB_REF_NAME" == feature/https-proxy-phase02 ]]; then
             FORWARDMAX_HTTPS_PROXY_PHASE02=1 timeout 5m node scripts/test-https-proxy-phase01.mjs forwardmax:ci "$evidence" "$GITHUB_SHA"
@@ -830,9 +782,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  database-stability:
+    if: github.ref_name == 'fix/targeted-rollback-stability'
+    uses: ./.github/workflows/monitoring-database.yml
+
   publish:
     if: >-
-      always() && needs.container.result == 'success' && ((github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience')) || needs.compatibility.result == 'success' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization')) &&
+      always() && needs.container.result == 'success' && (needs.compatibility.result == 'success' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization')) &&
       github.repository == 'mingeven/Forwardmax' &&
       ((github.event_name == 'push' && github.ref_name == 'feature/phase-06-delivery' &&
       needs.phase06-checks.result == 'success' && needs.phase06-artifacts.result == 'success' && needs.phase06-l3.result == 'success') ||
@@ -841,12 +797,12 @@ jobs:
       (github.event_name == 'push' && github.ref_name == 'release/panel-help' && needs.panel-help.result == 'success') ||
       (github.event_name == 'push' && github.ref_name == 'release/simplified-operations' && needs.simplified-operations.result == 'success' && needs.panel-help.result == 'success') ||
       (github.event_name == 'push' && (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') && needs.https-proxy-phase01.result == 'success' && (github.ref_name != 'release/final-stabilization' || needs.simplified-operations.result == 'success')) ||
-      (github.event_name == 'push' && (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience'))) ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name != 'feature/vless-reality-forwarding' && github.ref_name != 'feature/hysteria2-forwarding' && github.ref_name != 'fix/encrypted-forwarding-experience' && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization') ||
+      (github.event_name == 'push' && github.ref_name == 'fix/targeted-rollback-stability' && needs.database-stability.result == 'success' && needs.https-proxy-phase01.result == 'success' && needs.simplified-operations.result == 'success') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name != 'fix/targeted-rollback-stability' && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization') ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))
-    needs: [container, compatibility, phase031, phase06-checks, phase06-artifacts, phase06-l3, production-exit-checks, panel-help, simplified-operations, https-proxy-phase01]
+    needs: [container, compatibility, phase031, phase06-checks, phase06-artifacts, phase06-l3, production-exit-checks, panel-help, simplified-operations, https-proxy-phase01, database-stability]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -864,7 +820,7 @@ jobs:
 
       - name: Require human release clearance after Phase 06 qualification
         run: |
-          if [[ -e deploy/phase06-release-hold && "$GITHUB_REF" != refs/heads/feature/phase-06-delivery && "$GITHUB_REF" != refs/heads/release/production-exit && "$GITHUB_REF" != refs/heads/release/panel-help && "$GITHUB_REF" != refs/heads/release/simplified-operations && "$GITHUB_REF" != refs/heads/feature/https-proxy-phase01 && "$GITHUB_REF" != refs/heads/feature/https-proxy-v2rayn && "$GITHUB_REF" != refs/heads/feature/https-proxy-phase02 && "$GITHUB_REF" != refs/heads/release/final-stabilization && "$GITHUB_REF" != refs/heads/feature/vless-reality-forwarding && "$GITHUB_REF" != refs/heads/feature/hysteria2-forwarding && "$GITHUB_REF" != refs/heads/fix/encrypted-forwarding-experience ]]; then
+          if [[ -e deploy/phase06-release-hold && "$GITHUB_REF" != refs/heads/feature/phase-06-delivery && "$GITHUB_REF" != refs/heads/release/production-exit && "$GITHUB_REF" != refs/heads/release/panel-help && "$GITHUB_REF" != refs/heads/release/simplified-operations && "$GITHUB_REF" != refs/heads/feature/https-proxy-phase01 && "$GITHUB_REF" != refs/heads/feature/https-proxy-v2rayn && "$GITHUB_REF" != refs/heads/feature/https-proxy-phase02 && "$GITHUB_REF" != refs/heads/release/final-stabilization && "$GITHUB_REF" != refs/heads/fix/targeted-rollback-stability ]]; then
             cat deploy/phase06-release-hold >&2
             exit 1
           fi
@@ -940,22 +896,36 @@ jobs:
           path: ${{ runner.temp }}/panel-help
 
       - uses: actions/download-artifact@v4
-        if: github.ref_name == 'release/simplified-operations' || github.ref_name == 'release/final-stabilization'
+        if: github.ref_name == 'release/simplified-operations' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability'
         with:
           name: native-operations
           path: ${{ runner.temp }}/native-operations
 
       - uses: actions/download-artifact@v4
-        if: (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization')
+        if: (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability')
         with:
           name: https-proxy-phase01
           path: ${{ runner.temp }}/https-proxy-phase01
 
       - uses: actions/download-artifact@v4
-        if: (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience'))
+        if: github.ref_name == 'fix/targeted-rollback-stability'
         with:
-          pattern: reality-*
-          path: ${{ runner.temp }}/reality
+          pattern: stability-*
+          path: ${{ runner.temp }}/stability
+
+      - name: Verify exact-source retirement and transparent forwarding evidence
+        if: github.ref_name == 'fix/targeted-rollback-stability'
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/https-proxy-phase01"
+          jq -es --arg source "$GITHUB_SHA" '
+            all(.[]; .source == $source)
+            and any(.[]; .check == "v23328-old-agent-authenticated-retirement-preserved-gost-and-https")
+            and any(.[]; .check == "v2rayn-7.25.6-clipboard-import-and-real-ipv4-tls")
+            and any(.[]; .check == "final-https-proxy-stabilization-pass")
+          ' "$evidence/https-proxy-acceptance.jsonl"
+          grep -F 'PASS: native shadowsocks' "$evidence/gost-transparent.txt"
+          grep -F 'PASS: native vmess' "$evidence/gost-transparent.txt"
 
       - uses: docker/login-action@v3
         with:
@@ -1010,7 +980,7 @@ jobs:
           printf 'Source commit: `%s`\n\nDeployment reference: `%s`\n' "$GITHUB_SHA" "$ref" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare verified release assets and corresponding source
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience'))) || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
@@ -1090,42 +1060,21 @@ jobs:
               done
               cp scripts/panel-release-upgrade.sh "$assets/"
               ;;
-            "feature/vless-reality-forwarding"|"feature/hysteria2-forwarding"|"fix/encrypted-forwarding-experience")
+            "fix/targeted-rollback-stability")
               for arch in amd64 arm64; do
-                input="$RUNNER_TEMP/reality/reality-$arch"
-                grep -Fx "source=$GITHUB_SHA" "$input/qualification.txt"
-                grep -F -- '--- PASS: TestNativeRealityFixedTarget' "$input/qualification.txt"
-                grep -F -- '--- PASS: TestNativeComponentInstallAndReuse' "$input/qualification.txt"
-                cp "$input/qualification.txt" "$assets/reality-$arch-qualification.txt"
-                if [[ ( "$GITHUB_REF_NAME" == feature/hysteria2-forwarding || "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ) ]]; then
-                  grep -F 'the same TCP stream survived' "$input/qualification.txt"
-                  cp "$input/hysteria-runtime.txt" "$assets/hysteria-$arch-runtime.txt"
-                fi
-                if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
-                  grep -F -- '--- PASS: TestNativeHysteriaHopping' "$input/qualification.txt"
-                  grep -F -- '--- PASS: TestPrivateHysteriaCertificateRenewal' "$input/qualification.txt"
-                  grep -F -- '--- PASS: TestNativeGOSTUDPRegression' "$input/qualification.txt"
-                  grep -F -- '--- PASS: TestNativeGOSTMultiIngressIPv4' "$input/qualification.txt"
-                  cp "$input/fxp-regression.txt" "$assets/fxp-$arch-regression.txt"
-                  grep -F -- '--- PASS: TestIngressPublicRealityPresets' "$input/preset-probes.txt"
-                  cp "$input/preset-probes.txt" "$assets/reality-$arch-preset-probes.txt"
-                fi
-              done
-              input="$RUNNER_TEMP/reality/reality-amd64"
-              if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
-                grep -F 'PASS: existing GOST default, shared Select' "$input/browser.txt"
-                grep -F 'PASS: multi-ingress host, scoped rules, alias list and clipboard' "$input/browser.txt"
+                input="$RUNNER_TEMP/stability/stability-$arch"
+                grep -Fx "source=$GITHUB_SHA" "$input/native.txt"
+                grep -F -- '--- PASS: TestNativeGOSTMultiIngressIPv4' "$input/native.txt"
                 grep -F -- '--- PASS: TestNativeNetworkDiagnosticsNamespace' "$input/network-diagnostics.txt"
-                cp "$input"/{network-diagnostics.txt,multi-ingress-host.png,host-network-diagnostics.png,scoped-port-rules.png,encrypted-resources-inline.png} "$assets/"
-                cp "$input"/{reality-light-host.png,reality-manual-mode.png,reality-presets.png,hysteria-dark-public-domain.png,hysteria-mobile-custom-domain.png,hysteria-private-ca.png,hysteria-hop-rule.png} "$assets/"
-              elif [[ "$GITHUB_REF_NAME" == feature/hysteria2-forwarding ]]; then
-                grep -F 'PASS: three forwarding tools' "$input/browser.txt"
-                cp "$input"/{encrypted-port-tools.png,hysteria-resource.png,unified-forward-rule.png,vless-reality-create.png} "$assets/"
-              else
-                grep -F 'PASS: VLESS resource picker' "$input/browser.txt"
-                cp "$input/vless-reality-create.png" "$assets/"
-              fi
-              cp "$input"/{panel-tests.txt,browser.txt} "$assets/"
+                for evidence in native fxp network-diagnostics; do
+                  cp "$input/$evidence.txt" "$assets/$arch-$evidence.txt"
+                done
+              done
+              input="$RUNNER_TEMP/stability/stability-amd64"
+              grep -F 'PASS: multi-ingress host, scoped rules, alias clipboard' "$input/browser.txt"
+              cp "$input"/{browser.txt,panel-tests.txt,multi-ingress-host.png,host-network-diagnostics.png,scoped-port-rules.png,monitoring-hosts.png,monitoring-host-detail.png} "$assets/"
+              cp "$RUNNER_TEMP/https-proxy-phase01/https-proxy-acceptance.jsonl" "$assets/"
+              cp "$RUNNER_TEMP/native-operations/native-operations.jsonl" "$assets/"
               cp scripts/panel-release-upgrade.sh "$assets/"
               ;;
             "release/autonomy-$version") ;;
@@ -1140,24 +1089,6 @@ jobs:
           docker cp "$container:/app/dist/agent/." "$assets/"
           (cd "$assets"; sha256sum -c SHA256SUMS)
           rm "$assets/SHA256SUMS"
-          if [[ "$GITHUB_REF_NAME" == feature/vless-reality-forwarding || ( "$GITHUB_REF_NAME" == feature/hysteria2-forwarding || "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ) ]]; then
-            version_xray="$(sed -nE 's/^export const REALITY_XRAY_VERSION = "([^"]+)".*/\1/p' shared/reality.ts)"
-            for file in forwardmax-xray-linux-amd64 forwardmax-xray-linux-arm64 XRAY_LICENSE.txt; do
-              mv -- "$assets/v$version_xray/$file" "$assets/"
-            done
-            rmdir "$assets/v$version_xray"
-          else
-            rm -rf -- "$assets/v26.11.9"
-          fi
-          if [[ ( "$GITHUB_REF_NAME" == feature/hysteria2-forwarding || "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ) ]]; then
-            hy_version="$(sed -nE 's/^export const HYSTERIA_VERSION = "([^"]+)".*/\1/p' shared/reality.ts)"
-            for file in forwardmax-hysteria-linux-amd64 forwardmax-hysteria-linux-arm64 HYSTERIA_LICENSE.txt; do
-              mv -- "$assets/v$hy_version/$file" "$assets/"
-            done
-            rmdir "$assets/v$hy_version"
-          else
-            rm -rf -- "$assets/v2.14.0"
-          fi
           cp "$RUNNER_TEMP"/tested-images/*.spdx.json "$assets/"
           bundle="$RUNNER_TEMP/panel-bundle"
           mkdir -p "$bundle/client"
@@ -1173,14 +1104,14 @@ jobs:
           (cd "$assets"; sha256sum -- * > SHA256SUMS)
 
       - name: Attest the release checksum manifest
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience'))) || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         continue-on-error: true
         with:
           subject-path: ${{ runner.temp }}/release-assets/SHA256SUMS
 
       - name: Publish verified release
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || (github.ref_name == 'feature/vless-reality-forwarding' || (github.ref_name == 'feature/hysteria2-forwarding' || github.ref_name == 'fix/encrypted-forwarding-experience'))) || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
@@ -1206,12 +1137,8 @@ jobs:
             release_tag="v$version-https-platform-rc.${GITHUB_SHA:0:8}"
           elif [[ "$GITHUB_REF" == refs/heads/release/final-stabilization ]]; then
             release_tag="v$version-final-rc.${GITHUB_SHA:0:8}"
-          elif [[ "$GITHUB_REF" == refs/heads/feature/vless-reality-forwarding ]]; then
-            release_tag="v$version-reality-rc.${GITHUB_SHA:0:8}"
-          elif [[ "$GITHUB_REF" == refs/heads/feature/hysteria2-forwarding ]]; then
-            release_tag="v$version-hysteria-rc.${GITHUB_SHA:0:8}"
-          elif [[ "$GITHUB_REF" == refs/heads/fix/encrypted-forwarding-experience ]]; then
-            release_tag="v$version-encrypted-ux-rc.${GITHUB_SHA:0:8}"
+          elif [[ "$GITHUB_REF" == refs/heads/fix/targeted-rollback-stability ]]; then
+            release_tag="v$version-stability-rc.${GITHUB_SHA:0:8}"
           fi
           channel="$(jq -er '.channel' "$assets/forwardmax-release.json")"
           if [[ "$GITHUB_REF_NAME" == release/phase-04-* ]]; then
@@ -1231,10 +1158,6 @@ jobs:
             [[ "$actual" == "$GITHUB_SHA" ]]
           fi
           notes="Image: $DEPLOYMENT_IMAGE. Source revision: $GITHUB_SHA. Review SHA256SUMS and the CI link in forwardmax-release.json."
-          if [[ "$GITHUB_REF_NAME" == fix/encrypted-forwarding-experience ]]; then
-            notes="$notes REALITY picks from four built-in third-party sites after the IPv4 TLS check on the ingress. Availability varies by network."
-            notes="$notes Panel 2.3.328 keeps legacy listeners and adds IPv4-only GOST listeners for new direct multi-ingress rules. Agent 2.2.229 adds REALITY deployment evidence and read-only network diagnostics. Carrier networks and PassWall remain deployment-dependent."
-          fi
           gh release create "$release_tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             "${flags[@]}" --title "Forwardmax $version ($channel)" \
             --notes "$notes" "$assets/"*

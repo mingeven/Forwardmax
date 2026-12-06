@@ -1,4 +1,4 @@
-import { RealityResourceForm, RealityResources } from "@/components/RealityForwarding";
+import LegacyForwardingCleanup from "@/components/LegacyForwardingCleanup";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { APP_VERSION } from "@shared/versions";
 import { copyTextToClipboard } from "@/lib/clipboard";
@@ -787,7 +787,6 @@ export function ForwardGroupsContent({
   const { data: tunnels } = trpc.tunnels.options.useQuery();
   const { data: settings } = trpc.system.getSettings.useQuery();
   const [showDialog, setShowDialog] = useState(false);
-  const [portTool, setPortTool] = useState("gost");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<GroupForm>(makeDefaultForm());
   const toolPreflight = trpc.forwardGroups.toolPreflight.useQuery({
@@ -984,7 +983,6 @@ export function ForwardGroupsContent({
   const openCreate = () => {
     clearCloseResetTimer();
     const initial = makeDefaultForm();
-    setPortTool("gost");
     setForm({
       ...initial,
       groupMode: activeGroupMode,
@@ -1720,9 +1718,6 @@ export function ForwardGroupsContent({
     storeForwardGroupViewMode(nextViewMode);
   };
   const isPortMode = activeGroupMode === "port";
-  const encryptedResources = trpc.reality.listResources.useQuery(undefined, { enabled: isPortMode, refetchInterval: 10_000, retry: false });
-  const visibleEncryptedResources = (encryptedResources.data ?? []).filter(resource =>
-    [resource.name, resource.coverIP ?? "", resource.serverName].some(text => text.toLowerCase().includes(normalizedSearchQuery)));
   const portRulesGroup = isPortMode ? visibleGroups.find((group: any) => Number(group.id) === portRulesGroupId) : undefined;
   const portRulesAnchor = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1809,20 +1804,6 @@ export function ForwardGroupsContent({
   const dialogTitle = editingId ? translateText("编辑{0}", [currentModeMeta.title]) : translateText("添加{0}", [currentModeMeta.title]);
   const contentTransitionKey = `${activeGroupMode}-${viewMode}-${normalizedSearchQuery || "all"}`;
 
-  const createReality = isPortMode && !editingId && (portTool === "reality" || portTool === "hysteria");
-  const portToolSelect = isPortMode && !editingId && user?.role === "admin" && (
-    <div className="space-y-2">
-      <Label id="port-forwarding-tool">{translateText("转发工具")}</Label>
-      <Select value={portTool} onValueChange={setPortTool}>
-        <SelectTrigger aria-labelledby="port-forwarding-tool"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          <SelectItem value="gost">{translateText("GOST 普通转发")}</SelectItem>
-          <SelectItem value="reality">VLESS + REALITY</SelectItem>
-          <SelectItem value="hysteria">Hysteria2</SelectItem>
-        </SelectContent>
-      </Select>
-    </div>
-  );
   return (
     <div className="space-y-6">
       <div className={`${embedded ? "" : "pearl-page-header "}flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between`}>
@@ -2143,7 +2124,7 @@ export function ForwardGroupsContent({
         )}
           <PersistentPagination pagination={groupPagination} itemName={paginationItemName} className="mt-5" />
         </>
-      ) : isPortMode && (visibleEncryptedResources.length || encryptedResources.isLoading || encryptedResources.isError) ? null : (
+      ) : (
         <Card className="border-border/40 bg-card/60">
           <CardContent className="flex flex-col items-center justify-center py-20 text-muted-foreground">
             <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-muted/30">
@@ -2162,8 +2143,7 @@ export function ForwardGroupsContent({
             <PortResourceRules key={portRulesGroup.id} portResourceId={portRulesGroup.id} />
           </Suspense>
         </CardContent></Card>}
-        {isPortMode && encryptedResources.isError && <p role="alert" className="my-3 text-sm text-destructive">{encryptedResources.error.message}</p>}
-        {isPortMode && <RealityResources resources={visibleEncryptedResources} />}
+        {isPortMode && user?.role === "admin" && <LegacyForwardingCleanup />}
       </ForwardGroupViewTransition>
 
       <Dialog
@@ -2175,8 +2155,6 @@ export function ForwardGroupsContent({
             <DialogTitle>{dialogTitle}</DialogTitle>
           </DialogHeader>
           <div className="min-h-0 touch-pan-y space-y-3 overflow-y-auto overscroll-contain pb-2 pr-1">
-            {portToolSelect}
-            {createReality ? <RealityResourceForm key={portTool} protocol={portTool === "hysteria" ? "hysteria" : "reality"} onClose={closeDialog} /> : <>
             <div className={"grid gap-3 " + (isPortMode ? "sm:grid-cols-2" : isChainMode ? "sm:grid-cols-1" : "sm:grid-cols-2")}>
               <div className="space-y-2">
                 <Label>{isPortMode ? translateText("端口转发名称") : isChainMode ? translateText("转发链名称") : translateText("组名称")}</Label>
@@ -2418,8 +2396,8 @@ export function ForwardGroupsContent({
                   <p className="text-sm font-medium">{translateText("运行配置")}</p>
                   <p id="forward-group-rate-limit-help" className="text-xs text-muted-foreground">{translateText("0 表示不限速")}</p>
                 </div>
-                <div className={portToolSelect ? "grid gap-3 sm:grid-cols-2 sm:items-end" : "grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(132px,160px)_112px] sm:items-end"}>
-                  {!portToolSelect && <div className="space-y-2">
+                <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(132px,160px)_112px] sm:items-end">
+                  <div className="space-y-2">
                     <Label>{translateText("转发工具")}</Label>
                     {isPortMode && editingId === null
                       ? <div className="flex h-10 items-center rounded-md border border-input px-3 text-sm">{FORWARD_TYPE_LABELS.gost}</div>
@@ -2451,7 +2429,7 @@ export function ForwardGroupsContent({
                           </SelectContent>
                         </Select>
                       )}
-                  </div>}
+                  </div>
                   <div className="space-y-2">
                     <Label htmlFor="forward-group-rate-limit">{translateText("资源限速")}</Label>
                     <div className="flex h-10 min-w-0 overflow-hidden rounded-md border border-input bg-background focus-within:border-ring focus-within:ring-2 focus-within:ring-inset focus-within:ring-ring">
@@ -2746,12 +2724,11 @@ export function ForwardGroupsContent({
                 </div>
               </div>
             )}
-            </>}
           </div>
-          {!createReality && <DialogFooter>
+          <DialogFooter>
             <Button variant="outline" onClick={closeDialog}>{translateText("取消")}</Button>
             <Button onClick={handleSubmit} disabled={isPending}>{isPending ? translateText("保存中...") : editingId ? translateText("保存") : translateText("创建")}</Button>
-          </DialogFooter>}
+          </DialogFooter>
         </DialogContent>
       </Dialog>
       {latencyGroup && (

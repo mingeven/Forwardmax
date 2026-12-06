@@ -347,8 +347,12 @@ export async function getMonitoringSnapshot(view: "overview" | "hosts" | "rules"
   const data = await inventory();
   const online = new Set(data.hosts.filter(isHostStatusOnline).map(host => host.id));
   const rules = monitoredRules(data, online);
+  const affectedRules = rules.filter(rule => (!focus?.hostId || [ ...rule.entryIds, ...rule.exitIds, ...rule.relayIds ].includes(focus.hostId))
+    && (!focus?.linkId || rule.tunnelIds.includes(focus.linkId))
+    && (!focus?.businessId || rule.business?.id === focus.businessId) && (!focus?.ruleId || focus.ruleId === rule.id));
   const active = rules.filter(rule => rule.rx !== null && rule.rx + (rule.tx ?? 0) > 0);
-  const measured = rules.filter(rule => rule.status === "fresh");
+  const scopedActive = affectedRules.filter(rule => rule.rx !== null && rule.rx + (rule.tx ?? 0) > 0);
+  const measured = affectedRules.filter(rule => rule.status === "fresh");
   const counts = new Map<number, { rules: Set<number>; businesses: Set<number> }>();
   for (const rule of active) {
     if (!rule.observedEntry) continue;
@@ -358,7 +362,8 @@ export async function getMonitoringSnapshot(view: "overview" | "hosts" | "rules"
     counts.set(rule.observedEntry, row);
   }
   const hostDetails = view === "hosts" || view === "overview";
-  const persisted = hostDetails ? await metadataCache.get("host-rate", { ttlMs: 12_000 }, () => db.getLatestHostMetricRows(data.hosts.slice(0, 256).map(host => host.id))) : [];
+  const persisted = hostDetails ? await metadataCache.get(focus?.hostId ? `host-rate:${focus.hostId}` : "host-rate", { ttlMs: 12_000 },
+    () => db.getLatestHostMetricRows(focus?.hostId ? [focus.hostId] : data.hosts.slice(0, 256).map(host => host.id))) : [];
   const metrics = new Map(persisted.flatMap(metric => metric ? [[Number(metric.hostId), metric] as const] : []));
   const hosts = data.hosts.map(host => {
     const network = readHostBandwidth(host.id, host.config, online.has(host.id), metrics.get(host.id));
@@ -388,19 +393,16 @@ export async function getMonitoringSnapshot(view: "overview" | "hosts" | "rules"
       () => db.getTrafficSummaryByRule({ since, includeLatency: false }));
     for (const row of usage) today.set(row.ruleId, (today.get(row.ruleId) ?? 0) + row.bytesIn + row.bytesOut);
   }
-  const affectedRules = rules.filter(rule => (!focus?.hostId || [ ...rule.entryIds, ...rule.exitIds, ...rule.relayIds ].includes(focus.hostId))
-    && (!focus?.linkId || rule.tunnelIds.includes(focus.linkId))
-    && (!focus?.businessId || rule.business?.id === focus.businessId) && (!focus?.ruleId || focus.ruleId === rule.id));
   return {
     at: Date.now(),
     limited: data.limited,
     totals: {
       upload: measured.length ? measured.reduce((sum, row) => sum + row.rx!, 0) : null,
       download: measured.length ? measured.reduce((sum, row) => sum + row.tx!, 0) : null,
-      measured: measured.length, enabled: rules.filter(rule => rule.isEnabled).length,
-      active: active.length, businesses: new Set(active.flatMap(rule => rule.business ? [rule.business.id] : [])).size,
-      bursts: rules.filter(rule => rule.burst || rule.warning).length,
-      problems: rules.filter(rule => rule.isEnabled && (rule.diagnostic || rule.congestion || rule.congestionWarning)).length,
+      measured: measured.length, enabled: affectedRules.filter(rule => rule.isEnabled).length,
+      active: scopedActive.length, businesses: new Set(scopedActive.flatMap(rule => rule.business ? [rule.business.id] : [])).size,
+      bursts: affectedRules.filter(rule => rule.burst || rule.warning).length,
+      problems: affectedRules.filter(rule => rule.isEnabled && (rule.diagnostic || rule.congestion || rule.congestionWarning)).length,
       hosts: hosts.length, online: online.size, capacityUnknown: hosts.filter(host => host.capacity.rx.capacity === null || host.capacity.tx.capacity === null).length,
       overloaded: hosts.filter(host => host.capacity.status === "critical" || host.capacity.status === "warning").length,
     },

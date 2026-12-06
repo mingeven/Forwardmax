@@ -1,4 +1,4 @@
-import { realityRouter } from "./routers/reality";
+import { legacyForwardingRouter } from "./routers/legacyForwarding";
 import { httpsProxyRouter } from "./routers/httpsProxy";
 import { systemRouter } from "./_core/systemRouter";
 import { themesRouter } from "./routers/themes";
@@ -44,7 +44,7 @@ export const appRouter = router({
   operations: operationsRouter,
   monitoring: monitoringRouter,
   httpsProxy: httpsProxyRouter,
-  reality: realityRouter,
+  legacyForwarding: legacyForwardingRouter,
   smartBalancing: smartBalancingRouter,
   users: usersRouter,
   hosts: hostsRouter,

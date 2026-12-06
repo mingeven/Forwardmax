@@ -247,6 +247,3 @@ func connect(w http.ResponseWriter, r *http.Request, dial func(context.Context, 
 	_ = upstream.SetWriteDeadline(time.Now())
 	<-done
 }
-
-// IsPublicIPv4 applies the Forwardmax outbound address policy to a numeric IPv4 address.
-func IsPublicIPv4(ip netip.Addr) bool { return publicIPv4(ip) }

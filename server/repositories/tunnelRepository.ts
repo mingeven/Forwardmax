@@ -1909,12 +1909,12 @@ export async function getUsedPortsOnHost(
     if (Number.isInteger(port) && port >= 1 && port <= 65535) used.add(port);
   };
   if (String(protocol ?? "both").toLowerCase() !== "udp") {
-    const realityPorts = await queryRaw<{ port: number }>(`SELECT ${quoteIdentifier("port")} FROM ${quoteIdentifier("reality_rules")} WHERE ${quoteIdentifier("hostId")} = ?`, [hostId]);
+    const realityPorts = await queryRaw<{ port: number }>(`SELECT ${quoteIdentifier("port")} FROM ${quoteIdentifier("reality_rules")} WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("retiredAt")} IS NULL`, [hostId]);
     realityPorts.forEach(row => addPort(row.port));
   }
   if (String(protocol ?? "both").toLowerCase() !== "tcp") {
-    const hysteriaPorts = await queryRaw<{ port: number; hopPorts: number }>(`SELECT ${quoteIdentifier("reservedPort")} AS port, ${quoteIdentifier("hopPorts")} FROM ${quoteIdentifier("hysteria_rules")}
-      WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("reservedPort")} IS NOT NULL`, [hostId]);
+    const hysteriaPorts = await queryRaw<{ port: number; hopPorts: number }>(`SELECT ${quoteIdentifier("port")}, ${quoteIdentifier("hopPorts")} FROM ${quoteIdentifier("hysteria_rules")}
+      WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("retiredAt")} IS NULL`, [hostId]);
     for (const row of hysteriaPorts) for (let offset = 0; offset < Math.max(1, Math.min(8, Number(row.hopPorts))); offset++) {
       addPort(Number(row.port) + offset);
     }
@@ -1958,13 +1958,13 @@ export async function isPortUsedOnHost(
   if (String(protocol ?? "both").toLowerCase() !== "udp") {
     const [proxy] = await queryRaw(`SELECT id FROM ${quoteIdentifier("https_proxies")} WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("port")} = ? LIMIT 1`, [hostId, sourcePort]);
     if (proxy) return true;
-    const [reality] = await queryRaw(`SELECT id FROM ${quoteIdentifier("reality_rules")} WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("port")} = ? LIMIT 1`, [hostId, sourcePort]);
+    const [reality] = await queryRaw(`SELECT id FROM ${quoteIdentifier("reality_rules")} WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("retiredAt")} IS NULL AND ${quoteIdentifier("port")} = ? LIMIT 1`, [hostId, sourcePort]);
     if (reality) return true;
   }
   if (String(protocol ?? "both").toLowerCase() !== "tcp") {
     const [hysteria] = await queryRaw(`SELECT id FROM ${quoteIdentifier("hysteria_rules")}
-      WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("reservedPort")} <= ?
-      AND (${quoteIdentifier("reservedPort")} = ? OR ${quoteIdentifier("reservedPort")} + ${quoteIdentifier("hopPorts")} > ?) LIMIT 1`,
+      WHERE ${quoteIdentifier("hostId")} = ? AND ${quoteIdentifier("retiredAt")} IS NULL AND ${quoteIdentifier("port")} <= ?
+      AND (${quoteIdentifier("port")} = ? OR ${quoteIdentifier("port")} + ${quoteIdentifier("hopPorts")} > ?) LIMIT 1`,
       [hostId, sourcePort, sourcePort, sourcePort]);
     if (hysteria) return true;
   }

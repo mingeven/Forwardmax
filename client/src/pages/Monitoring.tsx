@@ -1,4 +1,3 @@
-import { RealityRuleList } from "@/components/RealityForwarding";
 import OperationsMonitorPanel from "@/components/OperationsMonitorPanel";
 import { useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
@@ -6,6 +5,7 @@ import { Activity, AlertTriangle, ArrowDownLeft, ArrowRightLeft, ArrowUpRight, S
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
@@ -32,7 +32,14 @@ const detectionLabels: Record<string, string> = {
   tcp_congestion: "TCP 拥塞", tcp_recovered: "TCP 恢复",
 };
 const roles = { entry: "入口", exit: "出口", relay: "中转" } as const;
-const control = "h-9 rounded-md border border-input bg-background px-2.5 text-sm";
+function MonitoringSelect({ label, value, onChange, options }: {
+  label: string; value: string; onChange: (value: string) => void; options: readonly (readonly [string, string])[];
+}) {
+  return <Select value={value || "all"} onValueChange={next => onChange(next === "all" ? "" : next)}>
+    <SelectTrigger aria-label={t(label)} className="h-9 w-full sm:w-auto sm:min-w-28"><SelectValue /></SelectTrigger>
+    <SelectContent>{options.map(([key, caption]) => <SelectItem key={key || "all"} value={key || "all"}>{caption}</SelectItem>)}</SelectContent>
+  </Select>;
+}
 const locale = () => getFormatLocale();
 const fixed = (number: number) => number.toLocaleString(locale(), { maximumFractionDigits: 2 });
 const mbps = (number: number | null | undefined) => number == null ? "—" : `${fixed(number)} Mbps`;
@@ -100,24 +107,17 @@ function HostView({ data, hostId }: { data: Snapshot; hostId?: number }) {
       ?? (host.capacity.rx.schedulable === null || host.capacity.tx.schedulable === null ? -1 : Math.min(host.capacity.rx.schedulable, host.capacity.tx.schedulable));
     return host.rx === null && host.tx === null ? -1 : (host.rx ?? 0) + (host.tx ?? 0);
   };
-  const filtered = hosts.filter(host => (!hostId || host.id === hostId)
-    && (!role || host.config.roles.includes(role as keyof typeof roles))
+  const filtered = hosts.filter(host => hostId ? host.id === hostId
+    : (!role || host.config.roles.includes(role as keyof typeof roles))
     && (!group || group.hostIds.includes(host.id))
     && host.name.toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => rank(b) - rank(a));
   return <>
-    <div className="flex flex-wrap gap-2.5">
+    {!hostId && <div className="flex flex-wrap gap-2.5">
       <Input className="w-full sm:w-48" aria-label={t("搜索主机")} placeholder={t("搜索主机")} value={search} onChange={event => setSearch(event.target.value)} />
-      <select className={control} aria-label={t("业务角色")} value={role} onChange={e => setRole(e.target.value)}>
-        <option value="">{t("全部角色")}</option>{Object.entries(roles).map(([key, label]) => <option value={key} key={key}>{t(label)}</option>)}
-      </select>
-      <select className={control} aria-label={t("主机组")} value={groupId} onChange={e => setGroupId(e.target.value)}>
-        <option value="">{t("全部主机组")}</option>{data.groups.map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
-      </select>
-      <select className={control} aria-label={t("排序方式")} value={sort} onChange={e => setSort(e.target.value)}>
-        <option value="bandwidth">{t("实时带宽")}</option><option value="usage">{t("占用率")}</option><option value="remaining">{t("可调度余量")}</option>
-      </select>
-      {hostId && <Button asChild variant="ghost" size="sm"><Link href={monitorLink("hosts")}>{t("全部主机")}</Link></Button>}
-    </div>
+      <MonitoringSelect label="业务角色" value={role} onChange={setRole} options={[["", t("全部角色")], ...Object.entries(roles).map(([key, label]) => [key, t(label)] as const)]} />
+      <MonitoringSelect label="主机组" value={groupId} onChange={setGroupId} options={[["", t("全部主机组")], ...data.groups.map(row => [String(row.id), row.name] as const)]} />
+      <MonitoringSelect label="排序方式" value={sort} onChange={setSort} options={[["bandwidth", t("实时带宽")], ["usage", t("占用率")], ["remaining", t("可调度余量")]]} />
+    </div>}
     <div className={hostId ? "grid gap-3" : "grid gap-3 xl:grid-cols-2"}>
       {filtered.map(host => <Card key={host.id}>
         <CardHeader className="flex flex-row items-start justify-between gap-3 p-4">
@@ -180,9 +180,8 @@ function RuleDetail({ rule, hostName, linkName }: { rule: Rule; hostName: (id: n
   return <Card>
     <CardHeader className="gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
       <CardTitle className="text-base">{rule.name}</CardTitle>
-      <select className={control} aria-label={t("趋势范围")} value={hours} onChange={e => setHours(Number(e.target.value) as typeof hours)}>
-        {hourOptions.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
-      </select>
+      <MonitoringSelect label="趋势范围" value={String(hours)} onChange={value => setHours(Number(value) as typeof hours)}
+        options={hourOptions.map(([value, label]) => [String(value), t(label)])} />
     </CardHeader>
     <CardContent className="space-y-3 px-4 pb-4">
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -256,17 +255,13 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
     {detail && <RuleDetail key={detail.id} rule={detail} hostName={hostName} linkName={linkName} />}
     <div className="flex flex-wrap gap-2.5">
       <Input className="w-full sm:w-52" placeholder={t("搜索主播或规则")} aria-label={t("搜索主播或规则")} value={search} onChange={e => { setPage(0); setSearch(e.target.value); }} />
-      <select className={control} aria-label={t("业务状态")} value={mode} onChange={e => { setPage(0); setMode(e.target.value); }}>
-        <option value="">{t("全部状态")}</option><option value="active">{t("仅活跃")}</option><option value="error">{t("仅异常")}</option><option value="burst">{t("仅突增")}</option>
-      </select>
-      <select className={control} aria-label={t("排序方式")} value={sort} onChange={e => setSort(e.target.value)}>
-        <option value="total">{t("合计带宽")}</option><option value="upload">{t("业务上传")}</option><option value="download">{t("业务下载")}</option>
-        <option value="anomaly">{t("异常优先")}</option>
-      </select>
+      <MonitoringSelect label="业务状态" value={mode} onChange={value => { setPage(0); setMode(value); }}
+        options={[["", t("全部状态")], ["active", t("仅活跃")], ["error", t("仅异常")], ["burst", t("仅突增")]]} />
+      <MonitoringSelect label="排序方式" value={sort} onChange={setSort}
+        options={[["total", t("合计带宽")], ["upload", t("业务上传")], ["download", t("业务下载")], ["anomaly", t("异常优先")]]} />
       {([[entry, setEntry, "入口", data.hosts], [exit, setExit, "出口", data.hosts], [link, setLink, "隧道", data.links]] as const).map(([value, setter, label, choices]) =>
-        <select className={control} aria-label={t(label)} value={value} key={label} onChange={e => { setPage(0); setter(e.target.value); }}>
-          <option value="">{t(label)}</option>{choices.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
-        </select>)}
+        <MonitoringSelect key={label} label={label} value={value} onChange={next => { setPage(0); setter(next); }}
+          options={[["", t(label)], ...choices.map(choice => [String(choice.id), choice.name] as const)]} />)}
       {exit && <label className="flex items-center gap-2 px-2 text-sm"><input type="checkbox" checked={observedExitsOnly}
         onChange={event => { setObservedExitsOnly(event.target.checked); setPage(0); }} />{t("仅实测 TCP 出口")}</label>}
     </div>
@@ -404,23 +399,35 @@ export default function Monitoring() {
   });
   const current = monitoringPages.find(page => page.key === view)!;
   const data = snapshot.data;
+  const hostDetail = view === "hosts" ? focus.hostId : undefined;
+  const selectedHost = hostDetail ? data?.hosts.find(host => host.id === hostDetail) : undefined;
+  const title = selectedHost ? selectedHost.name : t(hostDetail ? "单机监控详情" : current.label);
   return <div className="space-y-4">
+    <nav aria-label={t("面包屑")} className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      <Link href={monitorLink("hosts")} className="hover:text-foreground">{t("实时监控")}</Link>
+      <span aria-hidden="true">/</span>
+      {hostDetail ? <><Link href={monitorLink("hosts")} className="hover:text-foreground">{t("主机监控")}</Link><span aria-hidden="true">/</span></> : null}
+      <span aria-current="page">{title}</span>
+    </nav>
     <header className="pearl-page-header">
-      <div><h1 className="text-xl font-semibold sm:text-2xl">{t(current.label)}</h1>
-        <p className="mt-1 text-xs text-muted-foreground">{t("实时监控")}{data ? ` · ${t("已测量规则")} ${data.totals.measured} / ${data.totals.enabled}` : ""}</p></div>
+      <div><h1 className="text-xl font-semibold sm:text-2xl">{title}</h1>
+        <p className="mt-1 text-xs text-muted-foreground">{t(hostDetail ? "单机监控详情" : "实时监控")}{data && !hostDetail && (view === "hosts" || view === "rules") ? ` · ${t("已测量规则")} ${data.totals.measured} / ${data.totals.enabled}` : ""}</p></div>
       {data && <span className="text-xs text-muted-foreground">{t("面板读取时间")} {instant(data.at)}</span>}
     </header>
     <nav aria-label={t("实时监控")} className="flex flex-wrap gap-1 rounded-xl border bg-card p-1.5">
-      {monitoringPages.filter(page => page.key !== "hosts").map(page => <Button key={page.key} variant={view === page.key ? "secondary" : "ghost"} size="sm" asChild>
+      {monitoringPages.map(page => <Button key={page.key} variant={view === page.key ? "secondary" : "ghost"} size="sm" asChild>
         <Link href={monitorLink(page.key)} aria-current={view === page.key ? "page" : undefined}>{t(page.label)}</Link>
       </Button>)}
     </nav>
-    {view === "rules" && !focus.ruleId && !focus.businessId && <RealityRuleList monitoring hostId={focus.hostId} />}
+    {hostDetail && <div className="flex flex-wrap gap-2">
+      <Button asChild variant="outline" size="sm"><Link href={`/hosts?hostId=${hostDetail}`}>{t("返回主机管理")}</Link></Button>
+      <Button asChild variant="ghost" size="sm"><Link href={monitorLink("hosts")}>{t("查看全部主机")}</Link></Button>
+    </div>}
     {snapshot.error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{t("监控数据更新失败")} · {snapshot.error.message}</p>}
     {!data ? (!snapshot.error && <p className="text-sm text-muted-foreground" role="status">{t("加载中")}</p>) : <>
       {data.limited && <p role="status" className="text-xs text-amber-700 dark:text-amber-300">{t("部分节点未进入当前采样范围")}</p>}
-      {(view === "hosts" || view === "rules") && <Summary data={data.totals} page={view} />}
-      {view === "hosts" && <HostView data={data} hostId={focus.hostId} />}
+      {((view === "hosts" && !hostDetail) || view === "rules") && <Summary data={data.totals} page={view} />}
+      {view === "hosts" && (hostDetail && !selectedHost ? <p role="status" className="text-sm text-muted-foreground">{t("主机不在当前监控范围，请从主机管理核对。")}</p> : <HostView data={data} hostId={hostDetail} />)}
       {view === "rules" && <RuleView data={data} focus={focus} />}
       {view === "links" && <LinkView data={data} linkId={focus.linkId} />}
       {view === "events" && <EventView data={data} />}

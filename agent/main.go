@@ -35,12 +35,11 @@ import (
 	"time"
 
 	"github.com/poouo/Forwardx/agent/httpsproxy"
-	"github.com/poouo/Forwardx/agent/reality"
 	"golang.org/x/time/rate"
 	"os/signal"
 )
 
-var Version = "2.2.229"
+var Version = "2.2.230"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -857,7 +856,6 @@ func (e agentHTTPStatusError) Error() string {
 
 type heartbeatResp struct {
 	HTTPSProxy                 *httpsproxy.Instructions `json:"httpsProxy,omitempty"`
-	Reality                    *reality.Instructions    `json:"reality,omitempty"`
 	NetworkDiagnosticRequest   string                   `json:"networkDiagnosticRequest,omitempty"`
 	verifiedHTTPSProxyResponse bool
 	TrafficShutdownCheck       bool                     `json:"trafficShutdownCheck,omitempty"`
@@ -2731,9 +2729,15 @@ type guardRule struct {
 }
 
 var httpsProxyManager *httpsproxy.Manager
-var realityManager *reality.Manager
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--check-legacy-forwarding" {
+		if _, err := checkLegacyForwarding(trafficStateDir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "--https-proxy-service" {
 		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 		defer cancel()
@@ -2789,11 +2793,8 @@ func main() {
 	} else {
 		logf("HTTPS proxy state unavailable")
 	}
-	realityManager, err = reality.NewManager(filepath.Join(trafficStateDir, "vless-reality"), func() string { return currentPanelURL(cfg) }, agentSyncHTTPClient)
-	if err == nil {
-		go realityManager.Run(context.Background())
-	} else {
-		logf("VLESS REALITY state unavailable")
+	if err := archiveLegacyForwarding(trafficStateDir); err != nil {
+		logf("旧转发状态保留，等待人工迁移核对：%v", err)
 	}
 	restoreCountingChainStates(agentBootID)
 
@@ -4275,17 +4276,6 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 			payload["httpsProxyReports"], payload["httpsProxyCheck"] = reports, check
 		}
 	}
-	if realityManager != nil && strings.HasPrefix(currentPanelURL(cfg), "https://") {
-		payload["realityVersion"] = 1
-		payload["hysteriaVersion"] = 1
-		payload["realitySetupVersion"] = 1
-		if results := realityManager.SetupResults(); len(results) > 0 {
-			payload["realitySetupResults"] = results
-		}
-		if reports := realityManager.Snapshot(); len(reports) > 0 {
-			payload["realityReports"] = reports
-		}
-	}
 	if strings.HasPrefix(currentPanelURL(cfg), "https://") {
 		payload["networkDiagnosticsVersion"] = 1
 		if report := networkDiagnosticSnapshot(); report != nil {
@@ -4352,9 +4342,6 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 	agentPresenceSupported.Store(true)
 	if httpsProxyManager != nil && resp.HTTPSProxy != nil && resp.verifiedHTTPSProxyResponse {
 		httpsProxyManager.Enqueue(*resp.HTTPSProxy)
-	}
-	if realityManager != nil && resp.Reality != nil && resp.verifiedHTTPSProxyResponse {
-		realityManager.Enqueue(*resp.Reality)
 	}
 	if resp.verifiedHTTPSProxyResponse {
 		requestNetworkDiagnostic(resp.NetworkDiagnosticRequest)

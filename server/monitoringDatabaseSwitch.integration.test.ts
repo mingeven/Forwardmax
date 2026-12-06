@@ -40,6 +40,17 @@ for (const kind of ["mysql", "postgresql"] as const) {
         await r.executeRaw("INSERT INTO tunnels (id,name,userId,entryHostId,exitHostId,mode,connectHost,listenPort) VALUES (50,'fixture tunnel',1,10,11,'forwardx','192.0.2.11',18050)");
         await r.executeRaw("INSERT INTO monitoring_businesses (id,code,name) VALUES (20,'LAB','Monitor')");
         await r.executeRaw("INSERT INTO forward_rules (id,hostId,userId,name,sourcePort,targetIp,targetPort,monitoringBusinessId,tunnelId) VALUES (30,10,1,'stream',8000,'192.0.2.30',8001,20,50)");
+        await r.executeRaw('UPDATE hosts SET "clientEntryAddresses" = ? WHERE id = 10', ['{"enabled":true,"entries":[{"label":"IEPL","address":"192.0.2.55","enabled":true}]}']);
+        await r.executeRaw('UPDATE forward_rules SET "ipv4Only" = 1 WHERE id = 30');
+        const legacyRule = {userId:1,hostId:10,name:'historical',publicIp:'192.0.2.10',targetIP:'192.0.2.30',
+          targetPort:8001,port:18900,credential:'retained-legacy-secret',revision:4,state:'enabled',usage:'{"in":42}'};
+        const realityId = await r.insertAndGetId('reality_resources', {userId:1,hostId:10,name:'old TCP',coverIP:'192.0.2.70',serverName:'cover.fixture.example'});
+        await r.insertAndGetId('reality_rules', {...legacyRule,resourceId:realityId,ruleKey:'1'.repeat(32)});
+        const hyId = await r.insertAndGetId('hysteria_resources', {userId:1,hostId:10,name:'old QUIC',resourceKey:'2'.repeat(32),
+          publicIp:'192.0.2.10',serverName:'quic.fixture.example'});
+        await r.insertAndGetId('hysteria_rules', {...legacyRule,resourceId:hyId,ruleKey:'3'.repeat(32),reservedPort:18900,hopPorts:4});
+        await r.insertAndGetId('https_proxies', {userId:1,hostId:10,name:'unchanged HTTPS',domain:'https.fixture.example',
+          environment:'custom',publicIp:'192.0.2.10',resourceKey:'4'.repeat(32),port:18901,credential:'existing-https-secret'});
         await r.executeRaw("INSERT INTO monitoring_events (id,businessId,ruleId,hostId,type,details) VALUES (40,20,30,10,'bandwidth_burst',?)", ['{"instanceId":30}']);
         await saveBalancingConfig(balancingConfig.parse({mode:'shadow',
           groups:[{id:1,name:'entry',role:'entry',members:[{hostId:10}]},{id:2,name:'exit',role:'exit',members:[{hostId:11}]}],
@@ -87,12 +98,33 @@ for (const kind of ["mysql", "postgresql"] as const) {
           assert.ok(status.latest.decisions[0].alternatives[0].reasons.includes('probe-unavailable'),
             JSON.stringify(status.latest.decisions[0].alternatives[0].reasons));
           assert.equal((await readDecisionLogs())[0].outcome[0].ruleId, 30);
+          const { quoteIdentifier: q } = await import('./server/dbCompat.ts');
+          const { legacyRetirementPresence, retireLegacyRule } = await import('./server/legacyForwarding.ts');
+          const { isPortUsedOnHost } = await import('./server/repositories/tunnelRepository.ts');
+          const [host] = await r.queryRaw('SELECT * FROM hosts WHERE id = 10');
+          const aliases = typeof host.clientEntryAddresses === 'string' ? JSON.parse(host.clientEntryAddresses) : host.clientEntryAddresses;
+          assert.equal(aliases.entries[0].address, '192.0.2.55');
+          const [rule] = await r.queryRaw('SELECT * FROM forward_rules WHERE id = 30');
+          assert.ok(rule.ipv4Only === 1 || rule.ipv4Only === true);
+          const [proxy] = await r.queryRaw('SELECT credential FROM https_proxies WHERE ' + q('resourceKey') + ' = ?', ['4'.repeat(32)]);
+          assert.equal(proxy.credential, 'existing-https-secret');
+          assert.equal(await isPortUsedOnHost(10, 18903, undefined, 'udp'), true);
+          assert.equal(await isPortUsedOnHost(10, 18900, undefined, 'tcp'), true);
+          const id = '1'.repeat(32);
+          await retireLegacyRule('reality',id);
+          const presence = { realityVersion:1,hysteriaVersion:1 };
+          assert.deepEqual(await legacyRetirementPresence(10,presence), {rules:[{id,revision:5,state:'delete'}],forget:[]});
+          await legacyRetirementPresence(10,{...presence,realityReports:[{id,revision:5,phase:'deleted'}]});
+          assert.equal(await isPortUsedOnHost(10, 18900, undefined, 'tcp'), false);
+          assert.equal(await isPortUsedOnHost(10, 18903, undefined, 'udp'), true);
+          console.log('legacy retirement, IEPL attributes and existing HTTPS verified');
           console.log('shadow telemetry and decision persistence verified');
         } finally { await r.closeDatabase(); }
       `], { timeout: 45_000, encoding: "utf8", env: { ...process.env, DATABASE_TYPE: "", SQLITE_PATH: "",
         DATABASE_CONFIG_PATH: configPath, FORWARDMAX_TEST_MONITORING_KIND: kind } });
       assert.equal(verification.status, 0, verification.stderr);
       assert.match(verification.stdout, /shadow telemetry and decision persistence verified/);
+      assert.match(verification.stdout, /legacy retirement, IEPL attributes and existing HTTPS verified/);
 
       const quote = (name: string) => kind === "mysql" ? "`" + name + "`" : '"' + name + '"';
       const sql = `SELECT h.${quote("monitoringConfig")} AS capacity, b.code, r.${quote("monitoringBusinessId")} AS business,

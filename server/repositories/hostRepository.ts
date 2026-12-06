@@ -1,3 +1,4 @@
+import { hasLegacyForwardingHost } from "../legacyForwarding";
 import { and, asc, desc, eq, inArray, isNotNull, or, sql, type SQLWrapper } from "drizzle-orm";
 import {
   agentTokens,
@@ -722,7 +723,7 @@ async function hostHasLiveReferences(hostId: number) {
 export async function deleteHostIfUnreferenced(hostId: number) {
   const id = Number(hostId || 0);
   if (!Number.isInteger(id) || id <= 0) return false;
-  if (await hostHasLiveReferences(id)) return false;
+  if (await hostHasLiveReferences(id) || await hasLegacyForwardingHost(id)) return false;
   await deleteHost(id);
   return true;
 }

@@ -598,6 +598,7 @@ const tables: TableDef[] = [
     c("enabled", "bool", { notNull: true, default: true }),
   ], unique: [["serverName"]] },
   { name: "reality_resources", columns: [
+    c("retiredAt", "bigint"),
     c("enabled", "bool", { notNull: true, default: true }),
     c("id", "id"), c("userId", "int", { notNull: true }), c("hostId", "int", { notNull: true }),
     c("name", "varchar", { length: 100, notNull: true }), c("coverIP", "varchar", { length: 16, notNull: true }),
@@ -606,6 +607,7 @@ const tables: TableDef[] = [
     c("coverSiteId", "int"), c("coverCheckedAt", "bigint"),
   ], indexes: [["hostId"], ["userId"]] },
   { name: "reality_rules", columns: [
+    c("retiredAt", "bigint"),
     c("id", "id"), c("ruleKey", "varchar", { length: 32, notNull: true }),
     c("userId", "int", { notNull: true }), c("hostId", "int", { notNull: true }), c("resourceId", "int", { notNull: true }),
     c("publicIp", "varchar", { length: 16, notNull: true }), c("name", "varchar", { length: 100, notNull: true }),
@@ -615,6 +617,7 @@ const tables: TableDef[] = [
     c("usage", "text"), c("usageAt", "bigint"),
   ], unique: [["ruleKey"], ["hostId", "port"]], indexes: [["userId"], ["resourceId"]] },
   { name: "hysteria_resources", columns: [
+    c("retiredAt", "bigint"),
     c("enabled", "bool", { notNull: true, default: true }),
     c("id", "id"), c("resourceKey", "varchar", { length: 32, notNull: true }),
     c("userId", "int", { notNull: true }), c("hostId", "int", { notNull: true }),
@@ -625,6 +628,7 @@ const tables: TableDef[] = [
     c("sendMbps", "int"), c("receiveMbps", "int"),
   ], unique: [["resourceKey"], ["serverName"]], indexes: [["hostId"], ["userId"]] },
   { name: "hysteria_rules", columns: [
+    c("retiredAt", "bigint"),
     c("id", "id"), c("ruleKey", "varchar", { length: 32, notNull: true }),
     c("userId", "int", { notNull: true }), c("hostId", "int", { notNull: true }), c("resourceId", "int", { notNull: true }),
     c("publicIp", "varchar", { length: 16, notNull: true }), c("name", "varchar", { length: 100, notNull: true }),

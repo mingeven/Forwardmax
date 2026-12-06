@@ -1,4 +1,4 @@
-import { resources as encryptedResources } from "../realityService";
+import { legacyHysteriaDomainExists } from "../legacyForwarding";
 import { randomBytes } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { isPlatformAdministrator, requirePlatformAdministrator } from "../platformAdministrator";
@@ -180,7 +180,7 @@ export const httpsProxyRouter = router({
         if (!reservation) throw new TRPCError({ code: "CONFLICT", message: proxyErrors.proxy_port_reserved });
         try {
           const [existing] = await proxyRows(`WHERE ${q("domain")} = ?`, [domain]);
-          const inUse = (await encryptedResources(`WHERE ${q("serverName")} = ? LIMIT 1`, [domain], "hysteria")).length;
+          const inUse = await legacyHysteriaDomainExists(domain);
           if (existing || inUse) throw new TRPCError({ code: "CONFLICT", message: "该域名已有代理，请在原节点上继续检测或编辑。" });
           const preflight = isPublic ? null : await proxyPreflight(ctx.user, { ...input, domain }, true);
           const publicIp = preflight ? assertPreflight(preflight) : proxyHostIPv4(host);

@@ -1,4 +1,4 @@
-import { realityPresence, recordRealityEnrollment } from "./realityService";
+import { hasLegacyForwardingHost, legacyRetirementPresence } from "./legacyForwarding";
 import { recordHostNetworkDiagnostics } from "./hostNetworkDiagnostics";
 import { proxyAgentPresence } from "./httpsProxyService";
 import { Router, Request, Response } from "express";
@@ -1480,15 +1480,14 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
       : undefined;
     const httpsProxy = req.secure && hasClocklessAgentAuth(req)
       ? await proxyAgentPresence(Number(host.id), req.body).catch(() => undefined) : undefined;
-    const encryptedForwardingAuthorized = req.secure && hasClocklessAgentAuth(req);
-    recordRealityEnrollment(Number(host.id), encryptedForwardingAuthorized);
-    const reality = encryptedForwardingAuthorized
-      ? await realityPresence(Number(host.id), req.body).catch(() => undefined) : undefined;
-    const networkDiagnosticRequest = encryptedForwardingAuthorized
+    const authenticatedHttps = req.secure && hasClocklessAgentAuth(req);
+    const reality = authenticatedHttps
+      ? await legacyRetirementPresence(Number(host.id), req.body).catch(() => undefined) : undefined;
+    const networkDiagnosticRequest = authenticatedHttps
       ? recordHostNetworkDiagnostics(Number(host.id), req.body) : undefined;
     res.json({
       ...presence, httpsProxy, reality, networkDiagnosticRequest, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
-      nextPresenceInterval: monitoringLive.active(Number(host.id)) || req.body?.realityReports?.length || reality?.checks?.length || networkDiagnosticRequest ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,
+      nextPresenceInterval: monitoringLive.active(Number(host.id)) || reality || networkDiagnosticRequest ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,
       tcpExitPolicies,
     });
   } catch (error) {
@@ -6247,7 +6246,8 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
     if (staleMigrationUpgrade) await db.clearHostAgentUpgradeRequest(host.id);
     const agentUpgradeRequestedAt = heartbeatTimestampMs((host as any).agentUpgradeRequestedAt);
     const agentUpgradeDue = agentUpgradeRequestedAt <= 0 || agentUpgradeRequestedAt <= responseIssuedAt;
-    const agentUpgrade = (host as any).agentUpgradeRequested && agentUpgradeDue && !agentUpgradeCompleted && !staleMigrationUpgrade ? {
+    const agentUpgrade = (host as any).agentUpgradeRequested && agentUpgradeDue && !agentUpgradeCompleted && !staleMigrationUpgrade
+      && !await hasLegacyForwardingHost(host.id, false) ? {
       targetVersion: requestedTargetVersion,
       panelUrl: agentMigrationTargetPanelUrl || panelUrl,
       releaseVersion: (host as any).agentUpgradeReleaseVersion || null,

@@ -1,4 +1,4 @@
-package reality
+package main
 
 import (
 	"context"
@@ -36,7 +36,12 @@ func TestNativeGOSTMultiIngressIPv4(t *testing.T) {
 		}
 	}()
 
-	listenPort := freePort(t)
+	reservation, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	listenPort := reservation.Addr().(*net.TCPAddr).Port
+	_ = reservation.Close()
 	port := strconv.Itoa(listenPort)
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
@@ -45,8 +50,16 @@ func TestNativeGOSTMultiIngressIPv4(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { cancel(); _ = cmd.Wait() }()
-	if !waitTCPListener(ctx, "127.0.0.1:"+port) {
-		t.Fatal("GOST IPv4 listener did not start")
+	for {
+		conn, err := net.DialTimeout("tcp4", "127.0.0.1:"+port, 100*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal("GOST IPv4 listener did not start")
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
 	for _, ip := range []string{"127.0.0.1", "127.0.0.2", "127.0.0.3"} {
 		addr := net.JoinHostPort(ip, port)

@@ -29,19 +29,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-## Hysteria
+## Historical encrypted-forwarding distributions
 
-- Upstream: <https://github.com/apernet/hysteria>, v2.14.0, source commit `c2b181e0b0e72b077e4b0b7297735af14d1f9929`.
-- License: MIT. Corresponding source: <https://github.com/apernet/hysteria/tree/app/v2.14.0>.
-- Unmodified Linux AMD64 and ARM64 binaries. Build downloads and runtime installs verify pinned SHA-256 values. The upstream license is distributed as `HYSTERIA_LICENSE.txt`.
-- The runtime connects exclusively to the rule's authenticated loopback relay. IPv4 authorization, TCP limits and accounting are enforced by the Agent. Upstream runtime update checks are disabled.
-
-## Xray-core
-
-- Upstream: <https://github.com/XTLS/Xray-core>, version 26.11.9, source commit `676eaf66f8f05d4d558ee7a74b4736623d3feeb9`.
-- License: MPL-2.0. Corresponding source: <https://github.com/XTLS/Xray-core/tree/v26.11.9>.
-- Unmodified Linux amd64 and arm64 release executables for optional VLESS + REALITY rules. The panel bundles the upstream license and supplies the binaries to authenticated managed deployments on demand.
-- The build and the Agent pin and verify the archive or executable SHA-256 before use. The Agent installs Xray to its private state directory. See `scripts/fetch-xray.sh`.
+The previous v2.3.324–v2.3.328 builds bundled Xray-core and Hysteria. Their notices remain in the [v2.3.328 source](https://github.com/mingeven/Forwardmax/blob/875352ec7ccb5774be011b972d97406bd7781110/THIRD_PARTY_NOTICES.md) and the corresponding distributions.
 
 ## resvg-js (build tool only)
 

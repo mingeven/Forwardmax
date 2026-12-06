@@ -14,10 +14,7 @@ const profile = mkdtempSync(join(tmpdir(), "fmx-help-chrome-"));
 const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", timeout: 30_000 }).trim();
 const id = "fmx-help-" + randomBytes(6).toString("hex");
 const finishing = process.env.FORWARDMAX_BROWSER_FINISH;
-const reality = process.env.FORWARDMAX_BROWSER_REALITY === "1";
-const hysteria = process.env.FORWARDMAX_BROWSER_HYSTERIA === "1";
 const multiIngress = process.env.FORWARDMAX_BROWSER_MULTI_INGRESS === "1";
-const encryptedUX = process.env.FORWARDMAX_BROWSER_ENCRYPTED_UX === "1";
 const httpsProxy = process.env.FORWARDMAX_BROWSER_HTTPS_PROXY;
 const shareFile = process.env.FORWARDMAX_V2RAYN_LINK_FILE;
 const admin = nativeOrigin ? JSON.parse(process.env.FORWARDMAX_BROWSER_FIXTURE_ADMIN)
@@ -43,7 +40,7 @@ try {
     origin = nativeOrigin;
   } else {
     docker("run", "-d", "--name", id, "-p", "127.0.0.1::3000", "-e", "DATABASE_TYPE=sqlite",
-      ...(encryptedUX ? ["-e", "FORWARDX_TRUST_PROXY=1"] : []), image);
+      ...(multiIngress ? ["-e", "FORWARDX_TRUST_PROXY=1"] : []), image);
     started = true;
     origin = "http://" + docker("port", id, "3000/tcp");
     await retry(() => rpc("setup.status"), 35);
@@ -51,22 +48,13 @@ try {
     await rpc("setup.createAdmin", { email: admin.username, password: admin.password, name: "帮助验收" });
     await rpc("auth.login", admin);
     await rpc("users.create", { ...reader, name: "文档读者" });
-    if (hysteria || encryptedUX) {
-      // Only saved resource definitions are seeded. No monitored rule,
-      // throughput sample, credential or online node is simulated.
+    if (multiIngress) {
       docker("exec", id, "node", "-e", `
         const db = require('better-sqlite3')('/data/forwardx.db');
         const user = db.prepare("SELECT id FROM users WHERE role='admin' ORDER BY id LIMIT 1").get();
-        db.prepare('INSERT INTO reality_resources (userId,hostId,name,serverName,coverIP,rateMbps) VALUES (?,?,?,?,?,?)')
-          .run(user.id, 1, '隔离测试入口', 'cover.fixture.example', '11.77.55.82', 0);
-        db.prepare('INSERT INTO hysteria_resources (resourceKey,userId,hostId,name,serverName,publicIp,rateMbps) VALUES (?,?,?,?,?,?,?)')
-          .run('f'.repeat(32), user.id, 1, '隔离测试 QUIC', 'hy.fixture.example','11.77.55.80', 0);
-        if (${encryptedUX}) {
-          db.prepare('INSERT INTO hosts (id,userId,name,ip,agentVersion,isOnline,lastHeartbeat,agentToken) VALUES (?,?,?,?,?,?,?,?)')
-            .run(1, user.id, '隔离验收入口', '11.77.55.80', '2.2.224', 1, Math.floor(Date.now()/1000), "isolated-browser-fixture-host");
-          db.prepare('INSERT INTO https_proxy_domains (domain,zoneId,credential,enabled) VALUES (?,?,?,1)')
-            .run('hy.fixture.example','a'.repeat(32),'read-only-browser-fixture');
-        }
+        const insert = db.prepare('INSERT INTO hosts (id,userId,name,ip,agentVersion,isOnline,lastHeartbeat,agentToken) VALUES (?,?,?,?,?,?,?,?)');
+        insert.run(1, user.id, '隔离验收入口', '11.77.55.80', '2.2.224', 1, Math.floor(Date.now()/1000), 'isolated-browser-fixture-host');
+        insert.run(2, user.id, '另一台隔离主机', '11.77.55.81', null, 0, null, 'isolated-browser-fixture-other');
         db.close();
       `);
     }
@@ -169,13 +157,13 @@ try {
 
   await send("Page.enable");
   await send("Network.enable");
-  if (encryptedUX) await send("Network.setExtraHTTPHeaders", { headers: { "X-Forwarded-Proto": "https" } });
+  if (multiIngress) await send("Network.setExtraHTTPHeaders", { headers: { "X-Forwarded-Proto": "https" } });
   // Page rendering and interactions must work while external HTTPS is blocked.
   await send("Network.setBlockedURLs", { urls: ["https://*"] });
   if (!nativeOrigin) await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source: "if (!localStorage.getItem('forwardx-theme')) localStorage.setItem('forwardx-theme','light');" +
-      (finishing || httpsProxy || reality || hysteria || encryptedUX ? "localStorage.setItem('forwardx.language','zh-CN');" : ""),
+      (finishing || httpsProxy || multiIngress ? "localStorage.setItem('forwardx.language','zh-CN');" : ""),
   });
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 980, deviceScaleFactor: 1, mobile: false });
 
@@ -184,195 +172,89 @@ try {
   await eventually(`location.pathname === "/login" && !document.querySelector("[data-help-center]")`);
   assert.equal(await signIn(admin), "admin");
 
-  if (encryptedUX) {
-    const tool = `${dialog}?.querySelector('[aria-labelledby="port-forwarding-tool"]')`;
-    async function openResource(kind) {
-      await visit("/tunnels?tab=ports");
-      await click(button("新增"));
-      await eventually(`${tool}?.textContent.trim() === "GOST 普通转发"`);
-      if (kind === "GOST") return;
-      await click(tool);
-      await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === ${JSON.stringify(kind)})`);
-      await eventually(`!!${dialog}?.querySelector('#encrypted-host')`);
+  if (multiIngress) {
+    async function browserRpc(route, data) {
+      const body = JSON.stringify({ json: data });
+      const result = await evaluate(`(async () => {
+        const res = await fetch('/api/trpc/' + ${JSON.stringify(route)}, {method:'POST',headers:{'content-type':'application/json'},body:${JSON.stringify(body)}});
+        return {ok: res.ok, body: await res.json()};
+      })()`);
+      assert.equal(result.ok, true, JSON.stringify(result.body?.error?.json?.message ?? route));
+      return result.body?.result?.data?.json;
     }
-    stage = "light REALITY uses the shared Select and collapses manual controls";
-    await openResource("VLESS + REALITY");
-    await eventually(`!!${dialog}?.querySelector("details:not([open])") && ${dialog}.innerText.includes("默认在四个内置站点中自动选择")`);
-    await click(`document.querySelector('#encrypted-host:not([disabled])')`);
-    await eventually(`document.querySelector('[role="listbox"] [role="option"][data-disabled]')?.innerText.includes('版本过低') === true`);
-    await screenshot("reality-light-host.png");
-    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
-    await eventually(`!document.querySelector('[role="listbox"]')`);
-    await click(`${dialog}.querySelector('summary')`);
-    await click("document.querySelector('#reality-site-mode')");
-    await eventually(`!![...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('手动选择候选站点'))`);
-    await screenshot("reality-manual-mode.png");
-    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('手动选择候选站点'))`);
-    await click("document.querySelector('#reality-preset')");
-    await eventually(`JSON.stringify([...document.querySelectorAll('[role="option"]:not([data-disabled])')].map(el => el.textContent.trim())) === JSON.stringify(['www.nvidia.com','www.amd.com','www.apple.com','www.intel.com'])`);
-    await screenshot("reality-presets.png");
-    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.trim() === 'www.amd.com')`);
-    await click("document.querySelector('#reality-site-mode')");
-    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('自定义站点'))`);
-    await eventually(`!!${dialog}.querySelector('input[name=serverName]') && !!${dialog}.querySelector('input[name=coverIP]') && !${dialog}.querySelector('input[name=coverAuthorized]')`);
-
-    stage = "dark Hysteria defaults to the configured public domain";
-    await evaluate("localStorage.setItem('forwardx-theme', 'dark')");
-    await openResource("Hysteria2");
-    await eventually(`document.documentElement.classList.contains('dark') && document.querySelector('#hysteria-domain-source')?.innerText.includes('平台公共域名')`);
-    await eventually(`document.querySelector('#hysteria-zone')?.innerText.includes('hy.fixture.example') && !${dialog}.querySelector('input[name=prefix]')`);
-    await click("document.querySelector('#hysteria-zone')");
-    await eventually(`document.querySelector('[role="listbox"]')?.innerText.includes('hy.fixture.example')`);
-    await screenshot("hysteria-dark-public-domain.png");
-    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('hy.fixture.example'))`);
-    await click("document.querySelector('#hysteria-domain-source')");
-    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('免域名'))`);
-    await eventually(`${dialog}.innerText.includes('独立 CA') && !${dialog}.querySelector('input[name=domain]')`);
-    await screenshot("hysteria-private-ca.png");
-    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true, screenWidth: 390, screenHeight: 844 });
-    await click("document.querySelector('#hysteria-domain-source')");
-    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('自定义域名'))`);
-    await eventually(`!!${dialog}.querySelector('input[name=domain]') && document.documentElement.scrollWidth <= window.innerWidth`);
-    await screenshot("hysteria-mobile-custom-domain.png");
-    await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 980, deviceScaleFactor: 1, mobile: false });
-    await visit("/rules");
-    await click(button("添加规则"));
-    await click(`${dialog}.querySelector('[aria-labelledby="rule-port-resource"]')`);
-    await click(`[...document.querySelectorAll('[role="option"]')].find(el => el.textContent.includes('隔离测试 QUIC'))`);
-    await click(`${dialog}.querySelector('summary')`);
-    await click("document.querySelector('#hysteria-rule-hops')");
-    await eventually(`document.querySelector('[role="listbox"]')?.innerText.includes('4 个端口（推荐）')`);
-    await screenshot("hysteria-hop-rule.png");
-    console.log("PASS: existing GOST default, shared Select in light/dark, mobile, REALITY manual controls and Hysteria public domain default");
-    if (multiIngress) {
-      async function browserRpc(route, data) {
-        const body = JSON.stringify({ json: data });
-        const result = await evaluate(`(async () => {
-          const res = await fetch('/api/trpc/' + ${JSON.stringify(route)}, {method:'POST',headers:{'content-type':'application/json'},body:${JSON.stringify(body)}});
-          return {ok: res.ok, body: await res.json()};
-        })()`);
-        assert.equal(result.ok, true, JSON.stringify(result.body?.error?.json?.message ?? route));
-        return result.body?.result?.data?.json;
+    await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
+    stage = "multi-ingress host form";
+    await visit("/hosts?hostId=1");
+    const mode = `[...${dialog}.querySelectorAll('label')].find(el => el.textContent.includes('多入口地址模式'))?.querySelector('[role="switch"]')`;
+    await eventually(`${mode}?.getAttribute('aria-checked') === 'false'`);
+    await click(mode);
+    for (const [index, [label, address]] of [
+      ["电信", "192.0.2.10"], ["联通", "192.0.2.11"], ["移动", "192.0.2.12"], ["域名", "ingress.example.test"],
+    ].entries()) {
+      await click(button("添加入口地址", dialog));
+      for (const [caption, value] of [["入口名称", label], ["客户端 IPv4 或域名", address]]) {
+        const input = `[...${dialog}.querySelectorAll('label')].filter(el => el.textContent.trim() === ${JSON.stringify(caption)})[${index}]?.querySelector('input')`;
+        await eventually(`!!${input}`);
+        await evaluate(`${input}.focus()`);
+        await send("Input.insertText", { text: value });
       }
-      await send("Browser.grantPermissions", { origin, permissions: ["clipboardReadWrite", "clipboardSanitizedWrite"] });
-      stage = "multi-ingress host form";
-      await visit("/hosts?hostId=1");
-      const mode = `[...${dialog}.querySelectorAll('label')].find(el => el.textContent.includes('多入口地址模式'))?.querySelector('[role="switch"]')`;
-      await eventually(`${mode}?.getAttribute('aria-checked') === 'false'`);
-      await click(mode);
-      for (const [index, [label, address]] of [
-        ["电信", "192.0.2.10"], ["联通", "192.0.2.11"], ["移动", "192.0.2.12"], ["域名", "ingress.example.test"],
-      ].entries()) {
-        await click(button("添加入口地址", dialog));
-        for (const [caption, value] of [["入口名称", label], ["客户端 IPv4 或域名", address]]) {
-          const input = `[...${dialog}.querySelectorAll('label')].filter(el => el.textContent.trim() === ${JSON.stringify(caption)})[${index}]?.querySelector('input')`;
-          await eventually(`!!${input}`);
-          await evaluate(`${input}.focus()`);
-          await send("Input.insertText", { text: value });
-        }
-      }
-      await click(`[...${dialog}.querySelectorAll('button')].filter(el => el.textContent.trim() === '设为默认')[1]`);
-      await screenshot("multi-ingress-host.png");
-      await click(button("保存", dialog));
-      await eventually(`!${dialog}`);
-
-      stage = "old Agent diagnostics stays explicitly unsupported";
-      await visit("/hosts?hostId=1");
-      const diagnostic = `[...${dialog}.querySelectorAll('summary')].find(el => el.textContent.trim() === '只读网络诊断')`;
-      await click(diagnostic);
-      await eventually(`${dialog}?.innerText.includes('当前 Agent 或接入方式不支持网络诊断')`);
-      await screenshot("host-network-diagnostics.png");
-
-      stage = "one IPv4 port resource and scoped rule with all connection aliases";
-      const { id: resourceId } = await browserRpc("forwardGroups.create", { name: "浏览器 GOST 单机资源", groupMode: "port", groupType: "host",
-        forwardType: "gost", members: [{ memberType: "host", hostId: 1, isEnabled: true }] });
-      const { sourcePort } = await browserRpc("rules.create", { name: "同一规则三网接入", forwardGroupId: resourceId, protocol: "tcp", forwardType: "gost",
-        sourcePort: 0, targetIp: "198.51.100.50", targetPort: 443 });
-      assert.ok(sourcePort > 0);
-      await visit("/tunnels?tab=ports");
-      const card = title => `[...document.querySelectorAll('[data-theme-part="card"]')].find(el => [...el.querySelectorAll('p,h3')].some(item => item.textContent.trim() === ${JSON.stringify(title)}))`;
-      await click(button("转发规则", `(${card("浏览器 GOST 单机资源")} || document.createElement('div'))`));
-      const scoped = `document.querySelector('section[aria-label="关联转发规则"]')`;
-      await eventually(`location.pathname === '/tunnels' && ${scoped}?.innerText.includes('同一规则三网接入')`);
-      for (const address of ["192.0.2.10", "192.0.2.11", "192.0.2.12", "ingress.example.test"]) {
-        await eventually(`${scoped}?.innerText.includes(${JSON.stringify(address + ":" + sourcePort)})`);
-      }
-      await click(button("复制全部地址", scoped));
-      assert.equal(await evaluate("navigator.clipboard.readText()"), ["192.0.2.12", "192.0.2.10", "192.0.2.11", "ingress.example.test"]
-        .map(address => address + ":" + sourcePort).join("\n"));
-      await screenshot("scoped-port-rules.png");
-      await click(`${scoped}?.querySelector('button[aria-label="编辑"]')`);
-      await eventually(`${dialog}?.innerText.includes('编辑规则')`);
-      await eventually(`[...${dialog}.querySelectorAll('input')].some(el => el.value === ${JSON.stringify(String(sourcePort))})`);
-      await click(button("取消", dialog));
-      await eventually(`!${dialog}`);
-
-      stage = "encrypted resource rename and in-place linked rules";
-      await visit("/tunnels?tab=ports");
-      const hyCard = `(${card("隔离测试 QUIC")} || document.createElement('div'))`;
-      await eventually(`!!(${button("编辑资源", hyCard)})`);
-      await evaluate(`(${button("编辑资源", hyCard)}).click()`);
-      await eventually(`${dialog}?.querySelector('h2')?.innerText === '编辑资源'`);
-      await fillField("资源名称", "隔离 QUIC 已编辑");
-      await click(button("保存", dialog));
-      await eventually(`!!(${card("隔离 QUIC 已编辑")})`);
-      await eventually(`!${dialog}`);
-      await evaluate(`(${button("转发规则", `(${card("隔离 QUIC 已编辑")} || document.createElement('div'))`)}).click()`);
-      await eventually(`location.pathname === '/tunnels' && document.body.innerText.includes('暂无关联转发规则')`);
-      await screenshot("encrypted-resources-inline.png");
-      console.log("PASS: multi-ingress host, scoped rules, alias list and clipboard, old Agent diagnostics, encrypted resource editing");
     }
+    await click(`[...${dialog}.querySelectorAll('button')].filter(el => el.textContent.trim() === '设为默认')[1]`);
+    await screenshot("multi-ingress-host.png");
+    await click(button("保存", dialog));
+    await eventually(`!${dialog}`);
 
-  } else if (hysteria) {
-    stage = "three port forwarding choices";
+    stage = "old Agent diagnostics stays explicitly unsupported";
+    await visit("/hosts?hostId=1");
+    const diagnostic = `[...${dialog}.querySelectorAll('summary')].find(el => el.textContent.trim() === '只读网络诊断')`;
+    await click(diagnostic);
+    await eventually(`${dialog}?.innerText.includes('当前 Agent 或接入方式不支持网络诊断')`);
+    await screenshot("host-network-diagnostics.png");
+
+    stage = "one IPv4 port resource and scoped rule with all connection aliases";
+    const { id: resourceId } = await browserRpc("forwardGroups.create", { name: "浏览器 GOST 单机资源", groupMode: "port", groupType: "host",
+      forwardType: "gost", members: [{ memberType: "host", hostId: 1, isEnabled: true }] });
+    const { sourcePort } = await browserRpc("rules.create", { name: "同一规则三网接入", forwardGroupId: resourceId, protocol: "tcp", forwardType: "gost",
+      sourcePort: 0, targetIp: "198.51.100.50", targetPort: 443 });
+    assert.ok(sourcePort > 0);
     await visit("/tunnels?tab=ports");
-    await click(button("新增"));
-    const tool = `${dialog}?.querySelector('[aria-labelledby="port-forwarding-tool"]')`;
-    await eventually(`${tool}?.textContent.trim() === "GOST 普通转发"`);
-    await click(tool);
-    await eventually(`(() => {
-      const options = [...document.querySelectorAll('[role="option"]')].map(node => node.textContent.trim());
-      return ["GOST 普通转发","VLESS + REALITY","Hysteria2"].every(option => options.includes(option));
-    })()`);
-    await screenshot("encrypted-port-tools.png");
-    await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === "VLESS + REALITY")`);
-    await eventually(`!!${dialog}?.querySelector("details:not([open]) input[name=cover]") && ${dialog}.innerText.includes("自动从已授权站点库")`);
-    await screenshot("vless-reality-create.png");
-    await click(tool);
-    await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === "Hysteria2")`);
-    await eventually(`!!${dialog}?.querySelector('input[name=domain]') && !${dialog}.querySelector('input[name=cover]')`);
-    await screenshot("hysteria-resource.png");
-
-    stage = "the existing forwarding rule dialog";
-    await visit("/rules");
-    await click(button("添加规则"));
-    await eventually(`!!${dialog}?.querySelector('[aria-labelledby="rule-port-resource"]')`);
-    const resources = `${dialog}?.querySelector('[aria-labelledby="rule-port-resource"]')`;
-    await click(resources);
-    await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.includes("隔离测试 QUIC"))`);
-    await eventually(`${dialog}?.innerText.includes("入口 UDP 端口") && !${dialog}.innerText.includes("分享链接")`);
-    for (const [name,value] of Object.entries({name:"隔离规则示例",port:"24443",ip:"11.77.55.81",targetPort:"8081"})) {
-      await evaluate(`${dialog}.querySelector('input[name="${name}"]').focus()`);
-      await send("Input.insertText", { text: value });
+    const card = title => `[...document.querySelectorAll('[data-theme-part="card"]')].find(el => [...el.querySelectorAll('p,h3')].some(item => item.textContent.trim() === ${JSON.stringify(title)}))`;
+    await click(button("转发规则", `(${card("浏览器 GOST 单机资源")} || document.createElement('div'))`));
+    const scoped = `document.querySelector('section[aria-label="关联转发规则"]')`;
+    await eventually(`location.pathname === '/tunnels' && ${scoped}?.innerText.includes('同一规则三网接入')`);
+    for (const address of ["192.0.2.10", "192.0.2.11", "192.0.2.12", "ingress.example.test"]) {
+      await eventually(`${scoped}?.innerText.includes(${JSON.stringify(address + ":" + sourcePort)})`);
     }
-    await screenshot("unified-forward-rule.png");
-    await visit("/help#vless-reality");
-    await eventually(`!!document.querySelector("#vless-reality") && !!document.querySelector("#hysteria-forwarding")`);
-    console.log("PASS: three forwarding tools, automatic REALITY, unified rule creation and local help");
-  } else if (reality) {
-    stage = "port forwarding defaults and VLESS resource screen";
-    await visit("/tunnels?tab=ports");
-    await click(button("新增"));
-    const tool = `${dialog}?.querySelector('[aria-labelledby="port-forwarding-tool"]')`;
-    await eventually(`${tool}?.textContent.trim() === "GOST 普通转发"`);
-    await click(tool);
-    await click(`[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.trim() === "VLESS + REALITY")`);
-    await eventually(`!!${dialog}?.querySelector('input[name="cover"]') && ${dialog}.querySelector('input[name="rate"]').value === "0"`);
-    await screenshot("vless-reality-create.png");
+    await click(button("复制全部地址", scoped));
+    assert.equal(await evaluate("navigator.clipboard.readText()"), ["192.0.2.12", "192.0.2.10", "192.0.2.11", "ingress.example.test"]
+      .map(address => address + ":" + sourcePort).join("\n"));
+    await screenshot("scoped-port-rules.png");
+    await click(`${scoped}?.querySelector('button[aria-label="编辑"]')`);
+    await eventually(`${dialog}?.innerText.includes('编辑规则')`);
+    await eventually(`[...${dialog}.querySelectorAll('input')].some(el => el.value === ${JSON.stringify(String(sourcePort))})`);
     await click(button("取消", dialog));
-    await visit("/help#vless-reality");
-    await eventually(`!!document.querySelector("#vless-reality")`);
-    console.log("PASS: VLESS resource picker, GOST default, limits and local help");
+    await eventually(`!${dialog}`);
+
+    stage = "monitoring routes and scoped host details";
+    await visit("/monitoring/hosts");
+    const nav = `document.querySelector('nav[aria-label="实时监控"]')`;
+    await eventually(`${nav}?.querySelectorAll('a').length === 4 && document.body.innerText.includes('隔离验收入口')`);
+    await screenshot("monitoring-hosts.png");
+    for (const [path, label] of [["rules", "转发监控"], ["links", "链路监控"], ["events", "异常事件"], ["hosts", "主机监控"]]) {
+      await click(`${nav}?.querySelector('a[href="/monitoring/${path}"]')`);
+      await eventually(`location.pathname === '/monitoring/${path}' && ${nav}?.querySelector('[aria-current="page"]')?.textContent === ${JSON.stringify(label)}`);
+    }
+    await click(`document.querySelector('a[href="/monitoring/hosts?hostId=1"]')`);
+    await eventually(`document.querySelector('h1')?.textContent === '隔离验收入口' &&
+      !!document.querySelector('a[href="/hosts?hostId=1"]') &&
+      !document.body.innerText.includes('另一台隔离主机') &&
+      document.querySelector('nav[aria-label="面包屑"] [aria-current="page"]')?.textContent === '隔离验收入口'`);
+    await screenshot("monitoring-host-detail.png");
+    await click(`[...document.querySelectorAll('a')].find(a => a.textContent === '查看全部主机')`);
+    await eventually(`document.body.innerText.includes('另一台隔离主机') && document.querySelector('h1')?.textContent === '主机监控'`);
+    await click(`document.querySelector('button[aria-label="业务角色"]')`);
+    await eventually(`!!document.querySelector('[role="listbox"]')`);
+    console.log("PASS: multi-ingress host, scoped rules, alias clipboard, diagnostics and four monitoring pages");
   } else if (httpsProxy === "create") {
     stage = "actual HTTPS proxy creation in the panel";
     await visit("/https-proxy");

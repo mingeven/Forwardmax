@@ -10,6 +10,7 @@ on:
       - "server/repositories/monitoringRepository.ts"
       - "server/smartBalancing/**"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -55,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           output="$RUNNER_TEMP/monitoring-db-switch.log"
-          if ! node --import tsx --test server/monitoringDatabaseSwitch.integration.test.ts | tee "$output"; then
+          if ! node --import tsx --test server/monitoringDatabaseSwitch.integration.test.ts server/legacyForwarding.test.ts | tee "$output"; then
             while IFS= read -r message; do
               printf '::error title=Monitoring database acceptance::%s\n' "$message"
             done < <(awk '/^not ok |DatabaseSwitch.*failed stage=|^ *error: |AssertionError|^ *[+-] (actual|expected)|^ *cause:/ || /^[[:space:]]*(error|Error): /' "$output")

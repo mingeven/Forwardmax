@@ -1178,8 +1178,8 @@ function DashboardLayoutContent({
     ...visibleMainMenuItems,
     ...(isAdmin ? [{
       icon: Activity, label: translateText("实时监控"), menuKey: "monitoring" as const,
-      path: "/monitoring/rules",
-      children: monitoringPages.filter(page => page.key !== "hosts").map(page => ({ path: `/monitoring/${page.key}`, label: translateText(page.label) })),
+      path: "/monitoring/hosts",
+      children: monitoringPages.map(page => ({ path: `/monitoring/${page.key}`, label: translateText(page.label) })),
     }] : []),
     ...userStoreMenuItems,
     ...(!isAdmin ? [{ icon: Handshake, label: translateText(getSidebarMenuLabel("affiliates")), path: "/affiliates", menuKey: "affiliates" as const }] : []),

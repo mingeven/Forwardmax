@@ -1,6 +1,4 @@
 import { activeClientEntries } from "@shared/clientEntryAddresses";
-import { EncryptedRuleForm, RealityRuleList } from "@/components/RealityForwarding";
-import { encryptedForwardLabels } from "@shared/reality";
 import { getFormatLocale } from "@/i18n";
 import { t as translateText } from "@/i18n";
 import { HintSwitch } from "@/components/ui/hint-switch";
@@ -2122,12 +2120,6 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
   });
 
   const [showDialog, setShowDialog] = useState(false);
-  const [encryptedResourceKey, setEncryptedResourceKey] = useState("");
-  const { data: allEncryptedResources = [] } = trpc.reality.listResources.useQuery(undefined, {
-    enabled: user?.role === "admin" && !portResourceId, staleTime: 10_000, retry: false,
-  });
-  const encryptedResources = allEncryptedResources.filter(resource => resource.enabled);
-  const encryptedKey = (resource: typeof encryptedResources[number]) => `${resource.protocol}:${resource.id}`;
   const [editingId, setEditingId] = useState<number | null>(null);
   const [formGroupIds, setFormGroupIds] = useState<number[]>([]);
   const [editingRuleOwnerId, setEditingRuleOwnerId] = useState<number | null>(null);
@@ -2479,13 +2471,7 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
 
   const setRouteMode = (mode: RuleRouteMode) => {
     if (mode === form.routeMode) return;
-    if (mode === "local" && !canUseLocalForward) {
-      if (!editingId && encryptedResources.length) {
-        setEncryptedResourceKey(encryptedKey(encryptedResources[0]));
-        setForm(prev => ({ ...prev, routeMode: mode, forwardGroupId: null, hostId: null, tunnelId: null }));
-      }
-      return;
-    }
+    if (mode === "local" && !canUseLocalForward) return;
     if (mode === "tunnel" && !canUseGost) return;
     const localUsesSavedForward = mode === "local" && canUseSavedLocalForward;
     const nextGroups = localUsesSavedForward
@@ -2605,7 +2591,6 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
   };
 
   const resetForm = () => {
-    setEncryptedResourceKey("");
     setFormGroupIds([]);
     setEditingRuleOwnerId(null);
     setForm({ ...defaultForm, failoverTargetsText: "" });
@@ -2629,12 +2614,6 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
     const firstGroup = canUseFailoverGroup ? availableFailoverForwardGroups[0] : null;
     const hasSavedLocalForward = !!firstPortGroup && !!firstLocalForwardType;
     const hasBillingHostLocalForward = !!firstBillingHost && !!firstDirectForwardType;
-    if (!hasSavedLocalForward && !hasBillingHostLocalForward && encryptedResources.length) {
-      setEncryptedResourceKey(encryptedKey(encryptedResources[0]));
-      setForm({ ...defaultForm, routeMode: "local", forwardGroupId: null, hostId: null, tunnelId: null });
-      setShowDialog(true);
-      return;
-    }
     if (preferredRouteMode === "local") {
       if (hasSavedLocalForward) {
         setForm({
@@ -3051,15 +3030,13 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
   const canUseGost = allowedForwardTypes.includes("gost") && supportedTunnels.length > 0;
   const canUseForwardChain = availableForwardChainGroups.length > 0;
   const canUseFailoverGroup = availableFailoverForwardGroups.length > 0;
-  const combinedPortPicker = !editingId && form.routeMode === "local" && encryptedResources.length > 0;
-  const encryptedResource = combinedPortPicker ? encryptedResources.find(resource => encryptedKey(resource) === encryptedResourceKey) : undefined;
-  const canCreateRule = canUseLocalForward || canUseGost || canUseForwardChain || canUseFailoverGroup || encryptedResources.length > 0;
+  const canCreateRule = canUseLocalForward || canUseGost || canUseForwardChain || canUseFailoverGroup;
   const routeModeTabItems: SlidingTabItem<RuleRouteMode>[] = [
     {
       value: "local",
       label: translateText("端口转发"),
       icon: ArrowRightLeft,
-      disabled: (!canUseLocalForward && (!encryptedResources.length || !!editingId)) || (routeModeLocked && form.routeMode !== "local"),
+      disabled: !canUseLocalForward || (routeModeLocked && form.routeMode !== "local"),
     },
     {
       value: "tunnel",
@@ -6765,7 +6742,6 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
         </div>
       </div>
 
-      <RealityRuleList search={ruleSearchQuery} />
 
       {!canAdd && !rulePermissionLoading && (
         <div className="flex items-center gap-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-sm text-amber-700 dark:text-amber-400">
@@ -7261,33 +7237,6 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
               />
             </Tabs>
 
-            {combinedPortPicker && <div className="space-y-2">
-              <Label id="rule-port-resource">{translateText("所属转发资源")}</Label>
-              <Select value={encryptedResourceKey || (form.forwardGroupId ? String(form.forwardGroupId) : undefined)}
-                onValueChange={value => {
-                  if (encryptedResources.some(resource => encryptedKey(resource) === value)) {
-                    setEncryptedResourceKey(value);
-                    return;
-                  }
-                  const nextGroupId = Number(value);
-                  const group = forwardGroupById.get(nextGroupId);
-                  setEncryptedResourceKey("");
-                  setForm({ ...form, forwardGroupId: nextGroupId, hostId: null, tunnelId: null,
-                    forwardType: getForwardGroupRuleForwardType(group, form.forwardType) });
-                }}>
-                <SelectTrigger aria-labelledby="rule-port-resource"><SelectValue placeholder={translateText("请选择端口转发")} /></SelectTrigger>
-                <SelectContent>
-                  {availablePortForwardGroups.map(group => <SelectItem key={group.id} value={String(group.id)}>{renderForwardGroupSelectLabel(group)}</SelectItem>)}
-                  {encryptedResources.map(resource => <SelectItem key={encryptedKey(resource)} value={encryptedKey(resource)}>
-                    {resource.name} · {encryptedForwardLabels[resource.protocol]}
-                  </SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>}
-            {encryptedResource ? <EncryptedRuleForm key={encryptedKey(encryptedResource)} resource={encryptedResource} onClose={() => {
-              resetForm();
-              setShowDialog(false);
-            }} /> : <>
             <RuleRouteTransition
               transitionKey={`rule-route-${form.routeMode}-${isForwardGroupRouteMode ? "resource" : "direct"}`}
               className="space-y-3"
@@ -7337,7 +7286,7 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
                 </div>
               )}
 
-              {!combinedPortPicker && (isForwardGroupRouteMode || keepLegacyLocalRoute) && (
+              {(isForwardGroupRouteMode || keepLegacyLocalRoute) && (
                 <div className="space-y-2 rounded-md border border-emerald-500/20 bg-emerald-500/5 p-2.5">
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
                     <div className="space-y-2">
@@ -7684,9 +7633,8 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
             )}
             {(editingId ? editingRuleOwnerId === Number(user?.id) : !createOwnerUserId || createOwnerUserId === Number(user?.id)) && <RuleGroupMultiSelect value={formGroupIds} onChange={setFormGroupIds} />}
             {user?.role === "admin" && <RuleLimitsForm key={`${showDialog}-${editingId}`} value={form.limits} onChange={limits => setForm(prev => ({ ...prev, limits }))} />}
-            </>}
           </div>
-          {!encryptedResource && <DialogFooter className="shrink-0 gap-2 border-t border-border/60 bg-background/95 pt-3">
+          <DialogFooter className="shrink-0 gap-2 border-t border-border/60 bg-background/95 pt-3">
             <Button variant="outline" onClick={() => setShowDialog(false)}>{translateText("取消")}</Button>
             <Button
               onClick={handleSubmit}
@@ -7694,7 +7642,7 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
             >
               {isPending ? translateText("处理中...") : editingId ? translateText("保存") : translateText("创建")}
             </Button>
-          </DialogFooter>}
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

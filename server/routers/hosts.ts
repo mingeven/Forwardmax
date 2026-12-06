@@ -1,7 +1,7 @@
 import { clientEntryAddressesSchema } from "../../shared/clientEntryAddresses";
 import { readHostNetworkDiagnostics, requestHostNetworkDiagnostics } from "../hostNetworkDiagnostics";
 import { isHostStatusOnline } from "../hostStatusNotifier";
-import { resources as realityResources, rules as realityRules, realityView } from "../realityService";
+import { hasLegacyForwardingHost } from "../legacyForwarding";
 import { quoteIdentifier } from "../dbCompat";
 import { proxyRows } from "../httpsProxyService";
 import { readHostBandwidth, readMonitoringCapacity } from "../repositories/monitoringRepository";
@@ -28,7 +28,7 @@ import { displayQueries } from "../displayQueryCache";
 import { latencyHistoryQueryCache } from "../ruleLatencyQueryCache";
 import { latencyHistoryWindowInput, resolveLatencyHistoryWindow } from "../latencyHistoryWindow";
 import { getHostAvailability } from "../repositories/hostAvailabilityRepository";
-import { describePortPolicy, isPortAllowedByPolicy, normalizePortAllowlist, portPolicyFrom, portPolicyHasRestriction } from "../portPolicy";
+import { describePortPolicy, normalizePortAllowlist, portPolicyFrom, portPolicyHasRestriction } from "../portPolicy";
 import { isValidHostOrIp as isValidNetworkHostOrIp } from "../networkAddress";
 import { planAgentUpgradeWaves } from "../agentUpgradeRollout";
 import { billingCalendarParts } from "@shared/billingTime";
@@ -1410,18 +1410,6 @@ export const hostsRouter = router({
         const entryChanged = ["entryIp", "tunnelEntryIp", "ip", "ipv4", "ipv6"].some((key) =>
           (data as any)[key] !== undefined && String((data as any)[key] || "") !== String((host as any)[key] || "")
         );
-        if (portRangeChanged || protocolPolicyChanged) {
-          const policy = portPolicyFrom({ ...host, ...data });
-          const blocked = hostProtocolPolicyFields.some(key => !!(data[key] ?? host[key]));
-          const reality = (await Promise.all([
-            realityRules(`WHERE ${quoteIdentifier("hostId")} = ?`, [id]),
-            realityRules(`WHERE ${quoteIdentifier("hostId")} = ?`, [id], "hysteria"),
-          ])).flat();
-          if (reality.some(rule => (rule.state !== "stopped" || realityView(rule).phase !== "stopped") &&
-              (blocked || !isPortAllowedByPolicy(Number(rule.port), policy)))) {
-            throw new TRPCError({ code: "CONFLICT", message: "请先停止受影响的加密转发规则，并等待 Agent 确认。" });
-          }
-        }
         if (entryChanged) {
           Object.assign(data as any, {
             geoCountryCode: null,
@@ -1498,11 +1486,8 @@ export const hostsRouter = router({
         if ((await proxyRows('WHERE ' + quoteIdentifier("hostId") + ' = ? LIMIT 1', [input.id])).length) {
           throw new TRPCError({ code: "CONFLICT", message: "请先删除这台主机的 HTTPS 代理，并等待 Agent 确认清理。" });
         }
-        if ((await realityResources('WHERE ' + quoteIdentifier("hostId") + ' = ? LIMIT 1', [input.id])).length) {
-          throw new TRPCError({ code: "CONFLICT", message: "请先删除这台主机的 VLESS + REALITY 规则和资源。" });
-        }
-        if ((await realityResources(`WHERE ${quoteIdentifier("hostId")} = ? LIMIT 1`, [input.id], "hysteria")).length) {
-          throw new TRPCError({ code: "CONFLICT", message: "请先删除这台主机的 Hysteria2 规则和资源。" });
+        if (await hasLegacyForwardingHost(input.id)) {
+          throw new TRPCError({ code: "CONFLICT", message: "请先完成此节点的旧转发规则撤销与资源归档。" });
         }
         return deleteHostWithImpact(input.id, input.confirmOfflineCleanup);
       })),
@@ -1608,6 +1593,9 @@ export const hostsRouter = router({
         if (currentVersion && isAgentVersionAtLeast(currentVersion, targetVersion)) {
           return { success: true, pushed: false, alreadyLatest: true };
         }
+        if (await hasLegacyForwardingHost(host.id, false)) {
+          throw new Error("请先在端口转发页面撤销旧协议规则并等待 Agent 回执，再升级该节点。");
+        }
         appendPanelLog("info", `[AgentUpgrade] request host=${host.id} name=${host.name} current=${currentVersion || "-"} target=${targetVersion}`);
         await assertAgentReleaseAssetsReady(targetVersion);
         await db.requestHostAgentUpgrade(input.hostId, targetVersion);
@@ -1650,6 +1638,9 @@ export const hostsRouter = router({
           }
           return true;
         });
+        const blocked = (await Promise.all(upgradeHosts.map(async host =>
+          await hasLegacyForwardingHost(host.id, false) ? host.name : null))).filter(Boolean);
+        if (blocked.length) throw new Error(`请先撤销旧协议规则并等待 Agent 回执：${blocked.join("、")}`);
         for (const rollout of planAgentUpgradeWaves(upgradeHosts)) {
           const { host, wave, delayMs, requestedAt } = rollout;
           const currentVersion = normalizeVersion((host as any).agentVersion);
@@ -1662,7 +1653,7 @@ export const hostsRouter = router({
             scheduled += 1;
             const timer = setTimeout(() => {
               void db.getHostById(Number(host.id)).then(async (currentHost: any) => {
-                if (!currentHost?.agentUpgradeRequested) return;
+                if (!currentHost?.agentUpgradeRequested || await hasLegacyForwardingHost(host.id, false)) return;
                 if (normalizeVersion(currentHost.agentUpgradeTargetVersion) !== targetVersion) return;
                 pushAgentUpgrade(host.id, targetVersion, await resolveAgentAdvertisedPanelUrl(currentHost));
               }).catch((error) => {

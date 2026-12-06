@@ -24,7 +24,8 @@ const secret = randomBytes(32).toString("hex");
 const admin = { username: "operations@fixture.invalid", password: randomBytes(24).toString("hex") };
 const version = JSON.parse(readFileSync("package.json")).version;
 const previousImage = process.env.FORWARDMAX_PREVIOUS_IMAGE;
-const previousVersion = "2.3.318";
+const previousVersion = process.env.FORWARDMAX_PREVIOUS_VERSION ?? "2.3.318";
+const previousSource = process.env.FORWARDMAX_PREVIOUS_SOURCE ?? "e8ae3fba6a3f11768bf2488687d5a99f8dcd6371";
 const managementProxy = "http://" + subnet + "12:3128";
 const panelData = prefix + "-data";
 let cookie = "";
@@ -189,7 +190,7 @@ try {
     ...previousImage ? ["-v", panelData + ":/data"] : []];
   const panel = container("panel", 10, panelFlags, previousImage || image);
   const revision = '{{index .Config.Labels "org.opencontainers.image.revision"}}';
-  assert.equal(docker("inspect", "--format", revision, panel), previousImage ? "e8ae3fba6a3f11768bf2488687d5a99f8dcd6371" : source);
+  assert.equal(docker("inspect", "--format", revision, panel), previousImage ? previousSource : source);
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
     "-subj", "/CN=panel.fixture.invalid", "-addext", "subjectAltName=DNS:panel.fixture.invalid",
     "-keyout", join(fixture, "key.pem"), "-out", join(fixture, "cert.pem")], { stdio: "ignore" });

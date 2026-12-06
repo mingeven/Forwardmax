@@ -33,6 +33,9 @@ const wanted = { username: "fixture@proxy", password: "safe:password@#?%+" };
 const arch = process.arch === "arm64" ? "arm64" : "amd64";
 const state = "/var/lib/forwardx-agent/https-proxy";
 const phase02 = process.env.FORWARDMAX_HTTPS_PROXY_PHASE02 === "1";
+const previousPanel = process.env.FORWARDMAX_RETIRE_PREVIOUS;
+const previousSource = "875352ec7ccb5774be011b972d97406bd7781110";
+const panelVolume = prefix + "-data";
 const finalAcceptance = phase02 && process.env.FORWARDMAX_FINAL_ACCEPTANCE === "1";
 const resourceFlags = finalAcceptance ? ["--cpus", "2", "--memory", "1g", "--memory-swap", "1g"] : [];
 const v2rayNBinary = process.env.FORWARDMAX_V2RAYN_BINARY;
@@ -130,11 +133,11 @@ function targetFixture() {
   udp.bind(15000, "0.0.0.0");
 }
 
-function container(name, ip, options, command = []) {
+function container(name, ip, options, command = [], containerImage = image) {
   const fullName = prefix + "-" + name;
   nodes.push(fullName);
   docker("run", "-d", "--name", fullName, "--network", network, "--ip", ip,
-    ...options, image, ...command);
+    ...options, containerImage, ...command);
   return fullName;
 }
 function footprint() {
@@ -234,9 +237,13 @@ try {
   if (phase02) cert("services", ["api.cloudflare.com", phase02SmtpDomain]);
   container("dns", dnsIP, phase02 ? useFixture : [], ["node", "-e", "(" + dnsFixture.toString() + ")(" + cloudflareFixture.toString() + ")",
     dnsIP, nodeIP, panelIP, targetIP, ...(phase02 ? [phase02ZoneId, phase02Token] : [])]);
-  const panel = container("panel", subnet + "12", [...resourceFlags, ...useFixture, ...useIPv4DNS,
-    "-e", "NODE_EXTRA_CA_CERTS=/fixture/ca.pem", "-e", "DATABASE_TYPE=sqlite", "-e", "FORWARDX_TRUST_PROXY=1"]);
-  assert.equal(docker("inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', panel), source);
+  if (previousPanel) docker("volume", "create", panelVolume);
+  const panelOptions = [...resourceFlags, ...useFixture, ...useIPv4DNS,
+    "-e", "NODE_EXTRA_CA_CERTS=/fixture/ca.pem", "-e", "DATABASE_TYPE=sqlite", "-e", "FORWARDX_TRUST_PROXY=1",
+    ...(previousPanel ? ["--mount", `type=volume,src=${panelVolume},dst=/data`] : [])];
+  let panel = container("panel", subnet + "12", panelOptions, [], previousPanel || image);
+  const panelSource = () => docker("inspect", "--format", '{{index .Config.Labels "org.opencontainers.image.revision"}}', panel);
+  assert.equal(panelSource(), previousPanel ? previousSource : source);
   gateway = container("gateway", panelIP, useFixture, ["node", "-e", "(" + gatewayFixture.toString() + ")()", subnet + "12"]);
   container("origin", targetIP, useFixture, ["node", "-e", "(" + targetFixture.toString() + ")()"]);
 
@@ -273,7 +280,7 @@ try {
   agent = container("agent", nodeIP, [...resourceFlags, ...useFixture, ...useIPv4DNS, "--add-host", panelDomain + ":" + panelIP,
     "-e", "SSL_CERT_FILE=/fixture/ca.pem"],
     ["sh", "-ec", `install -D -m 600 /fixture/agent.json /etc/forwardx/agent/config.json
-      exec /app/dist/agent/forwardx-agent-linux-${arch} -config /etc/forwardx/agent/config.json`]);
+      exec /app/dist/agent/forwardx-agent-linux-${arch} -config /etc/forwardx/agent/config.json`], previousPanel || image);
   await retry(() => docker("exec", agent, "curl", "-q", "-4fsS", "--noproxy", "*", "--max-time", "3",
     "--cacert", "/fixture/ca.pem", `https://${panelDomain}:4443/api/database-health`), 12, 400);
   const host = await retry(async () => {
@@ -361,6 +368,58 @@ try {
   await proveRetained();
   await browser("running");
   record("curl-verified-outer-and-inner-tls-ipv4-auth-and-target-denial");
+
+  if (previousPanel) {
+    stage = "start a real HY2 listener on v2.3.328 before upgrading the panel";
+    await login(admin);
+    const protocol = "hysteria";
+    const legacyPort = 21123;
+    await post("reality.createResource", {
+      hostId: host.id, protocol, name: "retirement-fixture", privateCA: true, rateMbps: 0,
+    });
+    const oldResource = (await rpc("reality.listResources")).find(row => row.name === "retirement-fixture");
+    assert.ok(oldResource);
+    const oldRule = await post("reality.createRule", {
+      protocol, resourceId: oldResource.id, name: "legacy QUIC", port: legacyPort,
+      targetIP, targetPort: 15000,
+    });
+    const occupied = () => Boolean(docker("exec", agent, "ss", "-H", "-4", "-lun", "sport = :" + legacyPort));
+    const desiredFile = "/var/lib/forwardx-agent/vless-reality/rules/" + oldRule.id + "/desired.json";
+    await retry(() => assert.ok(occupied(), "old Agent did not open its HY2 UDP port"), 35, 650);
+    assert.match(docker("exec", agent, "cat", desiredFile), /"state":"enabled"/);
+    record("v23328-old-agent-native-hy2-listener", { port: legacyPort, previousSource });
+
+    stage = "upgrade v2.3.328 SQLite with a disconnected old Agent and retained services";
+    docker("pause", agent);
+    try {
+      docker("rm", "-f", panel);
+      panel = container("upgraded-panel", subnet + "12", panelOptions);
+      assert.equal(panelSource(), source);
+      await retry(() => rpc("setup.status"), 25, 500);
+      await login(admin);
+      const beforeRetirement = await rpc("legacyForwarding.status");
+      assert.ok(beforeRetirement.rules.some(row => row.ruleKey === oldRule.id && row.state === "enabled"));
+      await post("legacyForwarding.retireRule", { protocol, id: oldRule.id });
+      await post("legacyForwarding.archiveResource", { protocol, id: Number(oldResource.id) }, 412);
+      assert.ok((await rpc("legacyForwarding.status")).rules.some(row => row.ruleKey === oldRule.id && row.state === "delete"));
+      record("v23328-upgrade-reserves-unacknowledged-offline-listener");
+    } finally {
+      docker("unpause", agent);
+    }
+
+    stage = "verify authenticated old Agent acknowledgement and independent HTTPS/GOST processes";
+    await retry(async () => {
+      assert.ok(!(await rpc("legacyForwarding.status")).rules.some(row => row.ruleKey === oldRule.id));
+      assert.equal(occupied(), false);
+    }, 40, 600);
+    await post("legacyForwarding.archiveResource", { protocol, id: Number(oldResource.id) });
+    const persisted = docker("exec", agent, "sh", "-ec", 'if test -e "$1"; then cat "$1"; fi', "sh", desiredFile);
+    if (persisted) assert.equal(JSON.parse(persisted).state, "delete");
+    assert.deepEqual(await post("httpsProxy.reveal", { id: created.id }), wanted);
+    assert.equal(await curlProxy("https://api.ipify.org"), nodeIP + "\n200");
+    await proveRetained();
+    record("v23328-old-agent-authenticated-retirement-preserved-gost-and-https");
+  }
 
   if (v2rayNBinary) {
     stage = "copy both share links and import them with v2rayN 7.25.6";
@@ -474,7 +533,7 @@ try {
   await post("httpsProxy.reveal", { id: created.id }, 404);
   await post("httpsProxy.preflight", config, 403);
   await login(admin);
-  if (!v2rayNBinary) {
+  if (!v2rayNBinary || previousPanel) {
     await lifecycle(created.id, "restart");
     await retry(async () => assert.equal((await list())[0].phase, "running"), 24, 600);
     await proveRetained();
@@ -528,5 +587,6 @@ try {
   retained?.destroy();
   for (const node of nodes.reverse()) { try { docker("rm", "-fv", node); } catch {} }
   try { docker("network", "rm", network); } catch {}
+  if (previousPanel) { try { docker("volume", "rm", panelVolume); } catch {} }
   rmSync(fixture, { recursive: true, force: true });
 }

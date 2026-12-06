@@ -1,7 +1,7 @@
 import { Router, Request, Response, NextFunction } from "express";
 import * as db from "./db";
 import { AGENT_VERSION } from "./_core/systemRouter";
-import { isBundledAssetName, getBundledAgentAssetPath, hashBundledAgentAsset } from "./agentAssets";
+import { AGENT_ASSET_NAME_SET, getBundledAgentAssetPath, hashBundledAgentAsset } from "./agentAssets";
 import { registerMimicBuildCacheRoutes } from "./mimicBuildCache";
 import { attachFirstDiscoveredExit, registerAgentDiscoveryRoutes } from "./agentDiscovery";
 import { appendPanelLog } from "./_core/panelLogger";
@@ -595,7 +595,7 @@ agentRouter.get("/api/agent/assets/:version/:asset", async (req: Request, res: R
   const requestAsset = String(req.params.asset || "").trim();
   const checksum = requestAsset.endsWith(".sha256");
   const asset = checksum ? requestAsset.slice(0, -7) : requestAsset;
-  if (!/^\d+\.\d+\.\d+$/.test(version) || !isBundledAssetName(version, asset)) {
+  if (!/^\d+\.\d+\.\d+$/.test(version) || !AGENT_ASSET_NAME_SET.has(asset)) {
     res.status(404).send("Not found");
     return;
   }

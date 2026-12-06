@@ -188,38 +188,6 @@ export const helpManual: Chapter[] = [
         commands: [{ label: "检查 IPv4 路由和监听", text: "ip -br -4 address\nip -4 rule show\nip -4 route show table all\nss -H -n -4 -l -t -u" }],
       },
       {
-        id: "vless-reality", title: "单台入口使用 VLESS + REALITY",
-        purpose: "客户端使用 VLESS + REALITY 连接入口，入口再把 TCP 数据转发给指定的 SS 或 VMess 落地。ForwardX 隧道用于服务器之间的传输。",
-        menu: "链路管理 → 端口转发 → 新增；转发规则 → 添加规则",
-        steps: [
-          "用 Agent 2.2.228 或更新版本通过 HTTPS 接入入口。在「端口转发」选择 VLESS + REALITY，选择主机和限速后保存。系统从 NVIDIA、AMD、Apple、Intel 四个内置站点中随机排序，再由入口 Agent 核对 TLS 1.3 和证书。任选一个通过即可保存对应的 IPv4 和 SNI。",
-          "指定站点时，展开「高级手动配置」，可手动选内置站点或填写自定义域名。Target IPv4 可留空自动解析。所有候选检查失败时，面板会展示各站点的失败原因。",
-          "在原有「添加规则」选择这份资源，填写规则名称、入口 TCP 端口、固定落地 IPv4 和 TCP 端口。首条规则会让 Agent 从主控下载并校验 Xray。",
-          "在「REALITY 链路验证」分别检查配置生成、进程启动、实际监听、本机客户端认证和入口至目标的 TCP 连接。该详情需要 Agent 2.2.229。规则本机协议正常后，在「连接信息」查看 UUID、公钥、Short ID 和 SNI。客户端手工配置 TCP/raw、REALITY 和这些认证参数，设为现有 SS 或 VMess 节点的前置。落地地址填写规则中的数字 IPv4。",
-        ],
-        check: "本机通过认证及落地建连后，再从实际客户端测试收发。可在「实时监控 → 转发监控」看每条规则的 TCP 连接数和带宽。",
-        troubleshoot: "站点库变更只影响新建资源。变更目标、轮换凭据、停止和删除会影响该规则的连接。请先核对 IPv4 监听、SNI、证书和 Agent 在线状态。",
-        commands: [{ label: "查看 Agent 和 TCP 监听", text: `${service}
-${sockets}` }],
-      },
-      {
-        id: "hysteria-forwarding", title: "单台入口使用 Hysteria2",
-        purpose: "Hysteria2 在客户端与入口之间使用 UDP/QUIC。入口仍通过 TCP 转发到指定落地。",
-        menu: "链路管理 → 端口转发 → 新增；转发规则 → 添加规则",
-        steps: [
-          "将需要新建资源、私有 CA 或端口跳跃的入口升级至 Agent 2.2.228，并通过 HTTPS 接入主控。",
-          "选择 Hysteria2 和单台主机。平台公共域名已配置时会分配子域名，也可填写自定义域名和 A 记录。域名证书使用空闲 TCP 80 或 443 验证。选择「免域名 · 独立 CA」时直接使用入口 IPv4，由节点生成资源证书。",
-          "在原有「添加规则」选择该资源，填一个可用的入口 UDP 端口和固定落地 IPv4、TCP 端口。第一条规则会从主控下载安装 Hysteria2，并为该资源取得证书。同资源下的规则共享证书。",
-          "从「连接信息」查看地址、SNI 和密码。免域名模式还需下载并导入该资源的 CA，保持 TLS 验证开启。官方 Hysteria2 和 sing-box 可以配置 CA。PassWall 或 macOS v2rayN 需看所用内核是否支持，无法导入时可用公共域名证书。",
-          "需要跳跃时，在添加规则的高级选项选择连续 UDP 端口。云安全组只开放该规则的实际范围。官方客户端填入 IPv4:起始端口-结束端口。新增资源默认 BBR 自适应，选择 Brutal 时按线路实测设置客户端带宽及服务端上限。规则 Mbps 限速单独生效。",
-        ],
-        check: "本机协议正常代表 QUIC、认证及落地 TCP 建连通过。本机之外的实际客户端仍需验证。",
-        troubleshoot: "检查 UDP 业务端口和云安全组。证书错误时核对 A 记录、IPv4 上的 TCP 验证端口及节点到 CA 的连通性。使用相同资源的规则共用证书，停用或删除其中一条只处理本条监听。",
-        commands: [{ label: "查看 UDP 与证书验证端口", text: `sudo ss -4lunp
-sudo ss -4lntp
-${service}` }],
-      },
-      {
         id: "fxp-tunnel", title: "案例二 · 两台服务器通过隧道转发",
         purpose: "让客户端固定接入一台入口，再经隧道由指定出口连接最终目标。",
         menu: "链路管理 → 隧道；转发规则 → 新增",

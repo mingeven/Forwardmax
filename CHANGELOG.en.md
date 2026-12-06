@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.329] - 2026-12-06
+
+- Retire the two experimental client ingress protocols with authenticated retirement receipts and archival migration.
+- Restore all four monitoring views and preserve IEPL multi-ingress, existing tunnels, and HTTPS proxies.
+- ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.328] - 2026-12-05
 
 - Manage associated rules from their port-forwarding resource, edit encrypted resources, and allocate a free TCP port from the host's allowed range.

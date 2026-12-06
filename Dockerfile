@@ -36,13 +36,6 @@ RUN --mount=type=secret,id=build_ca,mode=0444 \
   if [ -f /run/secrets/build_ca ]; then export SSL_CERT_FILE=/run/secrets/build_ca CURL_CA_BUNDLE=/run/secrets/build_ca GIT_SSL_CAINFO=/run/secrets/build_ca; fi \
   && bash scripts/build-agent-release.sh
 
-FROM node-build AS xray-assets
-COPY scripts/fetch-xray.sh scripts/fetch-hysteria.sh ./scripts/
-RUN --mount=type=secret,id=build_ca,mode=0444 \
-  if [ -f /run/secrets/build_ca ]; then export CURL_CA_BUNDLE=/run/secrets/build_ca; fi \
-  && bash scripts/fetch-xray.sh /opt/xray-assets/v26.11.9 \
-  && bash scripts/fetch-hysteria.sh /opt/xray-assets/v2.14.0
-
 FROM node-build AS prod-deps
 RUN --mount=type=secret,id=build_ca,mode=0444 \
   if [ -f /run/secrets/build_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/build_ca; fi \
@@ -76,7 +69,6 @@ COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-compose /usr
 COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=agent-assets /app/dist/agent ./dist/agent
-COPY --from=xray-assets /opt/xray-assets ./dist/agent
 COPY --from=builder /app/THIRD_PARTY_NOTICES.md ./THIRD_PARTY_NOTICES.md
 COPY --from=builder /app/client/dist ./client/dist
 COPY --from=builder /app/drizzle ./drizzle

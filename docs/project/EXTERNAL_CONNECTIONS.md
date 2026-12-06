@@ -11,10 +11,7 @@
 | 地理补全 → `ipapi.co` | `FORWARDMAX_EXTERNAL_GEO=1` | 节点公开 IP | 默认关闭。保留本地地理库和缓存。常规心跳不调用 IP 回显服务。NAT 节点可在面板配置管理地址。 |
 | 开发者公告 → `raw.githubusercontent.com/mingeven/Forwardmax` | `FORWARDMAX_DEVELOPER_FEED=1` 且后台读取消息 | 公开公告文件请求 | 默认关闭。面板运营者可继续发布本地公告。 |
 | DNS、DDNS、ACME | 解析配置域名、签发 HTTPS、启用 DDNS | 查询域名、验证请求、DDNS 凭据和更新 IP | 使用系统或代理配置。面板证书由现有 Caddy 管理，DNS 服务商由运营者配置。 |
-| VLESS + REALITY → 指定的 IPv4:443 掩护站点 | 启用 VLESS 规则及传输握手时 | 掩护域名的 TLS SNI、连接源 IPv4 及常规 TLS 记录 | 部署检查验证证书。REALITY 未通过认证的握手可以进入已保存掩护站点的回落路径。 |
-| VLESS + REALITY → 规则指定的落地 IPv4:TCP | Agent 部署探测和经认证的规则连接 | 部署探测只建立 TCP，业务连接携带原有落地协议数据 | 每条规则只有一个数字 IPv4 和端口。节点按需通过自有主控下载固定版 Xray，不直接访问上游下载源。 |
-| 主控和入口 → REALITY 候选站点 | 管理员新建 VLESS 资源 | 主控发起 IPv4 DNS 查询，入口使用候选 SNI 发起 TLS 1.3 握手 | 默认候选为 NVIDIA、AMD、Apple、Intel。高级手动模式可指定站点或直接指定 Target IPv4 和 SNI。已有资源保持已保存的结果。 |
-| Hysteria2 Agent → Let’s Encrypt 及指定落地 | 启用 Hysteria2 规则或维护资源证书 | IPv4 ACME 订单及验证数据，规则的原始 TCP 数据 | 组件来自自有主控。使用规则的固定 IPv4，单资源共享证书。 |
+| 主控 → 已配置的 Cloudflare API（旧规则退役） | 管理员归档带平台域名的旧 HY2 资源 | 既有 DNS 授权、记录 ID、域名、IPv4 及归属标识 | 只处理已确认归属的旧 A 记录。手工 DNS 和 HTTPS 代理的记录保留。 |
 | HTTPS 正向代理 → `acme-v02.api.letsencrypt.org` 或 `acme-staging-v02.api.letsencrypt.org` | 已创建并启用的代理申请证书或续期 | 代理域名、CSR、ACME 挑战数据和节点出口 IP | 按资源启用。仅 IPv4 HTTPS 请求及对应的入站 ACME 挑战。删除资源后停止。 |
 | HTTPS 正向代理 → `api.ipify.org` | 部署后首次实际验证、定期检查、手动点击检测 | 目标收到代理 IPv4 出站和普通 HTTPS 请求。代理认证信息只用于外层 TLS 内的代理握手 | 仅已启用的正式环境资源触发。使用真实认证 CONNECT 和目标证书校验。 |
 | 主机网络诊断 → `api.ipify.org` | 管理员点「采集诊断」 | IP 回显服务看到一次普通 IPv4 HTTPS 请求及其出口地址 | 使用已有的 IPv4 回显机制，3 秒超时。常态无外联，失败显示未知。 |

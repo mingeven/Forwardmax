@@ -56,12 +56,16 @@ Phase 06 交付分支基于 Phase 05.1 的 `597578f`，提供主控和出口节�
 
 ### 单台入口 VLESS + REALITY
 
-独立分支 feature/vless-reality-forwarding。资源入口、客户端加密范围、Xray 双架构工件和维护边界见 [VLESS + REALITY](VLESS_REALITY.md)。
+独立分支 feature/vless-reality-forwarding。资源入口、客户端加密范围、Xray 双架构工件和维护边界见 [VLESS + REALITY](https://github.com/mingeven/Forwardmax/blob/875352ec7ccb5774be011b972d97406bd7781110/docs/project/VLESS_REALITY.md)。
 
 ### Phase 04.2 单机加密转发
 
-独立分支 feature/hysteria2-forwarding。VLESS 自动站点与 Hysteria2 的统一流程、证书归属及回滚见 [单机加密转发](ENCRYPTED_FORWARDING.md)。
+独立分支 feature/hysteria2-forwarding。VLESS 自动站点与 Hysteria2 的统一流程、证书归属及回滚见 [单机加密转发](https://github.com/mingeven/Forwardmax/blob/875352ec7ccb5774be011b972d97406bd7781110/docs/project/ENCRYPTED_FORWARDING.md)。
 
 ## v2.3.328 单机多入口与 IPv4 专线
 
 在 `fix/encrypted-forwarding-experience` 继承 2.3.327。原有资源与规则使用同一后端就地管理，主机新增可选客户端连接地址，Agent 2.2.229 增加只读诊断与 REALITY 运行证据。FXP 和 GOST 工件继续复用。真实运营商接入、回程与 PassWall 留待授权环境验收。[配置说明](MULTI_INGRESS.md) · [验收记录](MULTI_INGRESS_ACCEPTANCE.md) · [候选升级](DEPLOYMENT.md#v23328-候选升级与回滚)
+
+### v2.3.329 定向回滚
+
+回滚范围、旧节点安全退役、数据保护及测试证据见 [定向回滚交付](TARGETED_ROLLBACK.md) 和 [差异审计](TARGETED_ROLLBACK_AUDIT.md)。
