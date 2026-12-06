@@ -35,7 +35,7 @@ export function cloudflareFixture(address, proxy, zoneId, token) {
       for await (const part of req) raw += part;
       const body = JSON.parse(raw);
       if (body.type !== "A" || body.proxied !== false || body.content !== proxy || !body.name.endsWith(".cc.fixture.example") ||
-        !/^forwardmax-https-proxy:[a-f0-9]{32}$/.test(body.comment) || [...records.values()].some(r => r.name === body.name)) {
+        !/^forwardmax-(https-proxy|hysteria):[a-f0-9]{32}$/.test(body.comment) || [...records.values()].some(r => r.name === body.name)) {
         return write(400, { success: false });
       }
       const newRecord = { id: crypto.randomBytes(16).toString("hex"), ...body };

@@ -19,8 +19,8 @@ export const proxyDomainInput = z.object({
   enabled: z.boolean(),
 });
 type PlatformDomain = { id: number; domain: string; zoneId: string; credential: string; enabled: boolean | number };
-const table = q("https_proxy_domains");
-const grants = q("https_proxy_domain_grants");
+const table = () => q("https_proxy_domains");
+const grants = () => q("https_proxy_domain_grants");
 const key = createHash("sha256").update("forwardmax-platform-dns-v1:").update(ENV.cookieSecret).digest();
 
 function seal(domain: string, zoneId: string, token: string) {
@@ -47,22 +47,22 @@ export class CloudflareDnsError extends Error {
 
 export async function canUseProxyDomains(actor: ProxyActor) {
   return actor.role === "admin" && (await isPlatformAdministrator(actor) ||
-    (await queryRaw(`SELECT ${q("id")} FROM ${grants} WHERE ${q("userId")}=?`, [actor.id])).length > 0);
+    (await queryRaw(`SELECT ${q("id")} FROM ${grants()} WHERE ${q("userId")}=?`, [actor.id])).length > 0);
 }
 
 export function domainGrantIds() {
-  return queryRaw<{ userId: number }>(`SELECT ${q("userId")} FROM ${grants}`);
+  return queryRaw<{ userId: number }>(`SELECT ${q("userId")} FROM ${grants()}`);
 }
 
 export async function setDomainGrant(userId: number, allowed: boolean) {
-  if (!allowed) await executeRaw(`DELETE FROM ${grants} WHERE ${q("userId")}=?`, [userId]);
+  if (!allowed) await executeRaw(`DELETE FROM ${grants()} WHERE ${q("userId")}=?`, [userId]);
   else if (!(await domainGrantIds()).some(grant => Number(grant.userId) === userId)) {
-    await executeRaw(`INSERT INTO ${grants} (${q("userId")}) VALUES (?)`, [userId]);
+    await executeRaw(`INSERT INTO ${grants()} (${q("userId")}) VALUES (?)`, [userId]);
   }
 }
 
 export async function platformDomains(id?: number) {
-  return queryRaw<PlatformDomain>(`SELECT * FROM ${table} ${id ? `WHERE ${q("id")}=?` : `ORDER BY ${q("domain")}`}`, id ? [id] : []);
+  return queryRaw<PlatformDomain>(`SELECT * FROM ${table()} ${id ? `WHERE ${q("id")}=?` : `ORDER BY ${q("domain")}`}`, id ? [id] : []);
 }
 
 export async function resolvePlatformProxyDomain(actor: ProxyActor, id: number, prefix: string) {
@@ -114,7 +114,7 @@ export async function savePlatformDomain(input: z.infer<typeof proxyDomainInput>
   if (token && (input.enabled || input.token)) await testPlatformDomain(input, token);
   const credential = input.token ? seal(input.domain, input.zoneId, input.token) : existing!.credential;
   if (existing) {
-    await executeRaw(`UPDATE ${table} SET ${q("credential")}=?, ${q("enabled")}=? WHERE ${q("id")}=?`, [credential, input.enabled, input.id]);
+    await executeRaw(`UPDATE ${table()} SET ${q("credential")}=?, ${q("enabled")}=? WHERE ${q("id")}=?`, [credential, input.enabled, input.id]);
     return input.id;
   }
   return insertAndGetId("https_proxy_domains", { domain: input.domain, zoneId: input.zoneId, credential, enabled: input.enabled });

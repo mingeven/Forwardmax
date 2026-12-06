@@ -16,7 +16,7 @@ const reportSchema = z.object({
 });
 type Report = z.infer<typeof reportSchema>;
 type Row = { resourceKey: string; epoch: string; totals: string; updatedAt: number };
-const table = q("https_proxy_traffic");
+const table = () => q("https_proxy_traffic");
 
 export function proxyTrafficCapability(hostId: number, supported: boolean) {
   setBoundedMapValue(support, hostId, { supported, at: Date.now() }, 10_000);
@@ -47,17 +47,17 @@ export async function ingestProxyTraffic(resourceIds: Set<string>, body: unknown
   for (const report of parsed.data) {
     if (!resourceIds.has(report.id)) continue;
     await withKeyedTaskLock(`https-proxy-traffic:${report.id}`, async () => {
-      const [existing] = await queryRaw<Row>(`SELECT * FROM ${table} WHERE ${q("resourceKey")}=? AND ${q("epoch")}=?`, [report.id, report.epoch]);
+      const [existing] = await queryRaw<Row>(`SELECT * FROM ${table()} WHERE ${q("resourceKey")}=? AND ${q("epoch")}=?`, [report.id, report.epoch]);
       const previous = existing ? reportSchema.parse(JSON.parse(existing.totals)) : null;
       const value = JSON.stringify(mergeProxyTraffic(previous, report, now));
       const timestamp = Math.floor(now / 1000);
       if (existing) {
         if (value !== existing.totals || timestamp - Number(existing.updatedAt) >= 300) {
-          await executeRaw(`UPDATE ${table} SET ${q("totals")}=?, ${q("updatedAt")}=? WHERE ${q("resourceKey")}=? AND ${q("epoch")}=?`,
+          await executeRaw(`UPDATE ${table()} SET ${q("totals")}=?, ${q("updatedAt")}=? WHERE ${q("resourceKey")}=? AND ${q("epoch")}=?`,
             [value, timestamp, report.id, report.epoch]);
         }
       } else {
-        await executeRaw(`INSERT INTO ${table} (${q("resourceKey")},${q("epoch")},${q("totals")},${q("updatedAt")}) VALUES (?,?,?,?)`,
+        await executeRaw(`INSERT INTO ${table()} (${q("resourceKey")},${q("epoch")},${q("totals")},${q("updatedAt")}) VALUES (?,?,?,?)`,
           [report.id, report.epoch, value, timestamp]);
       }
     });
@@ -68,7 +68,7 @@ export async function proxyTrafficRows(ids: string[]) {
   const rows: Row[] = [];
   for (let offset = 0; offset < ids.length; offset += 400) {
     const batch = ids.slice(offset, offset + 400);
-    rows.push(...await queryRaw<Row>(`SELECT * FROM ${table} WHERE ${q("resourceKey")} IN (${batch.map(() => "?").join(",")})`, batch));
+    rows.push(...await queryRaw<Row>(`SELECT * FROM ${table()} WHERE ${q("resourceKey")} IN (${batch.map(() => "?").join(",")})`, batch));
   }
   return rows;
 }

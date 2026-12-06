@@ -49,6 +49,12 @@ for (const kind of ["mysql", "postgresql"] as const) {
         const hyId = await r.insertAndGetId('hysteria_resources', {userId:1,hostId:10,name:'old QUIC',resourceKey:'2'.repeat(32),
           publicIp:'192.0.2.10',serverName:'quic.fixture.example'});
         await r.insertAndGetId('hysteria_rules', {...legacyRule,resourceId:hyId,ruleKey:'3'.repeat(32),reservedPort:18900,hopPorts:4});
+        await r.insertAndGetId('https_proxy_domains', {domain:'proxy.fixture.example',zoneId:'5'.repeat(32),credential:'retained-dns-secret',enabled:true});
+        await r.insertAndGetId('https_proxy_domain_grants', {userId:1});
+        const { ingestProxyTraffic } = await import('./server/httpsProxyTraffic.ts');
+        await ingestProxyTraffic(new Set(['4'.repeat(32)]), [
+          {id:'4'.repeat(32),epoch:'6'.repeat(32),total:{in:400,out:600},days:{}}
+        ]);
         await r.insertAndGetId('https_proxies', {userId:1,hostId:10,name:'unchanged HTTPS',domain:'https.fixture.example',
           environment:'custom',publicIp:'192.0.2.10',resourceKey:'4'.repeat(32),port:18901,credential:'existing-https-secret'});
         await r.executeRaw("INSERT INTO monitoring_events (id,businessId,ruleId,hostId,type,details) VALUES (40,20,30,10,'bandwidth_burst',?)", ['{"instanceId":30}']);
@@ -108,6 +114,14 @@ for (const kind of ["mysql", "postgresql"] as const) {
           assert.ok(rule.ipv4Only === 1 || rule.ipv4Only === true);
           const [proxy] = await r.queryRaw('SELECT credential FROM https_proxies WHERE ' + q('resourceKey') + ' = ?', ['4'.repeat(32)]);
           assert.equal(proxy.credential, 'existing-https-secret');
+          const { platformDomains, domainGrantIds } = await import('./server/httpsProxyDomains.ts');
+          const [domain] = await platformDomains();
+          assert.equal(domain.domain, 'proxy.fixture.example');
+          assert.equal(domain.credential, 'retained-dns-secret');
+          assert.deepEqual((await domainGrantIds()).map(grant => Number(grant.userId)), [1]);
+          const { proxyTrafficRows, summarizeProxyTraffic } = await import('./server/httpsProxyTraffic.ts');
+          assert.equal(summarizeProxyTraffic(await proxyTrafficRows(['4'.repeat(32)]),10,true).lifetime,1000);
+
           assert.equal(await isPortUsedOnHost(10, 18903, undefined, 'udp'), true);
           assert.equal(await isPortUsedOnHost(10, 18900, undefined, 'tcp'), true);
           const id = '1'.repeat(32);

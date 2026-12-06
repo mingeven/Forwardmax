@@ -35,6 +35,7 @@ const state = "/var/lib/forwardx-agent/https-proxy";
 const phase02 = process.env.FORWARDMAX_HTTPS_PROXY_PHASE02 === "1";
 const previousPanel = process.env.FORWARDMAX_RETIRE_PREVIOUS;
 const previousSource = "875352ec7ccb5774be011b972d97406bd7781110";
+assert.ok(!previousPanel || phase02);
 const panelVolume = prefix + "-data";
 const finalAcceptance = phase02 && process.env.FORWARDMAX_FINAL_ACCEPTANCE === "1";
 const resourceFlags = finalAcceptance ? ["--cpus", "2", "--memory", "1g", "--memory-swap", "1g"] : [];
@@ -374,10 +375,26 @@ try {
     await login(admin);
     const protocol = "hysteria";
     const legacyPort = 21123;
+    const clientEntries = { enabled: true, defaultIndex: 0, entries: [
+      { label: "电信", address: nodeIP, enabled: true },
+      { label: "联通", address: "11.77.31.85", enabled: true },
+      { label: "移动", address: "11.77.31.86", enabled: true },
+      { label: "智能解析", address: "iepl.fixture.example", enabled: true },
+    ] };
+    await post("hosts.update", { id: host.id, clientEntries });
+
     await post("reality.createResource", {
       hostId: host.id, protocol, name: "retirement-fixture", privateCA: true, rateMbps: 0,
     });
-    const oldResource = (await rpc("reality.listResources")).find(row => row.name === "retirement-fixture");
+    const [domain] = (await rpc("httpsProxy.publicDomains")).domains;
+    const registeredDNS = await post("reality.createResource", {
+      hostId: host.id, protocol, name: "retirement-dns", platform: { id: domain.id, prefix: "legacy-hy2" }, rateMbps: 0,
+    });
+    assert.equal(registeredDNS.dnsError, null);
+    const oldResources = await rpc("reality.listResources");
+    const dnsResource = oldResources.find(row => row.name === "retirement-dns");
+    assert.ok(dnsResource?.platform && !dnsResource.pendingDNS);
+    const oldResource = oldResources.find(row => row.name === "retirement-fixture");
     assert.ok(oldResource);
     const oldRule = await post("reality.createRule", {
       protocol, resourceId: oldResource.id, name: "legacy QUIC", port: legacyPort,
@@ -397,6 +414,8 @@ try {
       assert.equal(panelSource(), source);
       await retry(() => rpc("setup.status"), 25, 500);
       await login(admin);
+      const savedHost = (await rpc("hosts.list")).find(row => row.id === host.id);
+      assert.deepEqual(JSON.parse(savedHost.clientEntryAddresses), clientEntries);
       const beforeRetirement = await rpc("legacyForwarding.status");
       assert.ok(beforeRetirement.rules.some(row => row.ruleKey === oldRule.id && row.state === "enabled"));
       await post("legacyForwarding.retireRule", { protocol, id: oldRule.id });
@@ -413,6 +432,7 @@ try {
       assert.equal(occupied(), false);
     }, 40, 600);
     await post("legacyForwarding.archiveResource", { protocol, id: Number(oldResource.id) });
+    await post("legacyForwarding.archiveResource", { protocol, id: Number(dnsResource.id) });
     const persisted = docker("exec", agent, "sh", "-ec", 'if test -e "$1"; then cat "$1"; fi', "sh", desiredFile);
     if (persisted) assert.equal(JSON.parse(persisted).state, "delete");
     assert.deepEqual(await post("httpsProxy.reveal", { id: created.id }), wanted);
