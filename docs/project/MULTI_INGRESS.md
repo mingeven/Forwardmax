@@ -47,4 +47,4 @@ dig -4 +short A ingress.example.test
 
 按以下命令在候选发布经过复核后升级。旧 Agent 兼容原有转发；要看只读网络诊断，再逐台升级 Agent。FXP 继续使用 2.2.125。备份内容包含原数据库、密钥以及镜像与代理配置。回滚到升级前快照会恢复当时的配置，先停用并确认已撤销快照之后新增的规则，尤其是要求 IPv4 专用监听的新 GOST 规则。
 
-[固定版本升级、备份及回滚](DEPLOYMENT.md#v23328-候选升级与回滚) · [验收记录](MULTI_INGRESS_ACCEPTANCE.md)
+[v2.3.329 升级、备份及回滚](TARGETED_ROLLBACK_DEPLOYMENT.md) · [最新验收证据](TARGETED_ROLLBACK_ACCEPTANCE.md) · [v2.3.328 历史验收](MULTI_INGRESS_ACCEPTANCE.md)

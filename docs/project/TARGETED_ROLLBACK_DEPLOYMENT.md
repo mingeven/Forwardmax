@@ -140,5 +140,3 @@ sudo bash -euc '
   systemctl start forwardx-agent.service
 ' bash "$NODE_BACKUP"
 ```
-
-
