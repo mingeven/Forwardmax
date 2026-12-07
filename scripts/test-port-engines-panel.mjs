@@ -1,0 +1,267 @@
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { appendFileSync } from "node:fs";
+import { createConnection } from "node:net";
+import { setTimeout as wait } from "node:timers/promises";
+import { docker, startLab } from "./phase031-lab.mjs";
+import { retry } from "./phase031-workload.mjs";
+
+const [image, nodeImage, revision, log] = process.argv.slice(2);
+assert.ok(image && nodeImage && /^[0-9a-f]{40}$/.test(revision ?? "") && log);
+const evidence = (stage, data = {}) => {
+  const record = JSON.stringify({ stage, source: revision, ...data });
+  appendFileSync(log, record + "\n");
+  console.log(record);
+};
+const lab = await startLab({
+  image, revision, evidence, nodeImage,
+  entryArgs: ["--cap-add", "NET_ADMIN", "--sysctl", "net.ipv4.ip_forward=1",
+    "-e", "FORWARDMAX_MONITORING_EVIDENCE_FILE=/tmp/port-engines-monitoring.json"],
+});
+const entry = lab.entry[0];
+const target = lab.exit[0];
+const password = randomBytes(24).toString("hex");
+const admin = { username: "port-engines@fixture.invalid", password };
+const origin = "http://" + lab.panelAddress + ":3000";
+let cookie = "";
+const failures = [];
+const rules = [];
+let held;
+const timers = new Set();
+
+async function request(route, input, mutation = false) {
+  const query = !mutation && input ? "?input=" + encodeURIComponent(JSON.stringify({ json: input })) : "";
+  const response = await fetch(origin + "/api/trpc/" + route + query, {
+    method: mutation ? "POST" : "GET",
+    headers: { "content-type": "application/json", ...(cookie && { cookie }) },
+    ...(mutation && { body: JSON.stringify({ json: input }) }), signal: AbortSignal.timeout(3500),
+  });
+  cookie = response.headers.get("set-cookie")?.split(";", 1)[0] ?? cookie;
+  return { code: response.status, body: await response.json() };
+}
+
+async function rpc(route, input, mutation = false) {
+  const { code, body } = await request(route, input, mutation);
+  assert.equal(code, 200, route + ": " + (body.error?.json?.message ?? code));
+  return body.result.data.json;
+}
+const post = (route, input) => rpc(route, input, true);
+const row = async rule => (await rpc("monitoring.snapshot", { view: "rules", ruleId: rule.id })).rules.find(item => item.id === rule.id);
+const targetStats = async () => {
+  const response = await fetch("http://" + target.ip + ":30999/evidence", { signal: AbortSignal.timeout(3000) });
+  assert.ok(response.ok);
+  return (await response.json())[2];
+};
+const ledger = async rule => JSON.parse(await docker("exec", lab.panel, "node", "-e", `
+  const db = require('better-sqlite3')('/data/forwardx.db', {readonly: true});
+  const row = db.prepare('SELECT COALESCE(SUM(c.bytesIn),0) AS rx, COALESCE(SUM(c.bytesOut),0) AS tx FROM forward_rule_traffic_counters c JOIN forward_rules r ON r.id = c.ruleId WHERE (r.id = ? OR r.forwardGroupRuleId = ?)').get(+process.argv[1],+process.argv[1]);
+  console.log(JSON.stringify(row));
+`, String(rule.id)));
+const panelLogin = async () => {
+  await retry(() => rpc("setup.status"), 32, 500);
+  await post("auth.login", admin);
+};
+
+async function socketFor(rule) {
+  return retry(() => new Promise((resolve, reject) => {
+    const socket = createConnection({ host: entry.ip, port: rule.port, family: 4 });
+    const timer = setTimeout(() => socket.destroy(new Error("TCP connect timed out for " + rule.tool)), 1600);
+    socket.once("error", err => { clearTimeout(timer); reject(err); });
+    socket.once("connect", () => { clearTimeout(timer); socket.on("error", () => {}); resolve(socket); });
+  }), 18, 500);
+}
+async function exchange(socket, payload) {
+  let received = Buffer.alloc(0);
+  assert.ok(!socket.destroyed, "previous connection is gone");
+  await new Promise((resolve, reject) => {
+    const done = (err) => {
+      socket.off("data", data);
+      socket.off("close", closed);
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve();
+    };
+    const closed = () => done(new Error("connection closed during echo"));
+    const data = chunk => {
+      received = Buffer.concat([received, chunk]);
+      if (received.length >= payload.length) done();
+    };
+    const timer = setTimeout(() => done(new Error("timed out waiting for echo")), 1500);
+    socket.once("close", closed);
+    socket.on("data", data);
+    socket.write(payload);
+  });
+  assert.deepEqual(received, payload);
+}
+
+const groupSettings = (tool, name = "Engine " + tool) => ({
+  name, groupMode: "port", groupType: "host", forwardType: tool,
+  members: [{ memberType: "host", hostId: entry.id }], protocol: "tcp", trafficMultiplier: 100,
+});
+
+async function prepare() {
+  const status = await retry(() => rpc("setup.status"), 30, 500);
+  if (!status.databaseConfigured) await post("setup.saveDatabase", { type: "sqlite", sqlite: { path: "/data/forwardx.db" } });
+  await post("setup.createAdmin", { email: admin.username, password, name: "Isolated six-engine bench" });
+  await panelLogin();
+  await post("system.updateSettings", { forwardProtocols: { nginx: true } });
+  const discovery = await post("agentTokens.configureDiscovery", { enabled: true });
+  const response = await fetch(origin + "/api/agent/discover", {
+    method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + discovery.key },
+    body: JSON.stringify({ registrationId: randomBytes(32).toString("hex"), hostname: entry.label }),
+    signal: AbortSignal.timeout(5000),
+  });
+  assert.ok(response.ok, "real Agent enrollment");
+  await lab.startAgent(entry, (await response.json()).token);
+  await retry(async () => {
+    const host = (await rpc("monitoring.snapshot", { view: "hosts" })).hosts.find(row => row.name === entry.label && row.online);
+    assert.ok(host?.id && host.version === "2.2.232");
+    entry.id = host.id;
+  }, 35, 600);
+  await post("agentTokens.configureDiscovery", { enabled: false });
+  await post("hosts.update", { id: entry.id, entryIp: entry.ip, tunnelEntryIp: entry.ip });
+  await post("monitoring.capacity", { hostId: entry.id, config: { interface: await lab.iface(entry.name, entry.ip) } });
+}
+
+async function fingerprint() {
+  const totals = await lab.resources();
+  let monitoring;
+  try { monitoring = JSON.parse(await docker("exec", entry.name, "cat", "/tmp/port-engines-monitoring.json")); } catch {}
+  const entryProcesses = totals.processes[entry.name];
+  const processes = entryProcesses.filter(p => /forwardx|realm|socat|nginx/.test(p.name));
+  assert.ok(processes.some(p => p.name.startsWith("forwardx-agent")), "missing measured Agent");
+  return { memory: totals.memory, cpu: totals.cpu, sqlite: totals.sqlite, memoryEvents: totals.memoryEvents,
+    control: totals.control[entry.label], panel: totals.processes[lab.panel], processes, monitoring };
+}
+
+async function qualify(rule) {
+  let socket;
+  try {
+    socket = await socketFor(rule);
+    await exchange(socket, Buffer.from("IPv4 ready\n"));
+    const before = await fingerprint();
+    const receivedBefore = await targetStats();
+    let sent = 0;
+    let transferError;
+    const timer = setInterval(() => {
+      if (socket.destroyed) return;
+      if (!socket.writableNeedDrain) { const payload = Buffer.alloc(32_768, 71); socket.write(payload); sent += payload.length; }
+    }, 100);
+    timers.add(timer);
+    socket.on("data", () => {});
+    const readings = [];
+    try {
+      for (let i = 0; i < 9; i++) {
+        await wait(2000);
+        const sample = await row(rule);
+        if (sample) readings.push({ status: sample.status, source: sample.source, rx: sample.rx, tx: sample.tx,
+          in: sample.bytesIn, out: sample.bytesOut, at: sample.at, intervalMs: sample.intervalMs });
+        if (socket.destroyed) { transferError = "stream terminated"; break; }
+      }
+    } finally { clearInterval(timer); timers.delete(timer); }
+    const receivedAfter = await targetStats();
+    const after = await fingerprint();
+    const counters = await ledger(rule);
+    const received = receivedAfter.tcpBytes - receivedBefore.tcpBytes;
+    evidence("engine-traffic", { tool: rule.tool, sent, received, first: before, last: after, counters, readings });
+    assert.ok(!transferError && received >= sent * 0.98, transferError ?? "receiver byte count did not follow sender");
+    const offeredMbps = 32_768 * 8 * 10 / 1_000_000;
+    assert.ok(readings.some(sample => sample.status === "fresh" && [sample.rx, sample.tx].every(rate =>
+      rate >= offeredMbps * 0.75 && rate <= offeredMbps * 1.25)), "no fresh aligned rate within the fixture tolerance");
+    const fresh = readings.filter(sample => sample.status === "fresh" && sample.in > 0);
+    const supported = rule.tool === "gost" ? ["gost-native-v1"] : rule.tool === "iptables" ? ["iptables-v1"]
+      : rule.tool === "nftables" ? ["native-nft-v1"] : ["process-nft-v1", "process-iptables-v1"];
+    assert.ok(fresh.length > 1 && fresh.every(sample => supported.includes(sample.source)), "missing canonical counter source");
+    assert.ok(fresh.every(sample => sample.in < receivedBefore.tcpBytes + sent * 1.25 + 65_536), "counter implausibly high");
+    assert.ok(counters.rx > 0 && counters.tx > 0, "cumulative ledger must advance");
+    const oom = status => Number(status.match(/^oom_kill\s+(\d+)/m)?.[1]);
+    assert.equal(oom(after.memoryEvents), oom(before.memoryEvents), "OOM kill during benchmark");
+  } finally { socket?.destroy(); }
+}
+
+async function check(name, task) {
+  try { await task(); evidence("pass", { name }); }
+  catch (error) {
+    failures.push(name);
+    evidence("fail", { name, message: error.message.slice(0, 350) });
+    let detail;
+    try { detail = await docker("exec", entry.name, "tail", "-18", "/tmp/phase031-agent.log"); } catch {}
+    if (detail) evidence("agent-log-tail", { name, lines: detail.replace(/[a-f0-9]{32,}/gi, "[redacted]") });
+  }
+}
+
+try {
+  await prepare();
+  for (const [index, tool] of ["gost", "realm", "nftables", "iptables", "socat", "nginx"].entries()) {
+    await check(tool, async () => {
+      const group = await post("forwardGroups.create", groupSettings(tool));
+      const port = 20_500 + index;
+      const rule = await post("rules.create", { name: "Echo " + tool, forwardGroupId: group.id,
+        sourcePort: port, targetIp: target.ip, targetPort: 31_002, protocol: "tcp" });
+      const concrete = { id: rule.id, groupId: group.id, port, tool };
+      rules.push(concrete);
+      await qualify(concrete);
+    });
+  }
+  await check("cross-engine-rejected-before-runtime-change", async () => {
+    const gost = rules.find(rule => rule.tool === "gost");
+    assert.ok(gost);
+    held = await socketFor(gost);
+    await exchange(held, Buffer.from("before change"));
+    const change = await request("forwardGroups.update", { id: gost.groupId, ...groupSettings("realm", "Engine gost") }, true);
+    assert.notEqual(change.code, 200);
+    assert.match(change.body.error?.json?.message ?? "", /已有规则/);
+    await exchange(held, Buffer.from("after rejected change"));
+    assert.equal((await row(gost)).forwardType, "gost");
+    evidence("existing-gost-stream-preserved", { code: change.code, qualifiedSwitch: false });
+  });
+  await check("panel-offline", async () => {
+    assert.equal(rules.length, 6);
+    assert.ok(held);
+    const before = await Promise.all(rules.map(ledger));
+    await docker("stop", "--time", "2", lab.panel);
+    const bytes = 524_288;
+    try {
+      await assert.rejects(fetch(origin + "/api/database-health", { signal: AbortSignal.timeout(1200) }));
+      await exchange(held, Buffer.alloc(bytes, 17));
+      for (const rule of rules.filter(rule => rule.tool !== "gost")) {
+        const socket = await socketFor(rule);
+        try { await exchange(socket, Buffer.alloc(bytes, 19)); } finally { socket.destroy(); }
+      }
+    } finally {
+      await docker("start", lab.panel);
+      await panelLogin();
+    }
+    const after = await retry(async () => {
+      const snapshot = await Promise.all(rules.map(ledger));
+      snapshot.forEach((item, i) => {
+        assert.ok(item.rx - before[i].rx >= bytes * 0.98 && item.tx - before[i].tx >= bytes * 0.98,
+          rules[i].tool + " did not recover offline bytes");
+      });
+      return snapshot;
+    }, 24, 1000);
+    evidence("offline-forwarding-and-ledger", { payloadBytesEachDirection: bytes, before, after });
+  });
+  await check("node-container-restart", async () => {
+    assert.equal(rules.length, 6);
+    const before = await Promise.all(rules.map(ledger));
+    held?.destroy();
+    await docker("restart", "--time", "2", entry.name);
+    await docker("exec", "-d", entry.name, "sh", "-c", "exec /app/dist/agent/forwardx-agent-linux-amd64 -config /tmp/phase031-agent.json >>/tmp/phase031-agent.log 2>&1");
+    for (const rule of rules) {
+      const socket = await socketFor(rule);
+      try { await exchange(socket, Buffer.alloc(524_288, 23)); } finally { socket.destroy(); }
+    }
+    const after = await retry(async () => {
+      const snapshot = await Promise.all(rules.map(ledger));
+      snapshot.forEach((item, i) => assert.ok(item.rx > before[i].rx && item.tx > before[i].tx, rules[i].tool + " recovery ledger"));
+      return snapshot;
+    }, 24, 1000);
+    evidence("node-container-restart-ledger", { before, after });
+  });
+  assert.deepEqual(failures, []);
+} finally {
+  for (const timer of timers) clearInterval(timer);
+  held?.destroy();
+  await lab.cleanup();
+}

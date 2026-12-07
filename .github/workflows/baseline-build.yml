@@ -214,6 +214,44 @@ jobs:
           path: ${{ runner.temp }}/monitoring-live-${{ matrix.arch }}.jsonl
           if-no-files-found: ignore
 
+      - name: Compare real panel, Agent, and payload counters for six port engines
+        if: github.ref_name == 'feature/restore-port-forward-engines' && matrix.arch == 'amd64'
+        timeout-minutes: 9
+        env:
+          FORWARDMAX_PHASE031_DISPOSABLE: "1"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fixture="$(mktemp -d)"
+          trap 'rm -rf -- "$fixture"' EXIT
+          gh release download v2.9.4 -R zhboner/realm --dir "$fixture" -p realm-x86_64-unknown-linux-musl.tar.gz
+          (
+            cd "$fixture"
+            printf '%s  %s\n' a19b86c4ae4642d5864821b41d23633c0c91df279a88496c05834dc584169175 realm-x86_64-unknown-linux-musl.tar.gz | sha256sum -c -
+            tar -xzf realm-x86_64-unknown-linux-musl.tar.gz realm
+          )
+          docker build --tag forwardmax:port-engines-node --file - "$fixture" <<'DOCKER'
+          FROM forwardmax:ci
+          RUN apt-get -o Acquire::ForceIPv4=true update --error-on=any \
+            && apt-get install -y --no-install-recommends iproute2 procps iptables nftables sysvinit-utils socat nginx libnginx-mod-stream \
+            && rm -rf /var/lib/apt/lists/*
+          COPY --chmod=0755 realm /usr/local/bin/realm
+          DOCKER
+          evidence="$RUNNER_TEMP/port-engines-panel.jsonl"
+          if ! node scripts/test-port-engines-panel.mjs forwardmax:ci forwardmax:port-engines-node "$GITHUB_SHA" "$evidence"; then
+            if [ -s "$evidence" ]; then
+              jq -rc 'select(.stage == "fail") | "::error title=Six-engine panel validation::" + .name + " " + .message' "$evidence"
+            fi
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always() && github.ref_name == 'feature/restore-port-forward-engines' && matrix.arch == 'amd64'
+        with:
+          name: port-engines-panel
+          path: ${{ runner.temp }}/port-engines-panel.jsonl
+          if-no-files-found: ignore
+
       - name: Compare pinned baseline and candidate monitoring footprints
         if: github.ref_name == 'fix/stability-ux-330' && matrix.arch == 'amd64'
         run: |

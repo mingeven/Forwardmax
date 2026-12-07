@@ -31,7 +31,7 @@ export const docker = (...args) => run("docker", args);
 const root = (...args) => run("sudo", ["-n", ...args]);
 const read = file => fs.readFileSync(file, "utf8").trim();
 
-export async function startLab({ image, revision, evidence }) {
+export async function startLab({ image, revision, evidence, nodeImage = image, entryArgs = [] }) {
   assert.equal(process.env.FORWARDMAX_PHASE031_DISPOSABLE, "1", "use a dedicated disposable Linux test runner");
   const engine = JSON.parse(await docker("info", "--format", "{{json .}}"));
   const rootless = (engine.SecurityOptions ?? []).some(option => option.includes("rootless"));
@@ -84,10 +84,10 @@ export async function startLab({ image, revision, evidence }) {
       assert.equal(details.IPAM.Config[0].Gateway, subnet + "1");
     }
 
-    const runContainer = async (suffix, address, extraArgs, commands = []) => {
+    const runContainer = async (suffix, address, extraArgs, commands = [], containerImage = image) => {
       const name = prefix + "-" + suffix;
       await docker("run", "-d", "--name", name, "--label", "io.forwardmax.acceptance=" + prefix,
-        "--cgroup-parent", parent, "--network", networks.control, "--ip", address, ...extraArgs, image, ...commands);
+        "--cgroup-parent", parent, "--network", networks.control, "--ip", address, ...extraArgs, containerImage, ...commands);
       names.push(name);
       return name;
     };
@@ -104,8 +104,9 @@ export async function startLab({ image, revision, evidence }) {
       const role = index < 2 ? "entry" : "exit";
       const name = await runContainer(role + (index % 2 + 1), ctrl,
         [...exitExecution, ...resilience, ...(exitExecution.length ? ["-e", "FORWARDMAX_MONITORING_EVIDENCE_FILE=" + monitoringEvidenceFile] : []),
+          ...(role === "entry" ? entryArgs : []),
           "--mount", "type=bind,src=" + fixtureScripts + ",dst=/fixture,readonly", "--entrypoint", "/bin/sh"],
-        ["-c", "exec sleep infinity"]);
+        ["-c", "exec sleep infinity"], nodeImage);
       await docker("network", "connect", "--ip", ip, networks.data, name);
       nodes.push({ name, ctrl, ip, role, label: role + (index % 2 + 1) });
     }
