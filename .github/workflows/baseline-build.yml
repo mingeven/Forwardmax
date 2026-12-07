@@ -217,6 +217,23 @@ jobs:
         if: github.ref_name == 'fix/stability-ux-330' && matrix.arch == 'amd64'
         run: |
           set -euo pipefail
+          if ! command -v strace >/dev/null; then
+            sudo apt-get update --error-on=any
+            sudo apt-get install -y --no-install-recommends strace
+          fi
+          trace_connections() {
+            local container="$1" version="$2" pid comm raw count
+            while read -r pid comm; do
+              raw="$RUNNER_TEMP/$version-$pid-connect.txt"
+              sudo timeout --signal=INT 1s strace -fqq -e trace=connect -o "$raw" -p "$pid" 2>/dev/null || true
+              if [[ -r "$raw" ]]; then
+                count="$(awk '/sin_port=htons\(49194\)/ {count++} END { print count+0 }' "$raw")"
+                printf '{"image":"%s","process":"%s","targetPort":49194,"connectCalls":%s}\n' "$version" "$comm" "$count" |
+                  tee -a "$evidence/connect-sources.jsonl" |
+                  while IFS= read -r row; do echo "::notice title=Monitoring connection source::$row"; done
+              fi
+            done < <(docker top "$container" -eo pid,comm | awk '$2 ~ /^forwardx-(agent|runtim)/ {print $1, $2}')
+          }
           evidence="$RUNNER_TEMP/monitoring-comparison"
           mkdir "$evidence"
           baseline=ghcr.io/mingeven/forwardmax@sha256:58dcbdef6b34cc98cfff3ace02b6774ecec30376aaa114998000a11e63d36916
@@ -229,7 +246,10 @@ jobs:
             if ! timeout 3m docker exec -i -e FORWARDMAX_MONITORING_FAST=1 -e FORWARDMAX_REQUIRE_LIMITS=1 \
               -e FORWARDMAX_MONITORING_COMPARE=1 -e FORWARDMAX_MONITORING_COMPARE_SCALE=1 \
               "$instance" node --input-type=module - < scripts/test-monitoring-live.mjs 2>"$evidence/$version.stderr.txt" |
-              tee "$evidence/$version.jsonl"; then
+              tee "$evidence/$version.jsonl" | while IFS= read -r line; do
+                printf '%s\n' "$line"
+                if [[ "$line" == '{"kind":"bandwidth-probe-trace"}' ]]; then trace_connections "$instance" "$version"; fi
+              done; then
               detail="$(sed -n '/^AssertionError\|^Error:\|^TypeError:/p' "$evidence/$version.stderr.txt" | cut -c 1-240 | head -1)"
               echo "::error title=Monitoring footprint::$version did not pass the constrained load fixture. ${detail:-See the captured fixture stderr.}"
               jq -c 'select(.kind == "bandwidth-agent-stacks")' "$evidence/$version.jsonl" |

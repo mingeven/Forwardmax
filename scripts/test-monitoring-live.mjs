@@ -153,6 +153,7 @@ const backgroundReceived = [];
 const backgroundSockets = [];
 const backgroundTarget = compareAtScale ? net.createServer(connection => {
   backgroundAccepts++;
+  if (backgroundAccepts === 2_000) console.log(JSON.stringify({ kind: "bandwidth-probe-trace" }));
   let index;
   connection.on("data", data => {
     index ??= backgroundReceived.push(0) - 1;
