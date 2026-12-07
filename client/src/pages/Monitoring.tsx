@@ -143,6 +143,10 @@ function HostView({ data, hostId }: { data: Snapshot; hostId?: number }) {
           </div>
           <p className="text-xs text-muted-foreground">{t("调度上限")} {mbps(host.config.limitIn)} / {mbps(host.config.limitOut)} · {t("突发预留")} {mbps(host.config.reserve)} · {t("已观测活跃规则")} {host.activeRules} · {t("已绑定业务")} {host.activeBusinesses}</p>
           {hostId && <>
+            <p className="text-xs text-muted-foreground">
+              {t("网卡采样窗口")} {host.intervalMs === null ? "—" : `${fixed(host.intervalMs / 1000)} s`}
+              {" · "}{t("最近 70 秒峰值")} {mbps(host.recentPeak?.rx)} / {mbps(host.recentPeak?.tx)}
+            </p>
             <Trend points={host.points} />
             <dl className="grid gap-2 text-sm sm:grid-cols-2">
               <div><dt className="text-muted-foreground">{t("网卡累计丢包 / 错误")}</dt><dd>{host.drops ?? "—"} / {host.errors ?? "—"}</dd></div>
@@ -420,7 +424,7 @@ export default function Monitoring() {
       </Button>)}
     </nav>
     {hostDetail && <div className="flex flex-wrap gap-2">
-      <Button asChild variant="outline" size="sm"><Link href={`/hosts?hostId=${hostDetail}`}>{t("返回主机管理")}</Link></Button>
+      <Button asChild variant="outline" size="sm"><Link href="/hosts?tab=hosts">{t("返回主机管理")}</Link></Button>
       <Button asChild variant="ghost" size="sm"><Link href={monitorLink("hosts")}>{t("查看全部主机")}</Link></Button>
     </div>}
     {snapshot.error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{t("监控数据更新失败")} · {snapshot.error.message}</p>}

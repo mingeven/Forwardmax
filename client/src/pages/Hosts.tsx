@@ -1259,16 +1259,27 @@ function HostsContent() {
     storageKey: HOST_MANAGE_TAB_STORAGE_KEY,
   });
   const [bandwidthHost, setBandwidthHost] = useState<{ id: number; name: string } | null>(null);
-  const [selectedHostGroupId, setSelectedHostGroupId] = useState<number | "all">("all");
+  const hostListStateKey = `forwardmax.hosts.list:${user?.id ?? "guest"}`;
+  const [selectedHostGroupId, setSelectedHostGroupId] = useState<number | "all">(() => {
+    try {
+      const id = Number(sessionStorage.getItem(`${hostListStateKey}:group`));
+      return Number.isSafeInteger(id) && id > 0 ? id : "all";
+    } catch { return "all"; }
+  });
   const [hostGroupCreateSignal, setHostGroupCreateSignal] = useState(0);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [summaryCollapsed, setSummaryCollapsed] = useSummaryCollapsed("hosts");
-  const [manageSearchQueries, setManageSearchQueries] = useState<Record<HostManageTab, string>>({
-    hosts: "",
-    groups: "",
-    tokens: "",
-    services: "",
+  const [manageSearchQueries, setManageSearchQueries] = useState<Record<HostManageTab, string>>(() => {
+    let hosts = "";
+    try { hosts = sessionStorage.getItem(`${hostListStateKey}:search`) ?? ""; } catch { /* Session storage may be disabled. */ }
+    return { hosts, groups: "", tokens: "", services: "" };
   });
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(`${hostListStateKey}:search`, manageSearchQueries.hosts);
+      sessionStorage.setItem(`${hostListStateKey}:group`, String(selectedHostGroupId));
+    } catch { /* Session storage may be disabled. */ }
+  }, [hostListStateKey, manageSearchQueries.hosts, selectedHostGroupId]);
   const [bulkUpgradeDialogOpen, setBulkUpgradeDialogOpen] = useState(false);
   const hostSearchQuery = manageSearchQueries.hosts;
   const [hostPageSize, setHostPageSize] = useState<HostPageSize>(() => getStoredHostPageSize());
@@ -1375,6 +1386,10 @@ function HostsContent() {
   // from the global host sortOrder.
   const baseDisplayHosts = useMemo<any[]>(() => [...((hosts || []) as any[])], [hosts]);
   const { data: systemSettings } = trpc.system.getSettings.useQuery();
+  const refreshGeo = trpc.hosts.refreshGeo.useMutation({
+    onSuccess: () => { toast.success(translateText("已提交定位刷新")); void utils.hosts.listPage.invalidate(); },
+    onError: error => toast.error(error.message),
+  });
   const forwardProtocolSettings = useMemo(
     () => normalizeForwardProtocolSettings(systemSettings?.forwardProtocols),
     [systemSettings?.forwardProtocols]
@@ -2274,7 +2289,10 @@ function HostsContent() {
         </div>;
       }
       case "status": return <HostListStatusBadge host={host} />;
-      case "region": return <div className="min-w-0 overflow-hidden text-xs"><HostRegionBadge host={host} compact /></div>;
+      case "region": return <div className="min-w-0 text-xs"><HostRegionBadge host={host} compact />
+        {user?.role === "admin" && systemSettings?.hostGeoEnabled && <button type="button"
+          disabled={refreshGeo.isPending} className="block rounded text-primary hover:underline"
+          onClick={() => refreshGeo.mutate({ hostIds: [host.id] })}>{translateText("刷新定位")}</button>}</div>;
       case "address": return <span className="block truncate font-mono text-xs text-muted-foreground" title={hostPrimaryAddressText(host)}>{hostPrimaryAddressText(host)}</span>;
       case "version": {
         const timedOut = isAgentUpgradeTimedOut(host);
@@ -2412,6 +2430,9 @@ function HostsContent() {
                       <span className="sm:hidden">{translateText("添加")}</span>
                       <span className="hidden sm:inline">{translateText("添加主机")}</span>
                     </Button>
+                    {activeManageTab === "hosts" && systemSettings?.hostGeoEnabled && <Button size="sm" variant="outline"
+                      disabled={refreshGeo.isPending || pagedMetricHostIds.length === 0}
+                      onClick={() => refreshGeo.mutate({ hostIds: pagedMetricHostIds.slice(0, 16) })}>{translateText("刷新本页前 16 台定位")}</Button>}
                   </>
                 )}
               </div>

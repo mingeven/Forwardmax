@@ -149,7 +149,12 @@ export function HostRegionBadge({ host, compact = false }: { host: any; compact?
   const fallbackCode = countryCode.toUpperCase();
   const regionText = hostRegionText(host);
   const hasGeo = !!(flagUrl || regionText);
-  const title = hasGeo ? [fallbackCode, regionText].filter(Boolean).join(" ") : translateText("地区获取中");
+  const statuses: Record<string, string> = {
+    disabled: "未启用定位", private: "无可定位的公网 IPv4", querying: "正在查询",
+    waiting: "等待定位", failed: "定位查询失败", limited: "定位服务限流", located: "定位成功",
+  };
+  const status = translateText(statuses[host.geoStatus] ?? "暂无定位");
+  const title = host.geoStatus && host.geoStatus !== "located" ? status : hasGeo ? [fallbackCode, regionText].filter(Boolean).join(" ") : status;
   return (
     <span
       className={`inline-flex min-w-0 max-w-full shrink items-center gap-1 text-muted-foreground ${hasGeo ? "" : "opacity-70"} ${compact ? "text-[11px]" : "text-xs"}`}
@@ -172,7 +177,7 @@ export function HostRegionBadge({ host, compact = false }: { host: any; compact?
           <span className="hidden shrink-0 font-mono leading-none">{fallbackCode}</span>
         </>
       )}
-      <span className="min-w-0 truncate">{regionText || translateText("地区获取中")}</span>
+      <span className="min-w-0 truncate">{regionText || status}</span>
     </span>
   );
 }

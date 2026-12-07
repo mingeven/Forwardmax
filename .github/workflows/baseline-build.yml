@@ -21,6 +21,7 @@ on:
       - "feature/https-proxy-phase02"
       - "release/final-stabilization"
       - "fix/targeted-rollback-stability"
+      - "fix/stability-ux-330"
       - "release/autonomy-*"
       - "release/phase-03-1-*"
       - "release/phase-04-*"
@@ -217,7 +218,7 @@ jobs:
         run: bash scripts/test-lab-shared-compose.sh forwardmax:ci
 
       - uses: actions/setup-go@v5
-        if: github.ref_name == 'fix/targeted-rollback-stability'
+        if: github.ref_name == 'fix/targeted-rollback-stability' || github.ref_name == 'fix/stability-ux-330'
         with:
           go-version: "1.24.13"
           cache-dependency-path: |
@@ -225,7 +226,7 @@ jobs:
             forwardx-fxp/go.sum
 
       - name: Verify native GOST, FXP and authenticated Agent compatibility
-        if: github.ref_name == 'fix/targeted-rollback-stability'
+        if: github.ref_name == 'fix/targeted-rollback-stability' || github.ref_name == 'fix/stability-ux-330'
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/stability-$ARCH"
@@ -238,7 +239,7 @@ jobs:
           chmod u+x "$FORWARDMAX_TEST_GOST"
           export FORWARDX_TEST_GOST_BINARY="$FORWARDMAX_TEST_GOST"
           printf 'source=%s\n' "$GITHUB_SHA" > "$evidence/native.txt"
-          (cd agent && go test -v -count=1 ./httpsproxy && go test -v -count=1 -run 'Test(NativeGOSTMultiIngressIPv4|GostRealRuntimeAddAndPortConflictPreserveEstablishedConnections|LegacyForwarding|.*AuthProof|.*ManagementProxy)' .) |
+          (cd agent && go test -v -count=1 ./httpsproxy && go test -v -count=1 -run 'Test(NativeGOSTMultiIngressIPv4|GostRealRuntimeAddAndPortConflictPreserveEstablishedConnections|MonitoringNativeGOST120Rules|LegacyForwarding|.*AuthProof|.*ManagementProxy)' .) |
             tee -a "$evidence/native.txt"
           grep -F -- '--- PASS: TestNativeGOSTMultiIngressIPv4' "$evidence/native.txt"
           grep -F -- '--- PASS: TestGostRealRuntimeAddAndPortConflictPreserveEstablishedConnections' "$evidence/native.txt"
@@ -246,16 +247,16 @@ jobs:
           bash scripts/test-native-network-diagnostics.sh "$RUNNER_TEMP" | tee "$evidence/network-diagnostics.txt"
 
       - uses: pnpm/action-setup@v4
-        if: github.ref_name == 'fix/targeted-rollback-stability' && matrix.arch == 'amd64'
+        if: (github.ref_name == 'fix/targeted-rollback-stability' || github.ref_name == 'fix/stability-ux-330') && matrix.arch == 'amd64'
         with:
           version: "10.28.1"
       - uses: actions/setup-node@v4
-        if: github.ref_name == 'fix/targeted-rollback-stability' && matrix.arch == 'amd64'
+        if: (github.ref_name == 'fix/targeted-rollback-stability' || github.ref_name == 'fix/stability-ux-330') && matrix.arch == 'amd64'
         with:
           node-version: "22"
           cache: pnpm
       - name: Verify migration, monitoring and port management in Chromium
-        if: github.ref_name == 'fix/targeted-rollback-stability' && matrix.arch == 'amd64'
+        if: (github.ref_name == 'fix/targeted-rollback-stability' || github.ref_name == 'fix/stability-ux-330') && matrix.arch == 'amd64'
         run: |
           set -euo pipefail
           evidence="$RUNNER_TEMP/stability-$ARCH"
@@ -268,7 +269,7 @@ jobs:
           fi
           FORWARDMAX_BROWSER_MULTI_INGRESS=1 timeout 2m node scripts/test-panel-help.mjs forwardmax:ci "$evidence" | tee "$evidence/browser.txt"
       - uses: actions/upload-artifact@v4
-        if: always() && github.ref_name == 'fix/targeted-rollback-stability'
+        if: always() && (github.ref_name == 'fix/targeted-rollback-stability' || github.ref_name == 'fix/stability-ux-330')
         with:
           name: stability-${{ matrix.arch }}
           path: ${{ runner.temp }}/stability-${{ matrix.arch }}/
@@ -798,7 +799,7 @@ jobs:
       (github.event_name == 'push' && github.ref_name == 'release/simplified-operations' && needs.simplified-operations.result == 'success' && needs.panel-help.result == 'success') ||
       (github.event_name == 'push' && (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') && needs.https-proxy-phase01.result == 'success' && (github.ref_name != 'release/final-stabilization' || needs.simplified-operations.result == 'success')) ||
       (github.event_name == 'push' && github.ref_name == 'fix/targeted-rollback-stability' && needs.database-stability.result == 'success' && needs.https-proxy-phase01.result == 'success' && needs.simplified-operations.result == 'success') ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name != 'fix/targeted-rollback-stability' && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name != 'fix/targeted-rollback-stability' && github.ref_name != 'fix/stability-ux-330' && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization') ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))

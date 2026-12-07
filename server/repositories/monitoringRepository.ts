@@ -106,7 +106,7 @@ export function readHostBandwidth(
   old?: Parameters<typeof hostNetworkSpeed>[0] & { recordedAt?: Date | string | number | null; networkRecordedAt?: Date | string | number | null },
 ) {
   const live = monitoringLive.host(hostId, config.interface);
-  const previous = !config.interface && live.at === null && old ? hostNetworkSpeed(old, null, { isOnline }) : null;
+  const previous = !config.interface && !live.perInterface && old ? hostNetworkSpeed(old, null, { isOnline }) : null;
   const oldAt = old?.networkRecordedAt ?? old?.recordedAt;
   const oldAge = old ? hostNetworkSampleAgeMs(old) : null;
   const rx = isOnline ? live.rate?.rx ?? (previous?.in != null ? previous.in * 8 / 1_000_000 : null) : null;
@@ -118,7 +118,10 @@ export function readHostBandwidth(
         : !config.interface && oldAge !== null && oldAge > HOST_NETWORK_SAMPLE_MAX_AGE_MS ? "stale" : "missing",
     at: live.at ?? (!config.interface && oldAt ? new Date(oldAt).getTime() : null),
     interface: live.interface,
-    source: live.at !== null ? "interface" : previous && (previous.in !== null || previous.out !== null) ? "legacy-nic" : null,
+    intervalMs: live.rate?.intervalMs ?? null,
+    recentPeak: isOnline && live.status === "fresh" && live.points.length
+      ? live.points.reduce((peak, point) => ({ rx: Math.max(peak.rx, point.rx), tx: Math.max(peak.tx, point.tx) }), { rx: 0, tx: 0 }) : null,
+    source: live.perInterface ? "interface" : previous && (previous.in !== null || previous.out !== null) ? "legacy-nic" : null,
   };
 }
 

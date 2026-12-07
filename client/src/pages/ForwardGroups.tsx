@@ -2522,6 +2522,9 @@ export function ForwardGroupsContent({
                           <Switch checked={runtimeProxyProtocolSupported && form.proxyProtocolSend} disabled={!runtimeProxyProtocolSupported} onCheckedChange={(checked) => setForm({ ...form, proxyProtocolSend: checked })} />
                         </label>
                       </div>
+                      <p className="text-xs text-muted-foreground">
+                        {translateText("PROXY Protocol 用来传递客户端真实地址。接收要求上游发送 PROXY 头，发送要求目标服务能读取对应版本。V1 为文本格式，V2 为二进制。普通 SS、VMess 转发保持关闭。这个选项不会加密或加速，配置不匹配会导致连接失败。")}
+                      </p>
                       {!runtimeProxyProtocolSupported && <p className="text-xs text-muted-foreground">{translateText("PROXY Protocol 仅支持 TCP 且转发工具为 GOST 或 Realm。")}</p>}
                     </div>
 

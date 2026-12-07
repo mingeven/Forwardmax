@@ -1,5 +1,6 @@
 import dns from "node:dns/promises";
 import net from "node:net";
+import { request } from "node:https";
 import * as db from "./db";
 import { executeRaw, queryRaw } from "./dbRuntime";
 import { quoteIdentifier } from "./dbCompat";
@@ -15,6 +16,25 @@ const GEO_PROVIDER = "ipapi.co";
 const MAX_ADDRESS_GEO_CACHE_ENTRIES = 4096;
 
 const refreshingHostIds = new Set<number>();
+const refreshAfter = new Map<number, number>();
+const maxConcurrentGeo = 6;
+let manualRefreshRunning = false;
+
+export function hostGeoEnabled(setting: string | null | undefined) {
+  return setting == null ? process.env.FORWARDMAX_EXTERNAL_GEO === "1" : setting === "true";
+}
+
+export function hostGeoStatus(host: any, enabled: boolean) {
+  const address = pickLookupAddress(host);
+  const key = normalizeLookupAddress(address).toLowerCase();
+  if (host.geoLatitudeMicro != null && host.geoLongitudeMicro != null) return "located";
+  if (!enabled) return "disabled";
+  if (!key || (net.isIP(key) && (!net.isIPv4(key) || isPrivateAddress(key)))) return "private";
+  if (refreshingHostIds.has(Number(host.id)) || addressGeoInflight.has(key)) return "querying";
+  if (geoRateLimitedUntil > Date.now()) return "limited";
+  const cached = addressGeoCache.get(key);
+  return cached && cached.expiresAt > Date.now() && !cached.value ? "failed" : "waiting";
+}
 const addressGeoCache = new Map<string, AddressGeoCacheEntry>();
 const addressGeoInflight = new Map<string, Promise<AddressGeoLookupResult | null>>();
 // Locale detection only reuses an existing cache entry. It must never initiate
@@ -114,7 +134,7 @@ function isRefreshDue(host: any) {
 }
 
 function pickLookupAddress(host: any) {
-  const candidates = [host?.ipv4, host?.ipv6, host?.ip, host?.entryIp];
+  const candidates = [host?.ipv4, host?.ip, host?.entryIp];
   for (const candidate of candidates) {
     const value = String(candidate || "").trim();
     if (!value || value.toLowerCase() === "unknown") continue;
@@ -195,8 +215,8 @@ function isPrivateAddress(address: string) {
 
 async function resolveLookupAddress(address: string) {
   const normalized = normalizeLookupAddress(address);
-  if (isIpAddress(normalized)) return normalized;
-  const results = await dns.lookup(normalized, { all: true, family: 0, verbatim: false });
+  if (isIpAddress(normalized)) return net.isIPv4(normalized) ? normalized : "";
+  const results = await dns.lookup(normalized, { all: true, family: 4 });
   const publicResult = results.find((result) => !isPrivateAddress(result.address));
   return (publicResult || results[0])?.address || normalized;
 }
@@ -209,29 +229,49 @@ async function fetchHostGeo(address: string) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), GEO_REQUEST_TIMEOUT_MS);
   try {
-    const res = await fetch(`https://ipapi.co/${encodeURIComponent(address)}/json/`, {
-      cache: "no-store",
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "ForwardX",
-      },
-      signal: controller.signal,
+    const { status, data } = await new Promise<{ status: number; data: any }>((resolve, reject) => {
+      const req = request(`https://ipapi.co/${encodeURIComponent(address)}/json/`, {
+        family: 4, headers: { Accept: "application/json", "User-Agent": "Forwardmax" }, signal: controller.signal,
+      }, async response => {
+        try {
+          const status = response.statusCode ?? 502;
+          if (status !== 200) {
+            response.resume();
+            resolve({ status, data: null });
+            return;
+          }
+          const chunks: Buffer[] = [];
+          let size = 0;
+          for await (const chunk of response) {
+            size += chunk.length;
+            if (size > 64_000) throw new Error("ipapi.co oversized response");
+            chunks.push(chunk);
+          }
+          resolve({ status, data: JSON.parse(Buffer.concat(chunks).toString("utf8")) });
+        } catch (error) { reject(error); }
+      });
+      req.on("error", reject);
+      req.end();
     });
-    if (res.status === 429) {
+    if (status === 429) {
       geoRateLimitedUntil = Date.now() + GEO_RATE_LIMIT_COOLDOWN_MS;
-      throw new Error("ipapi.co 429 rate limited");
+      throw new Error("ipapi.co rate limited");
     }
-    if (!res.ok) throw new Error(`ipapi.co ${res.status}`);
-    const data = await res.json() as any;
+    if (status !== 200) throw new Error(`ipapi.co ${status}`);
     const countryCode = String(data.country_code || "").trim().toUpperCase();
     if (!countryCode || data.error) throw new Error(String(data.reason || data.error || "ipapi.co empty response"));
+    const latitude = toCoordinateMicro(data.latitude);
+    const longitude = toCoordinateMicro(data.longitude);
+    if (latitude === null || longitude === null || Math.abs(latitude) > 90e6 || Math.abs(longitude) > 180e6) {
+      throw new Error("ipapi.co invalid coordinates");
+    }
     return {
       geoCountryCode: countryCode,
       geoCountryName: String(data.country_name || "").trim() || null,
       geoRegion: String(data.region || "").trim() || null,
       geoEmoji: String(data.emoji || "").trim() || countryCodeToEmoji(countryCode) || null,
-      geoLatitudeMicro: toCoordinateMicro(data.latitude),
-      geoLongitudeMicro: toCoordinateMicro(data.longitude),
+      geoLatitudeMicro: latitude,
+      geoLongitudeMicro: longitude,
       geoUpdatedAt: new Date(),
     };
   } finally {
@@ -309,12 +349,12 @@ export async function cleanOldAddressGeoCache() {
   await deleteExpiredHistoryRows("ip_geo_cache", "expiresAt", cutoff + 1);
 }
 
-async function lookupAddressGeoUncached(normalized: string, cacheKey: string): Promise<AddressGeoLookupResult | null> {
+async function lookupAddressGeoUncached(normalized: string, cacheKey: string, force: boolean): Promise<AddressGeoLookupResult | null> {
   const staleEntry = await readPersistentGeoCacheEntry(cacheKey);
-  if (staleEntry && staleEntry.freshUntil > Date.now()) return staleEntry.value;
+  if (!force && staleEntry && staleEntry.freshUntil > Date.now()) return staleEntry.value;
   if (staleEntry?.value && staleEntry.expiresAt > Date.now() && geoRateLimitedUntil > Date.now()) return staleEntry.value;
 
-  if (process.env.FORWARDMAX_EXTERNAL_GEO !== "1") return staleEntry?.value ?? null;
+  if (!hostGeoEnabled(await db.getSetting("hostGeoEnabled"))) return staleEntry?.value ?? null;
 
   const resolvedAddress = await resolveLookupAddress(normalized);
   if (!resolvedAddress || isPrivateAddress(resolvedAddress)) {
@@ -335,6 +375,7 @@ async function lookupAddressGeoUncached(normalized: string, cacheKey: string): P
 
   let geo: Awaited<ReturnType<typeof fetchHostGeo>>;
   try {
+    if (!hostGeoEnabled(await db.getSetting("hostGeoEnabled"))) return staleEntry?.value ?? null;
     geo = await fetchHostGeo(resolvedAddress);
   } catch (error) {
     if (staleEntry?.value) return staleEntry.value;
@@ -362,10 +403,13 @@ async function lookupAddressGeoUncached(normalized: string, cacheKey: string): P
   return value;
 }
 
-async function refreshHostGeo(host: any) {
+async function refreshHostGeo(host: any, force = false) {
   const hostId = Number(host?.id) || 0;
-  if (!hostId || refreshingHostIds.has(hostId)) return;
-  if (!isRefreshDue(host)) return;
+  if (!hostId || refreshingHostIds.has(hostId) || refreshingHostIds.size >= maxConcurrentGeo) return;
+  if (!force && (!isRefreshDue(host) || (refreshAfter.get(hostId) ?? 0) > Date.now())) return;
+  refreshAfter.delete(hostId);
+  refreshAfter.set(hostId, Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS);
+  if (refreshAfter.size > 4096) refreshAfter.delete(refreshAfter.keys().next().value!);
 
   refreshingHostIds.add(hostId);
   try {
@@ -373,7 +417,7 @@ async function refreshHostGeo(host: any) {
     if (!address) {
       return;
     }
-    const geo = await lookupAddressGeo(address);
+    const geo = await lookupAddressGeo(address, force);
     if (!geo) return;
     await db.updateHost(hostId, {
       geoCountryCode: geo.geoCountryCode,
@@ -391,22 +435,23 @@ async function refreshHostGeo(host: any) {
   }
 }
 
-export async function lookupAddressGeo(address: string): Promise<AddressGeoLookupResult | null> {
+export async function lookupAddressGeo(address: string, force = false): Promise<AddressGeoLookupResult | null> {
   const normalized = normalizeLookupAddress(address);
   if (!normalized) return null;
   const cacheKey = normalized.toLowerCase();
   const cached = addressGeoCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now() && cached.freshUntil > Date.now()) return cached.value;
+  if (!force && cached && cached.expiresAt > Date.now() && cached.freshUntil > Date.now()) return cached.value;
   if (cached?.value && cached.expiresAt > Date.now() && geoRateLimitedUntil > Date.now()) return cached.value;
   const inflight = addressGeoInflight.get(cacheKey);
   if (inflight) return inflight;
 
-  const promise = lookupAddressGeoUncached(normalized, cacheKey)
+  if (addressGeoInflight.size >= maxConcurrentGeo) return cached?.value ?? null;
+  const promise = lookupAddressGeoUncached(normalized, cacheKey, force)
     .catch((error: any) => {
       const fallback = addressGeoCache.get(cacheKey);
       if (fallback?.value && fallback.expiresAt > Date.now()) return fallback.value;
       setAddressGeoCache(cacheKey, { freshUntil: Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS, expiresAt: Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS, value: null });
-      console.warn(`[HostGeo] lookup failed address=${normalized}:`, error?.message || error);
+      console.warn("[HostGeo] localization failed", error?.code ?? error?.name ?? "lookup");
       return null;
     })
     .finally(() => {
@@ -417,8 +462,23 @@ export async function lookupAddressGeo(address: string): Promise<AddressGeoLooku
 }
 
 export function scheduleHostGeoRefresh(hostRows: any[]) {
-  const dueHosts = hostRows.filter(isRefreshDue);
-  for (const host of dueHosts) {
-    void refreshHostGeo(host);
-  }
+  void db.getSetting("hostGeoEnabled").then(setting => {
+    if (!hostGeoEnabled(setting)) return;
+    for (const host of hostRows) {
+      if (refreshingHostIds.size >= maxConcurrentGeo) break;
+      void refreshHostGeo(host);
+    }
+  }).catch(() => {});
+}
+
+export function queueManualHostGeoRefresh(hostRows: any[]) {
+  if (manualRefreshRunning) return false;
+  manualRefreshRunning = true;
+  void (async () => {
+    for (const host of hostRows) {
+      if (!hostGeoEnabled(await db.getSetting("hostGeoEnabled"))) break;
+      await refreshHostGeo(host, true);
+    }
+  })().catch(() => {}).finally(() => { manualRefreshRunning = false; });
+  return true;
 }

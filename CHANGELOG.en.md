@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.330] - 2026-12-07
+
+- Improve endpoint copying, monitoring navigation, opt-in geolocation and help. Add independently sampled interface bandwidth and qualification.
+
+- Agent 2.2.231. ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.329] - 2026-12-06
 
 - Retire the two experimental client ingress protocols with authenticated retirement receipts and archival migration.

@@ -223,7 +223,14 @@ try {
     const scoped = `document.querySelector('section[aria-label="关联转发规则"]')`;
     await eventually(`location.pathname === '/tunnels' && ${scoped}?.innerText.includes('同一规则三网接入')`);
     for (const address of ["192.0.2.10", "192.0.2.11", "192.0.2.12", "ingress.example.test"]) {
-      await eventually(`${scoped}?.innerText.includes(${JSON.stringify(address + ":" + sourcePort)})`);
+      await eventually(`${scoped}?.innerText.includes(${JSON.stringify(address)})`);
+    }
+    for (const [label, value] of [["复制地址 192.0.2.12", "192.0.2.12"],
+      ["复制地址 ingress.example.test", "ingress.example.test"], ["复制端口 " + sourcePort, String(sourcePort)],
+      ["复制完整地址 192.0.2.12:" + sourcePort, "192.0.2.12:" + sourcePort],
+      ["复制地址 198.51.100.50", "198.51.100.50"], ["复制端口 443", "443"]]) {
+      await click(`[...${scoped}.querySelectorAll('button')].find(el => el.getAttribute('aria-label') === ${JSON.stringify(label)})`);
+      assert.equal(await evaluate("navigator.clipboard.readText()"), value);
     }
     await click(button("复制全部地址", scoped));
     assert.equal(await evaluate("navigator.clipboard.readText()"), ["192.0.2.12", "192.0.2.10", "192.0.2.11", "ingress.example.test"]
@@ -250,10 +257,25 @@ try {
       !document.body.innerText.includes('另一台隔离主机') &&
       document.querySelector('nav[aria-label="面包屑"] [aria-current="page"]')?.textContent === '隔离验收入口'`);
     await screenshot("monitoring-host-detail.png");
+    await click(`document.querySelector('a[href="/hosts?tab=hosts"]')`);
+    await eventually(`location.pathname === "/hosts" && !location.search.includes("hostId") && !${dialog}`);
+    await visit("/monitoring/hosts?hostId=1");
+    await eventually(`!!document.querySelector('a[href="/hosts?tab=hosts"]')`);
     await click(`[...document.querySelectorAll('a')].find(a => a.textContent === '查看全部主机')`);
     await eventually(`document.body.innerText.includes('另一台隔离主机') && document.querySelector('h1')?.textContent === '主机监控'`);
     await click(`document.querySelector('button[aria-label="业务角色"]')`);
     await eventually(`!!document.querySelector('[role="listbox"]')`);
+    await visit("/help#https-proxy");
+    await eventually(`!!document.querySelector('#https-proxy-quick-start')`);
+    await screenshot("help-https-proxy.png");
+    await visit("/help#multi-ingress");
+    await eventually(`!!document.querySelector('#multi-ingress') && document.body.innerText.includes('只读网络诊断')`);
+    await screenshot("help-iepl.png");
+    await visit("/help#monitoring");
+    await eventually(`!!document.querySelector('#bandwidth-measurement')`);
+    await visit("/settings");
+    await eventually(`document.body.innerText.includes('IP 地理定位') && document.body.innerText.includes('ipapi.co')`);
+    await screenshot("settings-geolocation.png");
     console.log("PASS: multi-ingress host, scoped rules, alias clipboard, diagnostics and four monitoring pages");
   } else if (httpsProxy === "create") {
     stage = "actual HTTPS proxy creation in the panel";
@@ -413,7 +435,7 @@ try {
     await eventually("!!(" + helpButton + ")");
     await evaluate(helpButton + ".click()");
     await eventually(`location.pathname === "/help" && !!document.querySelector("[data-help-center] #getting-started")`);
-    await eventually(`document.querySelectorAll('nav[aria-label="章节导航"] a').length === 9 && document.documentElement.classList.contains("light")`);
+    await eventually(`document.querySelectorAll('nav[aria-label="章节导航"] a').length === 10 && document.documentElement.classList.contains("light")`);
     await screenshot("help-desktop.png");
     await evaluate(`document.querySelector('nav[aria-label="章节导航"] a[href="#balancing"]').click()`);
     await eventually(`location.hash === "#balancing" && !!document.querySelector("#primary-backup")`);

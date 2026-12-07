@@ -404,7 +404,6 @@ const RULE_GLOBE_PATH_MIN_ALTITUDE = 0.04;
 const RULE_GLOBE_PATH_MAX_ALTITUDE = 0.11;
 const RULE_GLOBE_PATH_LAYER_ALTITUDE_STEP = 0.006;
 const RULE_GLOBE_PATH_LAYER_ALTITUDE_MAX = 0.018;
-const RULE_GLOBE_TARGET_OFFSET_DEGREES = 5.8;
 const RULE_GLOBE_COLORS = ["#334155", "#4ade80", "#f59e0b", "#fb7185", "#2dd4bf", "#f97316", "#84cc16", "#64748b", "#f472b6", "#14b8a6"];
 let reactGlobePrefetchStarted = false;
 
@@ -1447,17 +1446,6 @@ function createRuleGlobeRouteCoords(routePoints: RuleGlobePoint[], layerIndex: n
   return coords;
 }
 
-function ruleGlobeTargetOffset(anchor: RuleGlobePoint, rule: any, targetText: string) {
-  const hash = hashText(`${rule?.id}:${targetText}`);
-  const angle = ((hash % 360) * Math.PI) / 180;
-  const ring = Math.floor((hash / 360) % 3);
-  const distance = RULE_GLOBE_TARGET_OFFSET_DEGREES + ring * 1.6;
-  const lat = Math.max(-82, Math.min(82, anchor.lat + Math.sin(angle) * distance));
-  const lngScale = Math.max(0.45, Math.cos((anchor.lat * Math.PI) / 180));
-  const lng = normalizeLongitude(anchor.lng + (Math.cos(angle) * distance) / lngScale);
-  return { lat, lng };
-}
-
 function renderRuleGlobePointTooltip(point: RuleGlobePoint) {
   return globeTooltip({
     title: point.name,
@@ -1490,7 +1478,7 @@ function renderRuleGlobePathTooltip(path: RuleGlobePath) {
   });
 }
 
-function ruleGlobeRouteHostIds(rule: any, tunnelById: Map<number, any>, forwardGroupById: Map<number, any>) {
+function ruleGlobeRouteHostIds(rule: any, tunnelById: Map<number, any>, forwardGroupById: Map<number, any>): number[] {
   const group = rule.forwardGroupId ? forwardGroupById.get(Number(rule.forwardGroupId)) : null;
   if (group && isForwardChainGroup(group)) {
     return [...(group.members || [])]
@@ -1580,55 +1568,27 @@ function buildRuleGlobeData(
     connections: number;
     totalBytes: number;
   }> = [];
-  let skipped = 0;
+  const unresolved: { rule: any; reason: string; target: string }[] = [];
 
   (rules || []).forEach((rule: any) => {
-    const chainGroup = rule.forwardGroupId ? forwardGroupById.get(Number(rule.forwardGroupId)) : null;
     const routeHostIds = ruleGlobeRouteHostIds(rule, tunnelById, forwardGroupById);
-    const routePoints = routeHostIds.map((hostId: number) => pointForHostId(hostId)).filter(Boolean) as RuleGlobePoint[];
-    if (routePoints.length === 0) {
-      skipped += 1;
+    const routePoints = routeHostIds.map(hostId => pointForHostId(hostId)).filter((point): point is RuleGlobePoint => !!point);
+    const targetText = formatAddressWithPort(String(rule.targetIp || "-"), Number(rule.targetPort || 0) || "-");
+    if (!routePoints.length || routePoints.length !== routeHostIds.length) {
+      unresolved.push({ rule, target: targetText, reason: translateText("入口或中转主机缺少坐标") });
       return;
     }
-    const targetText = formatAddressWithPort(String(rule.targetIp || "-"), Number(rule.targetPort || 0) || "-");
     const color = ruleGlobeColor(rule);
     const targetHostPoint = hostByAddress.get(normalizeAddressKey(rule.targetIp));
-    const lastRoutePoint = routePoints[routePoints.length - 1];
     const targetGeo = targetGeoByAddress.get(normalizeAddressKey(rule.targetIp));
-    const targetGeoCoord = microGeoCoordinate(targetGeo);
-    const shouldOffsetTargetHost = !!targetHostPoint && targetHostPoint.id === lastRoutePoint.id;
-    if (!targetHostPoint && !targetGeoCoord && !targetGeoLookupReady) {
-      skipped += 1;
+    const targetCoord = targetHostPoint ?? microGeoCoordinate(targetGeo);
+    if (!targetCoord) {
+      unresolved.push({ rule, target: targetText, reason: translateText(targetGeoLookupReady ? "目标缺少 IPv4 定位结果" : "正在查询目标位置") });
       return;
     }
-    const targetCoord = shouldOffsetTargetHost
-      ? ruleGlobeTargetOffset(lastRoutePoint, rule, targetText)
-      : targetHostPoint
-      ? { lat: targetHostPoint.lat, lng: targetHostPoint.lng }
-      : targetGeoCoord
-      ? targetGeoCoord
-      : ruleGlobeTargetOffset(lastRoutePoint, rule, targetText);
-    const targetRegionText = shouldOffsetTargetHost
-      ? lastRoutePoint.regionText
-      : targetHostPoint
-      ? targetHostPoint.regionText
-      : targetGeoCoord
-      ? targetGeoRegionText(targetGeo)
-      : "";
-    const targetCountryCode = shouldOffsetTargetHost
-      ? lastRoutePoint.countryCode
-      : targetHostPoint
-      ? targetHostPoint.countryCode
-      : targetGeoCoord
-      ? targetGeoCountryCode(targetGeo)
-      : "";
-    const targetNote = shouldOffsetTargetHost
-      ? translateText("目标端口位于出口节点，已偏移显示末跳")
-      : targetHostPoint
-      ? translateText("目标地址匹配已登记主机")
-      : targetGeoCoord
-      ? translateText("目标地址已定位{0}", [targetGeo?.resolvedAddress && normalizeAddressKey(targetGeo.resolvedAddress) !== normalizeAddressKey(rule.targetIp) ? translateText("，解析到 {0}", [targetGeo.resolvedAddress]) : ""])
-      : translateText("目标地址未定位，临时放置在出口附近");
+    const targetRegionText = targetHostPoint?.regionText ?? targetGeoRegionText(targetGeo);
+    const targetCountryCode = targetHostPoint?.countryCode ?? targetGeoCountryCode(targetGeo);
+    const targetNote = translateText("IP 近似位置，实际机房及运营商线路请以服务商信息为准");
     const targetPoint: RuleGlobePoint = {
       id: `target:${rule.id}`,
       kind: "target",
@@ -1673,6 +1633,7 @@ function buildRuleGlobeData(
   });
   const usedLayers = new Map<string, number>();
   const paths: RuleGlobePath[] = [];
+  const aliasPoints = new Map<string, RuleGlobePoint>();
   rawRoutes.forEach((route) => {
     const start = route.routePoints[0];
     const end = route.routePoints[route.routePoints.length - 1];
@@ -1705,6 +1666,27 @@ function buildRuleGlobeData(
       trackColor: hexToRgba(route.color, route.totalBytes > 0 ? 0.28 : 0.18),
       dashAnimateTime: 0,
     });
+    const entryHostId = Number(start.id.split(":")[1]);
+    for (const alias of activeClientEntries(hostById.get(entryHostId)?.clientEntryAddresses)) {
+      if (aliasPoints.size >= 128) break;
+      const geo = targetGeoByAddress.get(normalizeAddressKey(alias.address));
+      const coord = microGeoCoordinate(geo);
+      // A DNS name can resolve differently by client. Its logical affiliation is
+      // shown in the list and never plotted as a physical hop.
+      if (!coord || addressFamily(alias.address) !== "ipv4") continue;
+      const id = `alias:${entryHostId}:${alias.address}`;
+      if (aliasPoints.has(id)) continue;
+      const point: RuleGlobePoint = {
+        id, kind: "host", name: alias.label, ...coord, color: route.color, addressText: alias.address,
+        regionText: targetGeoRegionText(geo), countryCode: targetGeoCountryCode(geo),
+        note: translateText("服务商逻辑入口，共用主机及转发端口"),
+      };
+      aliasPoints.set(id, point);
+      if (coord.lat !== start.lat || coord.lng !== start.lng) paths.push({
+        ...base, id, variant: "track", trackColor: hexToRgba(route.color, 0.35), dashAnimateTime: 0,
+        routeText: `${alias.label} → ${start.name}`, coords: createRuleGlobeRouteCoords([point, start], 0, 1, 0),
+      });
+    }
     if (route.totalBytes > 0) {
       paths.push({
         ...base,
@@ -1724,10 +1706,11 @@ function buildRuleGlobeData(
     paths,
     points: [
       ...Array.from(hostPointById.values()),
+      ...Array.from(aliasPoints.values()),
       ...rawRoutes.map((route) => route.targetPoint),
     ],
     summaries: sortedRoutes,
-    skipped,
+    unresolved,
   };
 }
 
@@ -1789,19 +1772,27 @@ function RuleTrafficGlobe({
 
   const selectedRoute = globeData.summaries.find((item) => Number(item.rule.id) === selectedRuleId);
   const activeRuleId = hoveredPath?.rule?.id ?? selectedRoute?.rule.id;
-  const totalTraffic = globeData.summaries.reduce((sum, item) => sum + item.totalBytes, 0);
+  const totalTraffic = rules.reduce((sum, rule) => {
+    const traffic = trafficByRule.get(Number(rule.id));
+    return sum + (Number(traffic?.bytesIn) || 0) + (Number(traffic?.bytesOut) || 0);
+  }, 0);
+  const selectedHost = selectedRoute && hosts.find(host => Number(host.id) === Number(selectedRoute.routePoints[0]?.id.split(":")[1]));
+  const selectedAliases = activeClientEntries(selectedHost?.clientEntryAddresses);
 
   return (
     <>
       <GlobeWorkspace scene={scene} title={translateText("流量转发图")} subtitle={translateText("全球链路 · 流量与节点分布")}
-        stats={[{ label: translateText("已定位"), value: `${globeData.summaries.length} / ${rules.length}` }, { label: trafficRangeLabel, value: formatBytes(totalTraffic) }, { label: translateText("待定位"), value: globeData.skipped, tone: globeData.skipped ? "warning" : undefined }]}
+        stats={[{ label: translateText("已定位"), value: `${globeData.summaries.length} / ${rules.length}` }, { label: trafficRangeLabel, value: formatBytes(totalTraffic) }, { label: translateText("待定位"), value: globeData.unresolved.length, tone: globeData.unresolved.length ? "warning" : undefined }]}
         empty={globeData.summaries.length === 0 ? translateText("暂无可定位转发路径") : undefined}
-        legend={<><span className="flex items-center gap-1.5"><span className="h-1.5 w-4 rounded-full bg-primary" />{translateText("流量路径")}</span><span>{translateText("点击路径可编辑规则")}</span></>}
+        legend={<><span className="flex items-center gap-1.5"><span className="h-1.5 w-4 rounded-full bg-primary" />{translateText("流量路径")}</span><span>{translateText("点击路径可编辑规则")}</span><span>{translateText("位置为 IP 近似值 · 入口线仅表示逻辑关系")}</span></>}
         sidebar={<>
           <div className="flex items-center justify-between gap-2 border-b border-border/50 px-4 py-3"><h4 className="text-xs font-semibold">{translateText("流量排行")}</h4><span className="text-[11px] text-muted-foreground">{trafficRangeLabel}</span></div>
           {selectedRoute && <div className="m-3 rounded-xl border border-primary/20 bg-primary/5 p-3">
             <div className="flex items-start justify-between gap-2"><span className="min-w-0 break-words text-xs font-semibold">{selectedRoute.rule.name}</span><button type="button" aria-label={translateText("取消选择")} className="text-muted-foreground hover:text-foreground" onClick={() => setSelectedRuleId(null)}>×</button></div>
             <p className="mt-2 break-words font-mono text-[11px] text-muted-foreground">{selectedRoute.routeText}</p>
+            {selectedAliases.length > 0 && <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
+              {selectedAliases.map(alias => <li key={alias.address}>{alias.label} · {alias.address} · {translateText("共用主机端口")}</li>)}
+            </ul>}
             <div className="mt-3 flex justify-between gap-2 text-xs tabular-nums"><span>↓ {formatBytes(selectedRoute.bytesIn)}</span><span>↑ {formatBytes(selectedRoute.bytesOut)}</span></div>
             <Button variant="outline" size="sm" className="mt-3 h-7 w-full text-xs" onClick={() => onEditRule(selectedRoute.rule)}>{translateText("编辑规则")}</Button>
           </div>}
@@ -1811,7 +1802,15 @@ function RuleTrafficGlobe({
               <div className="ml-6 mt-1 truncate font-mono text-[11px] text-muted-foreground">{item.targetText}</div>
               <div className="ml-6 mt-2 h-1 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full" style={{ width: `${totalTraffic ? Math.max(2, item.totalBytes / totalTraffic * 100) : 0}%`, backgroundColor: item.color }} /></div>
             </button>)}
-            {globeData.summaries.length === 0 && <p className="px-2 py-8 text-center text-xs text-muted-foreground">{translateText("暂无可定位流量路径")}</p>}
+            {globeData.unresolved.length > 0 && <div className="border-t border-border/50 px-2 py-2">
+              <p className="px-1 py-2 text-xs font-semibold">{translateText("未定位的规则")}</p>
+              {globeData.unresolved.map(item => <button type="button" key={item.rule.id} className="globe-list-row text-left"
+                onClick={() => onEditRule(item.rule)}>
+                <span className="block truncate text-xs font-medium">{item.rule.name}</span>
+                <span className="block truncate text-[11px] text-muted-foreground">{item.target} · {item.reason}</span>
+              </button>)}
+            </div>}
+            {globeData.summaries.length === 0 && globeData.unresolved.length === 0 && <p className="px-2 py-8 text-center text-xs text-muted-foreground">{translateText("暂无可定位流量路径")}</p>}
           </div>
           <div className="border-t border-border/50 px-4 py-3 text-[11px] text-muted-foreground">{translateText("点击排行定位链路")}{globeData.summaries.length > 50 ? ` · ${translateText("显示前 {0} 项", [50])}` : ""}</div>
         </>}
@@ -4132,15 +4131,17 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
   ), [filteredRules]);
   const ruleTargetGeoAddresses = useMemo(() => (
     Array.from(new Set([
-      ...(effectiveViewMode === "globe" ? ruleGlobeTargetAddresses : []),
       selfTestTargetAddress,
+      ...(effectiveViewMode === "globe" ? ruleGlobeTargetAddresses : []),
+      ...(effectiveViewMode === "globe" ? (hosts ?? []).flatMap(host => activeClientEntries(host.clientEntryAddresses)
+        .filter(alias => addressFamily(alias.address) === "ipv4").map(alias => alias.address)) : []),
     ].filter(Boolean))).slice(0, 100)
-  ), [effectiveViewMode, ruleGlobeTargetAddresses, selfTestTargetAddress]);
+  ), [effectiveViewMode, hosts, ruleGlobeTargetAddresses, selfTestTargetAddress]);
   const { data: ruleTargetGeoRows, isFetched: ruleTargetGeoFetched, isError: ruleTargetGeoError } = trpc.rules.targetGeoBatch.useQuery(
     { targets: ruleTargetGeoAddresses },
     {
       enabled: ruleTargetGeoAddresses.length > 0,
-      staleTime: 24 * 60 * 60 * 1000,
+      staleTime: 30_000,
       refetchOnWindowFocus: false,
     }
   );
@@ -4740,7 +4741,7 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
     const tunnel = tunnelId ? tunnelById.get(tunnelId) : null;
     const hostById = addTunnelHostNodeMeta(meta, tunnel, hosts);
     const hostForRouteId = (hostId: number) => hostById.get(Number(hostId));
-    const chainGroup = rule.forwardGroupId ? forwardGroupById.get(Number(rule.forwardGroupId)) : null;
+    const chainGroup = routeGroup;
     const chainEntryGroup = chainGroup && isForwardChainGroup(chainGroup) && Number(chainGroup.entryGroupId || 0) > 0
       ? forwardGroupById.get(Number(chainGroup.entryGroupId))
       : null;
@@ -5776,44 +5777,32 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
     return rows;
   };
 
-  /** 复制入口 IP:端口 到剪贴板 */
-  const copyEntryText = async (text: string) => {
+  const copyEndpointText = async (text: string, kind: "地址" | "端口" | "完整地址" | "全部地址") => {
     if (await copyTextToClipboard(text)) {
-      toast.success(translateText("已复制入口地址: {0}", [text]));
+      toast.success(translateText("已复制{0}", [translateText(kind)]));
     } else {
       toast.error(translateText("复制未成功。请检查浏览器权限；HTTP 访问建议使用 HTTPS，也可手动复制。"));
     }
   };
 
-  const copyEntryAddress = async (rule: any, entryValue?: string) => {
-    if (rule.forwardGroupId) {
-      const group = forwardGroupById.get(Number(rule.forwardGroupId));
-      if (isForwardChainGroup(group)) {
-        const entry = String(entryValue || getForwardChainEntryAddresses(group)[0]?.value || "").trim();
-        if (!entry) {
-          toast.error(translateText("该转发链未配置可用入口地址"));
-          return;
-        }
-        const text = formatAddressWithPort(entry, rule.sourcePort);
-        await copyEntryText(text);
-        return;
-      }
-      const entry = String(entryValue || getForwardGroupEntryAddresses(group)[0]?.value || "").trim();
-      if (!entry) {
-        toast.error(translateText("该{0}未配置可用入口地址", [getForwardGroupRouteLabel(group)]));
-        return;
-      }
-      const text = formatAddressWithPort(entry, rule.sourcePort);
-      await copyEntryText(text);
-      return;
-    }
-    const entry = String(entryValue || getRuleEntry(rule)).trim();
-    if (!entry) {
-      toast.error(translateText("未获取到主机入口地址"));
-      return;
-    }
-    const text = formatAddressWithPort(entry, rule.sourcePort);
-    await copyEntryText(text);
+  const renderEndpoint = (address: string, port: number, label?: string, className?: string) => {
+    if (!address || !port) return <code className={className}>{address || translateText("地址暂不可用")}</code>;
+    const full = formatAddressWithPort(address, port);
+    return <div className={cn("flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 px-1.5 py-0.5", className)}>
+      {label && <span className="text-[11px] text-muted-foreground">{label}</span>}
+      <button type="button" className="group inline-flex min-w-0 items-center gap-1 rounded hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={translateText("复制地址 {0}", [address])} title={translateText("复制地址 {0}", [address])}
+        onClick={() => void copyEndpointText(address, "地址")}>
+        <code className="min-w-0 break-all text-left">{address}</code>
+        <Copy className="h-3 w-3 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
+      </button>
+      <button type="button" className="rounded px-1 text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={translateText("复制端口 {0}", [port])} title={translateText("复制端口 {0}", [port])}
+        onClick={() => void copyEndpointText(String(port), "端口")}>{port}</button>
+      <button type="button" className="rounded px-1 text-[11px] text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={translateText("复制完整地址 {0}", [full])} title={full}
+        onClick={() => void copyEndpointText(full, "完整地址")}>{translateText("完整地址")}</button>
+    </div>;
   };
 
   const renderResolvedStatusDot = (visual: ReturnType<typeof resolveForwardRuleVisualStatus>) => {
@@ -5857,17 +5846,9 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
     const entryAddresses = resolvedEntryAddresses.length > 0
       ? resolvedEntryAddresses
       : [{ label: translateText("入口"), value: "", text: translateText("入口地址暂不可用"), copyable: false }];
-    const entryAddress = resolvedEntryAddresses.map((entry) => entry.text).join(" / ");
-    const targetAddress = `${rule.targetIp}:${rule.targetPort}`;
-    const entryTitle = rule.forwardGroupId
-      ? translateText("复制{0}入口: {1}", [groupRouteLabel, entryAddress])
-      : translateText("复制入口地址: {0}", [entryAddress]);
     const failoverCount = parseRuleFailoverTargets(rule.failoverTargets).filter((target) => target.targetIp && target.targetPort > 0).length;
     return {
       entryAddresses,
-      entryAddress,
-      targetAddress,
-      entryTitle,
       failoverCount,
       failoverEnabled: !!rule.failoverEnabled,
       failoverStrategy: normalizeFailoverStrategy(rule.failoverStrategy),
@@ -5878,13 +5859,12 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
     const aliases = entries.filter(entry => entry.clientAlias);
     if (aliases.length < 2) return null;
     return <Button type="button" size="sm" variant="ghost" className="h-auto self-start px-1.5 py-0.5 text-xs"
-      onClick={() => void copyEntryText(aliases.map(entry => entry.text).join("\n"))}>{translateText("复制全部地址")}</Button>;
+      onClick={() => void copyEndpointText(aliases.map(entry => entry.text).join("\n"), "全部地址")}>{translateText("复制全部地址")}</Button>;
   };
 
   const renderTransfer = (rule: any, compact = false) => {
     const {
       entryAddresses,
-      targetAddress,
       failoverCount,
       failoverEnabled,
       failoverStrategy,
@@ -5918,25 +5898,9 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
         <div className={panelClass}>
           <div className={labelClass}>{translateText("入口")}</div>
           <div className={cn("flex min-w-0 flex-col gap-1", inlineEndpoints && "flex-1")}>
-            {entryAddresses.map((entry) => (
-              <button
-                key={`${entry.label}:${entry.value}`}
-                type="button"
-                onClick={() => entry.copyable && copyEntryAddress(rule, entry.value)}
-                disabled={!entry.copyable}
-                className={cn("group flex max-w-full min-w-0 items-start gap-1.5 rounded px-1.5 text-left transition-colors enabled:hover:bg-muted/70 disabled:cursor-default disabled:text-muted-foreground", inlineEndpoints ? "py-0.5" : "bg-muted/35 py-1")}
-                title={entry.copyable ? translateText("复制入口地址: {0}", [entry.text]) : entry.text}
-              >
-                {entry.clientAlias && <span className="shrink-0 text-[11px] text-muted-foreground">{entry.label}</span>}
-                {!entry.clientAlias && !inlineEndpoints && entry.copyable && (
-                  <span className="w-[4ch] shrink-0 text-[11px] leading-4 text-muted-foreground">
-                    {addressFamily(entry.value) === "ipv6" ? "IPv6" : "IPv4"}
-                  </span>
-                )}
-                <code className={cn(valueClass, "flex-1 text-left")} title={inlineEndpoints ? entry.text : undefined}>{entry.text}</code>
-                {entry.copyable && <Copy className="mt-0.5 h-3 w-3 flex-shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100" />}
-              </button>
-            ))}
+            {entryAddresses.map(entry => <div key={`${entry.label}:${entry.value}`}>
+              {renderEndpoint(entry.value, Number(rule.sourcePort), entry.clientAlias ? entry.label : undefined, valueClass)}
+            </div>)}
             {renderCopyAllEntries(entryAddresses)}
           </div>
         </div>
@@ -5948,9 +5912,7 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
         <div className={panelClass}>
           <div className={labelClass}>{translateText("出口")}</div>
           <div className={cn("flex min-w-0 items-start gap-1.5", inlineEndpoints && "flex-1")}>
-            <code className={cn(valueClass, "flex-1 rounded px-1.5", inlineEndpoints ? "py-0.5" : "bg-muted/35 py-1")} title={targetAddress}>
-              {targetAddress}
-            </code>
+            {renderEndpoint(String(rule.targetIp ?? ""), Number(rule.targetPort), undefined, valueClass)}
             {failoverBadge}
           </div>
         </div>
@@ -5959,35 +5921,22 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
   };
 
   const renderTableTransferEntry = (rule: any) => {
-    const { entryAddresses, entryTitle } = getRuleTransferDisplay(rule);
+    const { entryAddresses } = getRuleTransferDisplay(rule);
     return (
       <div className={cn("flex min-w-0 items-center gap-1 overflow-hidden font-mono text-[11px] leading-5", entryAddresses.some(entry => entry.clientAlias) && "flex-wrap")}>
-        {entryAddresses.map((entry) => (
-          <button
-            key={`${entry.label}:${entry.value}`}
-            type="button"
-            onClick={() => entry.copyable && copyEntryAddress(rule, entry.value)}
-            disabled={!entry.copyable}
-            className="group inline-flex min-w-0 max-w-full shrink items-center gap-1 rounded border border-border/40 bg-muted/30 px-1.5 py-0.5 text-left transition-colors enabled:hover:bg-muted/70 disabled:cursor-default disabled:text-muted-foreground"
-            title={entry.copyable ? `${entryTitle}${entryAddresses.length > 1 ? ` (${entry.label})` : ""}` : entry.text}
-          >
-            {entryAddresses.length > 1 && <span className="shrink-0 text-[11px] text-muted-foreground">{entry.label}</span>}
-            <code className="min-w-0 truncate">{entry.text}</code>
-            {entry.copyable && <Copy className="h-3 w-3 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100" />}
-          </button>
-        ))}
+        {entryAddresses.map(entry => <div key={`${entry.label}:${entry.value}`} className="min-w-0 rounded border border-border/40 bg-muted/30">
+          {renderEndpoint(entry.value, Number(rule.sourcePort), entryAddresses.length > 1 ? entry.label : undefined)}
+        </div>)}
         {renderCopyAllEntries(entryAddresses)}
       </div>
     );
   };
 
   const renderTableTransferExit = (rule: any) => {
-    const { targetAddress, failoverCount, failoverEnabled, failoverStrategy } = getRuleTransferDisplay(rule);
+    const { failoverCount, failoverEnabled, failoverStrategy } = getRuleTransferDisplay(rule);
     return (
       <div className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] leading-5">
-        <code className="min-w-0 truncate rounded border border-border/40 bg-muted/30 px-1.5 py-0.5" title={targetAddress}>
-          {targetAddress}
-        </code>
+        {renderEndpoint(String(rule.targetIp ?? ""), Number(rule.targetPort), undefined, "rounded border border-border/40 bg-muted/30")}
         {failoverEnabled && (
           <Badge variant="outline" className="h-5 shrink-0 border-amber-500/30 px-1.5 text-[11px] text-amber-600">
             {failoverStrategyLabels[failoverStrategy]} {failoverCount}
@@ -8611,6 +8560,11 @@ function SelfTestDialog({
           <DialogDescription>{ruleName}</DialogDescription>
         </DialogHeader>
 
+        {probeMethod !== "ping" && <details className="text-xs leading-5 text-muted-foreground">
+          <summary className="cursor-pointer">{translateText("TCPing 指标怎么算")}</summary>
+          <p>{translateText("单机规则从入口探测目标端口，隧道和转发链按所示分段。常规探测约 60 秒调度一次，每次并发 3 次 TCP 建连，共用 2 秒超时。任务较多时分批轮询，规则稳态约 5 分钟上报，隧道约 1 分钟上报，状态变化可提前上报。")}</p>
+          <p>{translateText("稳定性由失败率 40%、抖动 20%、尖峰 18%、延迟 17%、连续性 5% 组成。TCP 建连失败率与业务丢包口径不同。图表分桶和平滑不会增加实际探测次数。")}</p>
+        </details>}
         {probeMethod === "ping" && <p className="text-xs leading-5 text-muted-foreground">{translateText("UDP 延迟仅供参考，不代表实际延迟。")}</p>}
 
         <LinkTestProbeView

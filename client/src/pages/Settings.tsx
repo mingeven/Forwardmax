@@ -4594,6 +4594,17 @@ function SystemInfoSection() {
   return (
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="border-border/40 bg-card/60">
+          <CardHeader><CardTitle className="text-base">{translateText("IP 地理定位")}</CardTitle></CardHeader>
+          <CardContent className="flex items-start justify-between gap-3">
+            <p className="text-xs text-muted-foreground">
+              {translateText("开启后，主控会将主机、规则目标和手工入口解析出的公网 IPv4 发送给 ipapi.co，用于显示近似地区。已有定位结果仍可在关闭后查看。")}
+            </p>
+            <Switch className="shrink-0" aria-label={translateText("IP 地理定位")} checked={settings?.hostGeoEnabled === true}
+              disabled={updateSettingsMutation.isPending}
+              onCheckedChange={enabled => updateSettingsMutation.mutate({ hostGeoEnabled: enabled })} />
+          </CardContent>
+        </Card>
         <Card className="border-border/40 bg-card/60 backdrop-blur-md">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -5380,6 +5391,9 @@ function SystemInfoSection() {
               <div className="min-w-0 rounded-lg border border-border/40 bg-muted/20 p-3">
                 <p className="text-xs text-muted-foreground">{translateText("当前 Agent 目标版本")}</p>
                 <p className="mt-1 break-all font-mono text-sm">v{upgradeStatus?.currentAgentVersion || settings?.agentVersion || "-"}</p>
+                {updateInfo?.latestAgentVersion && <p className="mt-1 text-xs text-muted-foreground">
+                  {translateText("正式版本推荐 Agent")} v{updateInfo.latestAgentVersion}
+                </p>}
               </div>
               <div className="col-span-full flex min-w-0 items-center justify-between gap-3 rounded-lg border border-border/40 bg-muted/20 p-3 @min-[38rem]/panel-upgrade:col-span-1">
                 <div className="min-w-0">
@@ -5400,6 +5414,14 @@ function SystemInfoSection() {
                 />
               </div>
             </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+            <span>{translateText("最新正式版本")} {updateInfo?.latestVersion ? `v${updateInfo.latestVersion}` : "—"}</span>
+            <a className="text-primary hover:underline" href="https://github.com/mingeven/Forwardmax/releases" target="_blank" rel="noreferrer">
+              {translateText("发布记录与候选测试版本")}
+            </a>
+            <span>{translateText("自动检查只读取版本信息。升级前备份，节点升级需独立安排维护窗口。")}</span>
+          </div>
 
           {updateInfo?.error && (
             <Alert variant="destructive">

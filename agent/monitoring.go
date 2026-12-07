@@ -121,12 +121,17 @@ func monitoringHasActivity(previous, current []monitoringRule) bool {
 	return false
 }
 
+func monitoringProcessID() string {
+	return fmt.Sprintf("%s:%d:%d", agentBootID, os.Getpid(), agentProcessStartedAt.UnixMilli())
+}
+
 type monitoringNIC struct {
-	Name   string `json:"name"`
-	RX     uint64 `json:"rx"`
-	TX     uint64 `json:"tx"`
-	Drops  uint64 `json:"drops"`
-	Errors uint64 `json:"errors"`
+	Identity string `json:"identity,omitempty"`
+	Name     string `json:"name"`
+	RX       uint64 `json:"rx"`
+	TX       uint64 `json:"tx"`
+	Drops    uint64 `json:"drops"`
+	Errors   uint64 `json:"errors"`
 }
 
 type monitoringRule struct {
@@ -283,16 +288,23 @@ func collectMonitoringSample(states []localRuleState) map[string]any {
 			rules[index].ClientTCP = &leg
 		}
 	}
-	netdev, _ := os.ReadFile("/proc/net/dev")
-	routes, _ := os.ReadFile("/proc/net/route")
+	var nicSnapshot hostInterfaceSnapshot
+	if latest := hostInterfaceLatest.Load(); hostInterfaceSampling.Load() && latest != nil {
+		nicSnapshot = latest.Samples[len(latest.Samples)-1]
+	} else {
+		netdev, _ := os.ReadFile("/proc/net/dev")
+		routes, _ := os.ReadFile("/proc/net/route")
+		nicSnapshot.Interfaces = monitoringNetworkInterfaces(string(netdev))
+		nicSnapshot.DefaultInterface = defaultIPv4NetworkInterface(routes)
+	}
 	snmp, _ := os.ReadFile("/proc/net/snmp")
 	now := time.Now()
 	sample := map[string]any{
-		"process":   fmt.Sprintf("%s:%d:%d", agentBootID, os.Getpid(), agentProcessStartedAt.UnixMilli()),
+		"process":   monitoringProcessID(),
 		"startedAt": agentProcessStartedAt.UnixMilli(), "tick": now.Sub(agentProcessStartedAt).Milliseconds(),
-		"sampledAt": now.UnixMilli(), "interfaces": monitoringNetworkInterfaces(string(netdev)), "rules": rules,
+		"sampledAt": now.UnixMilli(), "interfaces": nicSnapshot.Interfaces, "rules": rules,
 	}
-	if name := defaultIPv4NetworkInterface(routes); name != "" {
+	if name := nicSnapshot.DefaultInterface; name != "" {
 		sample["defaultInterface"] = name
 	}
 	if tcp := monitoringHostTCP(string(snmp)); tcp != nil {

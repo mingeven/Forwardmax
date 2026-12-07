@@ -39,7 +39,7 @@ import (
 	"os/signal"
 )
 
-var Version = "2.2.230"
+var Version = "2.2.231"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -888,6 +888,7 @@ type heartbeatResp struct {
 	ReconciliationCoalesced    bool                     `json:"reconciliationCoalesced,omitempty"`
 	NextPresenceInterval       int                      `json:"nextPresenceInterval,omitempty"`
 	MonitoringRequested        bool                     `json:"monitoringRequested,omitempty"`
+	HostInterfaceSampling      bool                     `json:"hostInterfaceSampling,omitempty"`
 	MonitoringContinuous       bool                     `json:"monitoringContinuous,omitempty"`
 	MonitoringGzip             bool                     `json:"monitoringGzip,omitempty"`
 	TCPExitPolicies            *[]agentTCPExitPolicy    `json:"tcpExitPolicies,omitempty"`
@@ -2822,6 +2823,7 @@ func main() {
 	go agentEventStream(cfg)
 	go agentPresenceLoop(cfg)
 	go monitoringLoop()
+	go monitorHostInterfaces()
 	if monitoringEvidencePath != "" {
 		go publishMonitoringEvidence(monitoringEvidencePath)
 	}
@@ -3221,6 +3223,11 @@ func agentPresenceLoop(cfg Config) {
 		} else {
 			select {
 			case <-timer.C:
+			case <-hostInterfaceReady:
+				timer.Stop()
+				if pendingHostInterfaces(time.Now()) == nil {
+					continue
+				}
 			case <-monitoringSampleReady:
 				timer.Stop()
 				latest := monitoringLatest.Load()
@@ -3826,22 +3833,24 @@ func compactMimicEnvironmentOutput(value string, limit int) string {
 }
 
 func defaultIPv4NetworkInterface(raw []byte) string {
-	lines := strings.Split(string(raw), "\n")
-	for _, line := range lines[1:] {
+	var selected string
+	var lowest uint64
+	for _, line := range strings.Split(string(raw), "\n") {
 		fields := strings.Fields(line)
-		if len(fields) < 4 || fields[1] != "00000000" {
+		if len(fields) < 8 || fields[1] != "00000000" || fields[7] != "00000000" ||
+			fields[0] == "lo" || !validNetworkInterfaceName(fields[0]) {
 			continue
 		}
 		flags, err := strconv.ParseUint(fields[3], 16, 64)
-		if err != nil || flags&0x1 == 0 {
+		metric, metricErr := strconv.ParseUint(fields[6], 10, 64)
+		if err != nil || metricErr != nil || flags&0x1 == 0 {
 			continue
 		}
-		name := strings.TrimSpace(fields[0])
-		if validNetworkInterfaceName(name) {
-			return name
+		if selected == "" || metric < lowest {
+			selected, lowest = fields[0], metric
 		}
 	}
-	return ""
+	return selected
 }
 
 func defaultIPv6NetworkInterface(raw []byte) string {
@@ -4291,10 +4300,14 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 	if production || (isolatedExitExecution && tcpExitResilience) {
 		addExitResilienceToPresence(payload, time.Now())
 	}
-	if presenceNetworkMetricsRequested.Load() {
+	if presenceNetworkMetricsRequested.Load() && !hostInterfaceSampling.Load() {
 		payload["networkSample"] = map[string]any{
 			"networkIn": netBytes(0), "networkOut": netBytes(1), "uptime": uptime(),
 		}
+	}
+	interfacesSent := pendingHostInterfaces(time.Now())
+	if interfacesSent != nil {
+		payload["hostInterfaceSamples"] = interfacesSent
 	}
 	var monitoringSent *localMonitoringSample
 	if monitoringContinuous.Load() || monitoringRequested.Load() {
@@ -4348,6 +4361,10 @@ func heartbeatPresenceRequest(cfg Config, expectedGeneration *uint64) (int, uint
 	}
 	monitoringRequested.Store(resp.MonitoringRequested)
 	monitoringContinuous.Store(resp.MonitoringContinuous)
+	hostInterfaceSampling.Store(resp.HostInterfaceSampling)
+	if interfacesSent != nil && resp.HostInterfaceSampling {
+		hostInterfaceReportedTick.Store(interfacesSent.Samples[len(interfacesSent.Samples)-1].Tick)
+	}
 	monitoringGzipSupported.Store(resp.MonitoringGzip)
 	if (production || isolatedExitExecution) && resp.TCPExitPolicies != nil && (!tcpExitResilience || resp.verifiedExitPolicyResponse) {
 		queueTCPExitPolicies(*resp.TCPExitPolicies)

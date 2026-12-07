@@ -3,7 +3,7 @@ import { monitoringFreshnessMs, monitoringMbps } from "../shared/monitoring";
 
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const name = z.string().regex(/^[\w.:-]{1,96}$/);
-const nicSchema = z.object({ name, rx: count, tx: count, drops: count, errors: count });
+const nicSchema = z.object({ name, rx: count, tx: count, drops: count, errors: count, identity: z.string().regex(/^\d{1,12}$/).optional() });
 const ruleSchema = z.object({
   id: z.number().int().positive(), rx: count, tx: count,
   source: z.enum(["gost-native-v1", "guard-native-v1", "fxp-entry-v1"]),
@@ -25,6 +25,11 @@ const payloadSchema = z.object({
   interfaces: z.array(nicSchema).max(32),
   rules: z.array(ruleSchema).max(512),
   tcp: z.object({ current: count, retransmits: count, failed: count }).optional(),
+});
+
+const interfaceBatchSchema = payloadSchema.pick({ process: true, startedAt: true }).extend({
+  sentTick: count,
+  samples: z.array(z.object({ tick: count, defaultInterface: name.optional(), interfaces: payloadSchema.shape.interfaces })).min(1).max(3),
 });
 
 type Counter = { rx: number; tx: number };
@@ -65,6 +70,8 @@ export class MonitoringLive {
   private readonly hosts = new Map<number, Host>();
   private readonly rules = new Map<string, Series<z.infer<typeof ruleSchema>>>();
   private readonly interfaces = new Map<string, Series<z.infer<typeof nicSchema>>>();
+  private readonly networkHosts = new Map<number, Host>();
+  private readonly networkInterfaces = new Map<string, Series<z.infer<typeof nicSchema>>>();
   private readonly detections = new Map<number, Detection>();
   private eventId = 0;
   constructor(private readonly now = Date.now) {}
@@ -114,8 +121,37 @@ export class MonitoringLive {
     return true;
   }
 
+  recordHostInterfaces(hostId: number, raw: unknown) {
+    const parsed = interfaceBatchSchema.safeParse(raw);
+    if (!parsed.success || !Number.isSafeInteger(hostId) || hostId <= 0) return false;
+    const { process, startedAt, sentTick, samples } = parsed.data;
+    const now = this.now();
+    const prior = this.networkHosts.get(hostId);
+    if (prior && process !== prior.process && startedAt <= prior.startedAt && now - prior.at <= 24_000) return false;
+    if (samples.some((sample, index) => sample.tick > sentTick || sentTick - sample.tick > 5_000
+      || (index > 0 && sample.tick <= samples[index - 1].tick)
+      || new Set(sample.interfaces.map(row => row.name)).size !== sample.interfaces.length)) return false;
+    const sameProcess = prior?.process === process;
+    const clockBase = Math.min(sameProcess ? prior.clockBase : Infinity, now - sentTick);
+    let accepted = false;
+    for (const sample of samples) {
+      if (sameProcess && sample.tick <= prior.tick) continue;
+      const at = clockBase + sample.tick;
+      const host: Host = {
+        process, startedAt, tick: sample.tick, at, clockBase, collectedAt: startedAt + sample.tick, active: false,
+        defaultInterface: sample.defaultInterface,
+      };
+      for (const row of sample.interfaces) this.store(
+        this.networkInterfaces, `${hostId}:${row.name}`, row, `${process}:${row.identity ?? ""}`, host, 4096, undefined, 70,
+      );
+      setBounded(this.networkHosts, hostId, host, 1024);
+      accepted = true;
+    }
+    return accepted;
+  }
+
   private store<T extends Counter>(map: Map<string, Series<T>>, key: string, row: T, epoch: string, host: Host, limit: number,
-    detect?: (entry: Series<T>, prior: Series<T>, point: Rate) => void) {
+    detect?: (entry: Series<T>, prior: Series<T>, point: Rate) => void, windowSize = 35) {
     const prior = map.get(key);
     const intervalMs = host.tick - (prior?.tick ?? host.tick);
     const contiguous = prior && prior.epoch === epoch && intervalMs >= 500 && intervalMs <= monitoringFreshnessMs
@@ -126,7 +162,7 @@ export class MonitoringLive {
         at: host.at, intervalMs, rx: monitoringMbps(row.rx - prior.latest.rx, intervalMs),
         tx: monitoringMbps(row.tx - prior.latest.tx, intervalMs), bytesRx: row.rx - prior.latest.rx, bytesTx: row.tx - prior.latest.tx,
       };
-      entry.points = prior.points.filter(sample => point.at - sample.at <= 70_000).slice(-34);
+      entry.points = prior.points.filter(sample => point.at - sample.at <= 70_000).slice(1 - windowSize);
       detect?.(entry, prior, point);
       entry.points.push(point);
     }
@@ -258,11 +294,16 @@ export class MonitoringLive {
   }
 
   host(hostId: number, interfaceName?: string | null) {
-    const host = this.hosts.get(hostId);
+    const ruleHost = this.hosts.get(hostId);
+    const fastHost = this.networkHosts.get(hostId);
+    const dedicated = fastHost && (!ruleHost || ruleHost.startedAt <= fastHost.startedAt) ? fastHost : undefined;
+    const host = dedicated ?? ruleHost;
     const networkInterface = interfaceName || host?.defaultInterface || null;
+    const series = dedicated ? this.networkInterfaces : this.interfaces;
     return {
-      ...this.view(host, networkInterface ? this.interfaces.get(`${hostId}:${networkInterface}`) : undefined),
-      interface: networkInterface, tcp: host && this.now() - host.at <= monitoringFreshnessMs ? host.tcp ?? null : null,
+      ...this.view(host, networkInterface ? series.get(`${hostId}:${networkInterface}`) : undefined),
+      perInterface: host !== undefined, interface: networkInterface,
+      tcp: ruleHost && this.now() - ruleHost.at <= monitoringFreshnessMs ? ruleHost.tcp ?? null : null,
     };
   }
 }

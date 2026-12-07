@@ -1468,6 +1468,7 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
     const panelMigration = await getPanelMigrationAgentDirective(Number(host.id));
     const sample = decodeMonitoringPayload(req.body);
     if (sample) monitoringLive.record(Number(host.id), sample);
+    if (req.body?.hostInterfaceSamples) monitoringLive.recordHostInterfaces(Number(host.id), req.body.hostInterfaceSamples);
     const presence = buildPresenceAgentHeartbeatResponse({ panelMigration, metricsWatching: isHostMetricsWatching(host.id) });
     const production = req.secure && hasClocklessAgentAuth(req) && req.body?.productionExitExecution === true;
     const isolated = req.body?.exitExecution === true && req.body?.productionExitExecution !== true;
@@ -1486,7 +1487,7 @@ agentRouter.post("/api/agent/presence", async (req: Request, res: Response) => {
     const networkDiagnosticRequest = authenticatedHttps
       ? recordHostNetworkDiagnostics(Number(host.id), req.body) : undefined;
     res.json({
-      ...presence, httpsProxy, reality, networkDiagnosticRequest, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true,
+      ...presence, httpsProxy, reality, networkDiagnosticRequest, monitoringRequested: true, monitoringContinuous: true, monitoringGzip: true, hostInterfaceSampling: true,
       nextPresenceInterval: monitoringLive.active(Number(host.id)) || reality || networkDiagnosticRequest ? 2 : tcpExitPolicies?.length ? 5 : presence.nextPresenceInterval,
       tcpExitPolicies,
     });

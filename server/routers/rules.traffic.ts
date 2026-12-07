@@ -1,3 +1,4 @@
+import { activeClientEntries } from "../../shared/clientEntryAddresses";
 import { protectedProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import * as db from "../db";
@@ -90,6 +91,14 @@ export const trafficRulesRouter = router({
       const uniqueTargets = Array.from(new Set(input.targets.map((target) => target.trim()).filter(Boolean)));
       const rules = await db.getForwardRules(ctx.user.role === "admin" ? undefined : ctx.user.id);
       const allowedTargets = new Set(rules.map((rule: any) => String(rule.targetIp || "").trim().toLowerCase()).filter(Boolean));
+      const userScoped = ctx.user.role !== "admin";
+      const [allowedHosts, billing] = userScoped ? await Promise.all([
+        db.getUserEffectiveAllowedHostIds(ctx.user.id), db.getUserUsableTrafficBillingResourceIds(ctx.user.id),
+      ]) : [[], { hostIds: [] as number[] }];
+      const hosts = await db.getHostOptions(userScoped ? ctx.user.id : undefined, [...allowedHosts, ...billing.hostIds]);
+      for (const host of hosts) {
+        for (const alias of activeClientEntries(host.clientEntryAddresses)) allowedTargets.add(alias.address);
+      }
       const visibleTargets = uniqueTargets.filter((target) => allowedTargets.has(target.toLowerCase()));
       const rows: Array<{ target: string; geo: Awaited<ReturnType<typeof lookupAddressGeo>> }> = [];
 

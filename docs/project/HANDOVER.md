@@ -69,3 +69,7 @@ Phase 06 交付分支基于 Phase 05.1 的 `597578f`，提供主控和出口节�
 ### v2.3.329 定向回滚
 
 回滚范围、旧节点安全退役、数据保护及测试证据见 [定向回滚交付](TARGETED_ROLLBACK.md) 和 [差异审计](TARGETED_ROLLBACK_AUDIT.md)。
+
+### v2.3.330 体验与带宽复核
+
+[体验改动和独立维护](STABILITY_UX_330.md) · [UX-021 带宽准确性与发布门槛](BANDWIDTH_ACCURACY_330.md)

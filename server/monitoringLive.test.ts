@@ -176,3 +176,32 @@ test("stable new traffic becomes a baseline for the next growth event", () => {
   assert.deepEqual(events.map(event => [event.type, "onset" in event.details && event.details.onset]),
     [["bandwidth_burst", "new_traffic"], ["bandwidth_burst", "growth"]]);
 });
+
+test("physical samples use actual elapsed time, retain a burst and reject replay", () => {
+  const origin = 1_799_000_000_000;
+  let now = origin;
+  const live = new MonitoringLive(() => now);
+  const process = "physical-test:1";
+  const snapshot = (tick: number, rx: number, tx: number, identity = "7") => ({
+    tick, defaultInterface: "eth1",
+    interfaces: [{ name: "eth1", rx, tx, drops: 0, errors: 0, identity },
+      { name: "bridge", rx, tx, drops: 0, errors: 0, identity: "8" }],
+  });
+  function record(samples: ReturnType<typeof snapshot>[], sentTick: number, id = process, startedAt = origin) {
+    now = origin + sentTick;
+    return live.recordHostInterfaces(1, { process: id, startedAt, sentTick, samples });
+  }
+  assert.equal(record([snapshot(1000, 0, 0), snapshot(2100, 2_750_000, 1_375_000), snapshot(3000, 2_750_000, 1_375_000)], 3200), true);
+  assert.equal(live.host(1).rate?.rx, 0);
+  assert.deepEqual(live.host(1).points.map(point => [point.rx, point.tx]), [[20, 10], [0, 0]]);
+  assert.equal(live.host(1, "bridge").points[0]?.rx, 20);
+  assert.equal(record([snapshot(2100, 100_000_000, 0)], 3300), false);
+  assert.equal(live.host(1).rate?.rx, 0);
+  assert.equal(record([snapshot(4000, 50, 70, "9")], 4100), true);
+  assert.equal(live.host(1).status, "baseline");
+  assert.equal(record([snapshot(5000, 51, 71, "9")], 5100), true);
+  now = origin + 18_000;
+  assert.equal(live.host(1).status, "stale");
+  assert.equal(live.host(1).rate, null);
+  assert.equal(record([snapshot(5000, 51, 71, "9")], 19_000), false);
+});

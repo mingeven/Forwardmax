@@ -19,7 +19,7 @@ import { getMissingBundledAgentAssets } from "../agentAssets";
 import { pushTunnelEndpointRefresh, requireHostAccess, requireHostsAccess } from "./helpers";
 import { AGENT_VERSION, APP_VERSION, REPO_URL } from "../_core/systemRouter";
 import { isAgentUpgradeTargetSatisfied, isAgentVersionAtLeast } from "../agentRouteUtils";
-import { scheduleHostGeoRefresh } from "../hostGeo";
+import { hostGeoEnabled, hostGeoStatus, queueManualHostGeoRefresh, scheduleHostGeoRefresh } from "../hostGeo";
 import { refreshHostAddressRuntime } from "../hostAddressRuntime";
 import { scheduleHostDdnsUpdate } from "../hostDdns";
 import { clearTunnelRuntimeStatusForHost } from "../tunnelRuntimeStatus";
@@ -817,10 +817,11 @@ export const hostsRouter = router({
         }
         const scope = await visibleHostQueryScope(ctx.user);
         const pageQuery = { ...input, ...scope, orderByGroups: ctx.user.role === "admin" };
-        const [pageData, groupCounts] = await Promise.all([
+        const [pageData, groupCounts, geoSetting] = await Promise.all([
           displayQueries.get(ctx.user, "hosts.page", pageQuery,
             () => db.getHostsPage(pageQuery), { ttlMs: 2000, staleMs: 0 }),
           ctx.user.role === "admin" ? displayQueries.get(ctx.user, "hosts.groupCounts", null, () => db.getHostGroupCounts()) : Promise.resolve({}),
+          db.getSetting("hostGeoEnabled"),
         ]);
         const items = await clearCompletedHostAgentUpgradeRequests(pageData.items as any[]);
         scheduleHostGeoRefresh(items);
@@ -836,7 +837,7 @@ export const hostsRouter = router({
         }
         return {
           ...pageData,
-          items: items.map(host => compactHostForList(host, ctx.user.role === "admin")),
+          items: items.map(host => ({ ...compactHostForList(host, ctx.user.role === "admin"), geoStatus: hostGeoStatus(host, hostGeoEnabled(geoSetting)) })),
           versionCounts: undefined,
           outdatedItems,
           onlineOutdatedItems,
@@ -1579,6 +1580,16 @@ export const hostsRouter = router({
         const newlyWatched = markHostMetricsWatching(allowed);
         for (const hostId of newlyWatched) pushAgentRefresh(hostId, "metrics-watch");
         return { success: true, count: allowed.length };
+      }),
+    refreshGeo: adminProcedure.input(z.object({ hostIds: z.array(z.number().int().positive()).min(1).max(16) }))
+      .mutation(async ({ ctx, input }) => {
+        if (ctx.impersonation || !hostGeoEnabled(await db.getSetting("hostGeoEnabled"))) {
+          throw new TRPCError({ code: "PRECONDITION_FAILED", message: "请先在系统设置启用 IP 地理定位。" });
+        }
+        await requireHostsAccess(ctx, input.hostIds);
+        const rows = (await Promise.all([...new Set(input.hostIds)].map(id => db.getHostById(id)))).filter(Boolean);
+        if (!queueManualHostGeoRefresh(rows)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "已有定位刷新任务。" });
+        return { queued: rows.length };
       }),
     requestAgentUpgrade: adminProcedure
       .input(z.object({ hostId: z.number(), targetVersion: z.string().max(64).nullable().optional() }))

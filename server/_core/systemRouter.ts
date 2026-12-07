@@ -1,3 +1,4 @@
+import { hostGeoEnabled } from "../hostGeo";
 import { router, publicProcedure, protectedProcedure, adminProcedure } from "./trpc";
 import { activeThemeSummary, activateTheme } from "../repositories/themeRepository";
 import { updateMultiDeviceLoginSettingCache } from "./context";
@@ -1596,6 +1597,7 @@ function publicSystemSettings(all: Record<string, string | null>, activeProtocol
   const aiActiveConfig = aiProviderConfigs[aiProvider];
   return {
     repoUrl: REPO_URL,
+    hostGeoEnabled: hostGeoEnabled(all.hostGeoEnabled),
     version: APP_VERSION,
     androidAppVersion: ANDROID_APP_VERSION,
     androidApkDownloadUrl: ANDROID_APK_DOWNLOAD_URL,
@@ -1763,6 +1765,7 @@ export const systemRouter = router({
       personalizationTheme: normalizePersonalizationThemePresetId(all.personalizationTheme),
       activeTheme: activeThemeSummary(all),
       personalizationBackground: publicPersonalizationBackground(all),
+      hostGeoEnabled: hostGeoEnabled(all.hostGeoEnabled),
       registrationEnabled: all.registrationEnabled !== "false",
       authCaptchaEnabled: all.authCaptchaEnabled !== "false",
       authCaptchaProvider: normalizeAuthCaptchaProvider(all.authCaptchaProvider),
@@ -2037,6 +2040,7 @@ export const systemRouter = router({
         siteTitle: siteTitleSchema.optional(),
         siteLogoDataUrl: brandLogoSchema.optional(),
         personalizationTheme: z.string().max(32).optional(),
+        hostGeoEnabled: z.boolean().optional(),
         registrationEnabled: z.boolean().optional(),
         authCaptchaEnabled: z.boolean().optional(),
         authCaptchaProvider: z.enum(AUTH_CAPTCHA_PROVIDERS).optional(),
@@ -2244,6 +2248,7 @@ export const systemRouter = router({
         await db.setSetting("personalizationBackground", encoded);
         console.info(`[Settings] personalization background updated source=${background.source}`);
       }
+      if (input.hostGeoEnabled !== undefined) await db.setSetting("hostGeoEnabled", String(input.hostGeoEnabled));
       if (input.forwardProtocols !== undefined) {
         await withKeyedTaskLock("system-settings:forwardProtocols", async () => {
           const current = normalizeForwardProtocolSettings(parseForwardProtocolSettings(await db.getSetting("forwardProtocols")));

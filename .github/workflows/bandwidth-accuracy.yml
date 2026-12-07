@@ -1,0 +1,78 @@
+name: Forwardmax bandwidth acceptance
+
+on:
+  push:
+    branches: ["fix/stability-ux-330"]
+    paths:
+      - "agent/**"
+      - "server/**"
+      - "shared/**"
+      - "scripts/verify-bandwidth-capture.mjs"
+      - ".github/workflows/bandwidth-accuracy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-ipv4:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.13"
+          cache-dependency-path: agent/go.sum
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "10.28.1"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Compare real IPv4 traffic to interface counters
+        run: |
+          set -euo pipefail
+          sudo apt-get update --error-on=any
+          sudo apt-get install -y --no-install-recommends iperf3
+          pnpm install --frozen-lockfile
+          output="$RUNNER_TEMP/bandwidth"
+          mkdir "$output"
+          printf '%s\n' "$GITHUB_SHA" > "$output/source.txt"
+          (cd agent && go test -c -o "$output/agent.test" .)
+          netns_left=fmx-bw-source
+          netns_right=fmx-bw-peer
+          cleanup() {
+            if [[ -n "${server_pid:-}" ]]; then sudo kill "$server_pid" 2>/dev/null || true; fi
+            sudo ip netns del "$netns_left" 2>/dev/null || true
+            sudo ip netns del "$netns_right" 2>/dev/null || true
+            chmod u+w "$output"
+            rm -f "$output/agent.test"
+          }
+          trap cleanup EXIT
+          sudo ip netns add "$netns_left"
+          sudo ip netns add "$netns_right"
+          sudo ip -n "$netns_left" link add bw-left type veth peer name bw-right netns "$netns_right"
+          sudo ip -n "$netns_left" address add 10.231.70.1/30 dev bw-left
+          sudo ip -n "$netns_right" address add 10.231.70.2/30 dev bw-right
+          sudo ip -n "$netns_left" link set bw-left up
+          sudo ip -n "$netns_right" link set bw-right up
+          sudo ip netns exec "$netns_right" iperf3 -4 -s -B 10.231.70.2 -p 5205 --daemon --pidfile "$output/iperf.pid"
+          server_pid=$(cat "$output/iperf.pid")
+          sudo ip netns exec "$netns_left" env FORWARDMAX_IPERF3=/usr/bin/iperf3 FORWARDMAX_BANDWIDTH_INTERFACE=bw-left \
+            FORWARDMAX_BANDWIDTH_PEER=10.231.70.2:5205 FORWARDMAX_BANDWIDTH_CAPTURE="$output/traffic.json" \
+            "$output/agent.test" -test.run '^TestMonitoringNetworkIperfCapture$' -test.v -test.timeout 115s | tee "$output/agent-capture.txt"
+          sudo chown "$(id -u):$(id -g)" "$output/traffic.json"
+          node --import tsx scripts/verify-bandwidth-capture.mjs "$output/traffic.json" | tee "$output/comparison.jsonl"
+          node --import tsx --test server/monitoringLive.test.ts server/hostNetworkLive.test.ts | tee "$output/panel-tests.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bandwidth-accuracy
+          path: |
+            ${{ runner.temp }}/bandwidth/*.txt
+            ${{ runner.temp }}/bandwidth/*.json
+            ${{ runner.temp }}/bandwidth/*.jsonl
