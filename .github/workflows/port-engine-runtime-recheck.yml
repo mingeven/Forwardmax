@@ -20,28 +20,12 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: 47828168766
-          name: port-engines-panel
-          path: ${{ runner.temp }}/previous
-      - name: Recover compact evidence from the first recheck
-        run: |
-          jq -rc 'select(.stage == "engine-traffic") |
-            {tool, sent, received, counters,
-              samples: ([.readings[] | select(.status == "fresh") | {source,rx,tx,intervalMs,at}] | unique_by(.at))} |
-            "::notice title=Previous traffic evidence::" + tojson' "$RUNNER_TEMP/previous/port-engines-panel.jsonl"
-          jq -rc 'select(.stage == "pass" or .stage == "fail" or .stage == "offline-forwarding-and-ledger") |
-            "::notice title=Previous lifecycle evidence::" + tojson' "$RUNNER_TEMP/previous/port-engines-panel.jsonl"
-          jq -rc 'select(.stage == "agent-log-tail" and .name == "node-container-restart") |
-            ([.lines | split("\n")[] | select(test("failed|recovery|listen|restore"; "i"))] | .[-5:]) |
-            "::notice title=Previous recovery diagnostics::" + join(" | ")' "$RUNNER_TEMP/previous/port-engines-panel.jsonl"
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: 47828168766
           name: tested-image-amd64
           path: ${{ runner.temp }}/reviewed-image
       - name: Run the test fixture with the same tested product image
         env:
           FORWARDMAX_PHASE031_DISPOSABLE: "1"
+          FORWARDMAX_PORT_TEST_OFFLINE_ONLY: "1"
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail

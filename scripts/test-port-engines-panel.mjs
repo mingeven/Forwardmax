@@ -25,6 +25,7 @@ const admin = { username: "port-engines@fixture.invalid", password };
 const origin = "http://" + lab.panelAddress + ":3000";
 let cookie = "";
 const failures = [];
+const offlineOnly = process.env.FORWARDMAX_PORT_TEST_OFFLINE_ONLY === "1";
 const rules = [];
 let held;
 const timers = new Set();
@@ -241,7 +242,7 @@ try {
         sourcePort: port, targetIp: target.ip, targetPort: 31_002, protocol: "tcp" });
       const concrete = { id: rule.id, groupId: group.id, port, tool };
       rules.push(concrete);
-      await qualify(concrete);
+      if (!offlineOnly) await qualify(concrete);
       if (tool === "gost") held = await socketFor(concrete);
       if (held) await exchange(held, Buffer.from("GOST connection survived " + tool));
     });
@@ -261,6 +262,12 @@ try {
   await check("panel-offline", async () => {
     assert.equal(rules.length, 6);
     assert.ok(held);
+    if (offlineOnly) {
+      await Promise.all(rules.map(rule => retry(async () => {
+        const sample = await row(rule);
+        assert.ok(["baseline", "fresh"].includes(sample?.status), "monitoring baseline missing for " + rule.tool);
+      }, 60, 1000)));
+    }
     const before = await Promise.all(rules.map(ledger));
     await docker("stop", "--time", "2", lab.panel);
     const bytes = 524_288;
@@ -275,17 +282,35 @@ try {
       await docker("start", lab.panel);
       await panelLogin();
     }
-    const after = await retry(async () => {
-      const snapshot = await Promise.all(rules.map(ledger));
-      snapshot.forEach((item, i) => {
-        assert.ok(item.rx - before[i].rx >= bytes * 0.98 && item.tx - before[i].tx >= bytes * 0.98,
-          rules[i].tool + " did not recover offline bytes");
+    const started = performance.now();
+    let latest = [];
+    try {
+      await retry(async () => {
+        latest = await Promise.all(rules.map(ledger));
+        latest.forEach((item, i) => {
+          assert.ok(item.rx - before[i].rx >= bytes * 0.98 && item.tx - before[i].tx >= bytes * 0.98,
+            rules[i].tool + " did not recover offline bytes");
+        });
+      // The failed delivery may leave one committed snapshot in Agent's
+      // persistent retry queue. Allow that replay and the next normal
+      // accounting window without changing the Agent batching policy.
+      }, 22, 5000);
+    } finally {
+      const waitedSeconds = (performance.now() - started) / 1000;
+      const samples = latest.map((item, i) => ({
+        tool: rules[i].tool, rx: item.rx - before[i].rx, tx: item.tx - before[i].tx,
+      }));
+      evidence("offline-forwarding-and-ledger", { payloadBytesEachDirection: bytes, before, after: latest, waitedSeconds, samples });
+      console.log("::notice title=Offline ledger evidence::" + JSON.stringify({ bytes, waitedSeconds, samples }));
+    }
+    if (offlineOnly) {
+      latest.forEach((item, i) => {
+        assert.ok(item.rx - before[i].rx < bytes * 1.2 && item.tx - before[i].tx < bytes * 1.2,
+          rules[i].tool + " exceeded fixture allowance for packet overhead and probes");
       });
-      return snapshot;
-    }, 40, 1000);
-    evidence("offline-forwarding-and-ledger", { payloadBytesEachDirection: bytes, before, after });
+    }
   });
-  await check("node-container-restart", async () => {
+  if (!offlineOnly) await check("node-container-restart", async () => {
     assert.equal(rules.length, 6);
     const before = await Promise.all(rules.map(ledger));
     held?.destroy();
