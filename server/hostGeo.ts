@@ -33,7 +33,7 @@ export function hostGeoStatus(host: any, enabled: boolean) {
   if (refreshingHostIds.has(Number(host.id)) || addressGeoInflight.has(key)) return "querying";
   if (geoRateLimitedUntil > Date.now()) return "limited";
   const cached = addressGeoCache.get(key);
-  return cached && cached.expiresAt > Date.now() && !cached.value ? "failed" : "waiting";
+  return cached && cached.expiresAt > Date.now() && !cached.value ? cached.failure ?? "failed" : "waiting";
 }
 const addressGeoCache = new Map<string, AddressGeoCacheEntry>();
 const addressGeoInflight = new Map<string, Promise<AddressGeoLookupResult | null>>();
@@ -51,6 +51,7 @@ type AddressGeoCacheEntry = {
   freshUntil: number;
   expiresAt: number;
   value: AddressGeoLookupResult | null;
+  failure?: "private";
 };
 
 function setAddressGeoCache(key: string, entry: AddressGeoCacheEntry) {
@@ -156,7 +157,7 @@ function normalizeLookupAddress(value: string) {
 function isPrivateIpv4(address: string) {
   const parts = address.split(".").map((part) => Number(part));
   if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return true;
-  const [a, b] = parts;
+  const [a, b, c] = parts;
   return (
     a === 0 ||
     a === 10 ||
@@ -165,10 +166,9 @@ function isPrivateIpv4(address: string) {
     (a === 172 && b >= 16 && b <= 31) ||
     (a === 192 && b === 168) ||
     (a === 100 && b >= 64 && b <= 127) ||
-    (a === 192 && b === 0) ||
-    (a === 192 && b === 2) ||
-    (a === 198 && (b === 18 || b === 19 || b === 51)) ||
-    (a === 203 && b === 0) ||
+    (a === 192 && ((b === 0 && c === 0) || (b === 0 && c === 2) || (b === 88 && c === 99))) ||
+    (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+    (a === 203 && b === 0 && c === 113) ||
     a >= 224
   );
 }
@@ -358,7 +358,8 @@ async function lookupAddressGeoUncached(normalized: string, cacheKey: string, fo
 
   const resolvedAddress = await resolveLookupAddress(normalized);
   if (!resolvedAddress || isPrivateAddress(resolvedAddress)) {
-    setAddressGeoCache(cacheKey, { freshUntil: Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS, expiresAt: Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS, value: null });
+    const expiresAt = Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS;
+    setAddressGeoCache(cacheKey, { freshUntil: expiresAt, expiresAt, value: null, failure: "private" });
     return null;
   }
 

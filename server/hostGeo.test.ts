@@ -14,7 +14,8 @@ test("persisted IPv4 geolocation cache stays fresh and disabling blocks further 
   const { ensureDatabaseSchema } = await import("./dbSchema");
   const settings = await import("./repositories/settingsRepository");
   const geo = await import("./hostGeo");
-  const resolve = t.mock.method(dns, "lookup", async () => {
+  const resolve = t.mock.method(dns, "lookup", async (address: string) => {
+    if (address === "private.example") return [{ address: "10.0.0.1", family: 4 }];
     throw Object.assign(new Error("fixture DNS unavailable"), { code: "ENOTFOUND" });
   });
 
@@ -30,12 +31,16 @@ test("persisted IPv4 geolocation cache stays fresh and disabling blocks further 
     assert.equal((await geo.lookupAddressGeo("cached.example"))?.geoCountryCode, "HK");
     assert.equal(resolve.mock.callCount(), 0);
     assert.equal(geo.hostGeoStatus({ id: 1, ipv4: "10.0.0.1" }, true), "private");
+    assert.equal(geo.hostGeoStatus({ id: 1, ipv4: "198.51.100.20" }, true), "private");
+    assert.equal(geo.hostGeoStatus({ id: 1, ipv4: "198.51.10.20" }, true), "waiting");
     assert.equal(await geo.lookupAddressGeo("unresolved.example"), null);
     assert.equal(resolve.mock.callCount(), 1);
     assert.equal(geo.hostGeoStatus({ id: 2, ip: "unresolved.example" }, true), "failed");
+    assert.equal(await geo.lookupAddressGeo("private.example"), null);
+    assert.equal(geo.hostGeoStatus({ id: 3, ip: "private.example" }, true), "private");
     await settings.setSetting("hostGeoEnabled", "false");
     assert.equal(await geo.lookupAddressGeo("new.example", true), null);
-    assert.equal(resolve.mock.callCount(), 1);
+    assert.equal(resolve.mock.callCount(), 2);
     assert.equal(geo.hostGeoStatus({ id: 3, ip: "new.example" }, false), "disabled");
   } finally {
     await runtime.closeDatabase();
