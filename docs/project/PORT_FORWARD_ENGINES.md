@@ -82,8 +82,15 @@ sysctl -n net.ipv4.ip_forward
 
 ### Ubuntu 整机重启及发布门槛
 
-最后一轮在签名校验通过的 Ubuntu 24.04 AMD64 来宾机中，只启动主控和入口来宾机。实际主控 boot ID 更新后，Realm、nftables、iptables、socat 和 Nginx Stream 的五条已建立 TCP 连接继续收发。GOST 在主控重启开始前有一次连接重置，因此这轮缺少 GOST 跨主控整机重启的有效持续连接样本。入口来宾机实测 boot ID 从 `6d650e47-219d-4264-9283-0efafbd4146c` 变为 `f9381683-a2a3-4021-bc02-6118ff1acc94`，节点身份保持，六种引擎均恢复接受新 IPv4 TCP 连接。[整机复测 CI](https://github.com/mingeven/Forwardmax/actions/runs/47835026788) · [原始记录](https://github.com/mingeven/Forwardmax/actions/runs/47835026788/artifacts/16067855275) · [原始检查点提取](https://github.com/mingeven/Forwardmax/actions/runs/47835887867)
+前一轮在签名校验通过的 Ubuntu 24.04 AMD64 来宾机中，只启动主控和入口来宾机。实际主控 boot ID 更新后，Realm、nftables、iptables、socat 和 Nginx Stream 的五条已建立 TCP 连接继续收发。GOST 在主控重启开始前有一次连接重置，因此这轮缺少 GOST 跨主控整机重启的有效持续连接样本。入口来宾机实测 boot ID 从 `6d650e47-219d-4264-9283-0efafbd4146c` 变为 `f9381683-a2a3-4021-bc02-6118ff1acc94`，节点身份保持，六种引擎均恢复接受新 IPv4 TCP 连接。[整机复测 CI](https://github.com/mingeven/Forwardmax/actions/runs/47835026788) · [原始记录](https://github.com/mingeven/Forwardmax/actions/runs/47835026788/artifacts/16067855275) · [原始检查点提取](https://github.com/mingeven/Forwardmax/actions/runs/47835887867)
 
-候选发布门槛仍未达到。已有规则的在线跨引擎切换仍被前置保护拒绝，未到达目标引擎启用后失败并自动恢复原运行时的验收步骤。Ubuntu 来宾机出现的 GOST 重置也需要定位和复验。此轮主控产品源码对应 `795db1a`，补充脚本和报告不改变已测试镜像。真实 PO0、运营商 IEPL、现场全链路及生产节点的验收单独留待获授权的环境完成。
+候选发布门槛仍未达到。已有规则的在线跨引擎切换仍被前置保护拒绝，未到达目标引擎启用后失败并自动恢复原运行时的验收步骤。GOST 后续诊断复测已通过，前一轮连接重置的触发原因仍未确认。此轮主控产品源码对应 `795db1a`，补充脚本和报告不改变已测试镜像。真实 PO0、运营商 IEPL、现场全链路及生产节点的验收单独留待获授权的环境完成。
 
 现行已发布版本仍为 `v2.3.330-stability-rc.cd289cff`。可执行的一键升级、Agent 升级、备份及回滚命令使用该版本的[维护手册](STABILITY_UX_330_DEPLOYMENT.md)。
+
+
+### GOST 长连接诊断复测
+
+沿用源码 `795db1a` 的同一份已校验镜像。在 Ubuntu 入口新增其他五种引擎之前先建立 GOST TCP 连接。该连接在新增期间及主控整机重启后继续收发。主控 boot ID 实际变化，另外五种引擎的已建立连接也继续收发。测前与主控重启完成后，入口 GOST 的 systemd InvocationID 均为 `758e138ad14845699065f5938d14cc0d`，主进程 PID 均为 `2490`，NRestarts 均为 `0`。Agent 日志中的 GOST 启动发生在建立基线之前。随后入口来宾机整机重启，身份保持且六种引擎再次恢复新 IPv4 TCP 连接。本轮未复现前一轮重置，前一轮失败证据仍保留。[诊断复测](https://github.com/mingeven/Forwardmax/actions/runs/47880591121) · [原始工件](https://github.com/mingeven/Forwardmax/actions/runs/47880591121/artifacts/16087124039) · [检查点提取](https://github.com/mingeven/Forwardmax/actions/runs/47881640516)
+
+已有业务资源的在线跨引擎切换依然在面板保存阶段被拒绝。现有 Agent 局部运行时恢复之后，也没有撤销面板期望配置的机制。实际跨引擎启用和运行时失败回滚没有取得验收证据，因此独立候选版暂未发布。本轮 GOST 诊断只修改隔离测试和报告，产品镜像及 Agent 版本保持此前验收对象。

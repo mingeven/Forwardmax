@@ -32,7 +32,7 @@ def record(stage, **data):
         f.write(line + "\n")
     print(line, flush=True)
     if port_engine_guest and stage in {"guest-reboot", "guest-port-before-reboot", "guest-port-after-panel-reboot",
-            "guest-port-after-reboot", "guest-port-reboot", "guest-port-fail", "guest-result"}:
+            "guest-port-after-reboot", "guest-port-reboot", "guest-port-fail", "guest-result", "guest-gost-diagnostic"}:
         print("::notice title=Ubuntu guest qualification::" + line, flush=True)
 
 check_stage = "setup"
@@ -224,19 +224,44 @@ def qualify_port_engine_boot(admin):
     host = wait(registered, 50)
     rpc("hosts.update", {"id": host["id"], "entryIp": "10.0.2.15"})
     rpc("system.updateSettings", {"forwardProtocols": {"nginx": True}})
+    failures = []
+
+    def failed(tool, stage, error):
+        failures.append((tool, stage))
+        record("guest-port-fail", check=stage, tool=tool, error=type(error).__name__, message=str(error)[:180])
+
+    def gost_state():
+        return dict(line.split("=", 1) for line in remote("entry",
+            "sudo systemctl show forwardx-runtime.service -p InvocationID -p MainPID -p NRestarts -p ActiveState",
+            check=False).splitlines() if "=" in line)
+
+    def gost_diagnostic(stage, baseline):
+        logs = remote("entry",
+            "sudo journalctl -b -u forwardx-agent -u forwardx-runtime --no-pager -o short-monotonic "
+            "| grep -E 'gost runtime (bootstrap|non-additive|scoped)|Stopping ForwardX|Started ForwardX|incremental sync' "
+            "| tail -12", check=False)
+        record("guest-gost-diagnostic", check=stage, initial=baseline, current=gost_state(), journal=logs.splitlines())
+
     check_stage = "provision-six-engine-guest-rules"
+    held_gost = None
+    active = contextlib.ExitStack()
+    stack.callback(active.close)
     for i, tool in enumerate(engine_names):
         group = rpc("forwardGroups.create", {"name": "Boot " + tool, "groupMode": "port", "groupType": "host",
             "protocol": "tcp", "forwardType": tool, "members": [{"memberType": "host", "hostId": host["id"]}]})
         rule = rpc("rules.create", {"name": "Boot " + tool, "forwardGroupId": group["id"], "protocol": "tcp",
             "sourcePort": 20500 + i, "targetIp": "10.231.72.2", "targetPort": 31129})
         assert rule["id"] > 0
-
-    failures = []
-
-    def failed(tool, stage, error):
-        failures.append((tool, stage))
-        record("guest-port-fail", check=stage, tool=tool, error=type(error).__name__, message=str(error)[:180])
+        if i == 0:
+            held_gost = active.enter_context(wait(lambda: connect(20500), 50))
+            baseline = gost_state()
+        elif held_gost is not None:
+            try:
+                echo(held_gost)
+            except (OSError, AssertionError) as error:
+                failed("gost", "while-provisioning-" + tool, error)
+                gost_diagnostic("while-provisioning-" + tool, baseline)
+                held_gost = None
 
     def verify_rules(stage):
         reachable = []
@@ -256,9 +281,15 @@ def qualify_port_engine_boot(admin):
         streams = {}
         for i, tool in enumerate(engine_names):
             try:
-                streams[tool] = active.enter_context(connect(20500 + i))
+                if tool == "gost" and held_gost is not None:
+                    echo(held_gost)
+                    streams[tool] = held_gost
+                else:
+                    streams[tool] = active.enter_context(connect(20500 + i))
             except (OSError, AssertionError) as error:
                 failed(tool, "before-panel-reboot", error)
+                if tool == "gost":
+                    gost_diagnostic("before-panel-reboot", baseline)
 
         before = ready("panel")
         remote("panel", "sudo systemctl reboot", check=False)
@@ -273,6 +304,7 @@ def qualify_port_engine_boot(admin):
                 record("guest-port-after-panel-reboot", tool=tool, before=before, after=after)
             except (OSError, AssertionError) as error:
                 failed(tool, "after-panel-reboot", error)
+        gost_diagnostic("after-panel-reboot", baseline)
 
     check_stage = "six-engine-real-guest-reboot"
     before = boot_id("entry")
