@@ -31,6 +31,8 @@ def record(stage, **data):
     with evidence.open("a") as f:
         f.write(line + "\n")
     print(line, flush=True)
+    if port_engine_guest and stage in {"guest-reboot", "guest-port-before-reboot", "guest-port-after-panel-reboot", "guest-port-after-reboot", "guest-port-reboot", "guest-result"}:
+        print("::notice title=Ubuntu guest qualification::" + line, flush=True)
 
 check_stage = "setup"
 port_engine_guest = os.environ.get("FORWARDMAX_PORT_ENGINES_GUEST") == "1"
@@ -192,10 +194,18 @@ def startup(role, stack):
 def qualify_port_engine_boot(healthy):
     global check_stage
     check_stage = "install-disposable-guest-tools"
-    remote("entry", "sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true update --error-on=any "
-           "&& sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends "
-           "nginx libnginx-mod-stream socat iptables nftables iproute2 procps "
-           "&& sudo bash /mnt/phase051/port-engines-network.sh", timeout=360)
+    try:
+        remote("entry", "(mountpoint -q /mnt/phase051 || sudo mount -o ro /dev/vdb /mnt/phase051) "
+               "&& sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true update --error-on=any "
+               "&& sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends "
+               "nginx libnginx-mod-stream socat iptables nftables iproute2 procps "
+               "&& sudo bash /mnt/phase051/port-engines-network.sh", timeout=360)
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or error.stdout or "").splitlines()[-4:]
+        message = " | ".join(detail)[:700]
+        record("guest-tools-failed", message=message)
+        print("::error title=Ubuntu guest provisioning::" + message.replace("%", "%25"), flush=True)
+        raise
     check_stage = "authenticated-guest-enrollment"
     discovery = rpc("agentTokens.configureDiscovery", {"enabled": True})
     payload = {"registrationId": secrets.token_hex(32), "hostname": "six-engine-guest"}
@@ -228,6 +238,13 @@ def qualify_port_engine_boot(healthy):
 
     check_stage = "six-engine-initial-forwarding"
     verify_rules("guest-port-before-reboot")
+    check_stage = "six-engine-panel-guest-reboot"
+    with contextlib.ExitStack() as active:
+        streams = [active.enter_context(connect(20500 + i)) for i in range(len(engine_names))]
+        reboot("panel", healthy)
+        for stream in streams:
+            echo(stream)
+        record("guest-port-after-panel-reboot", activeStreams=len(streams))
     check_stage = "six-engine-real-guest-reboot"
     before = boot_id("entry")
     remote("entry", "sudo systemctl reboot", check=False)
@@ -275,38 +292,39 @@ with contextlib.ExitStack() as stack:
     admin = {"username":"phase051@example.test","password":secrets.token_hex(22)}
     rpc("setup.createAdmin", {"email": admin["username"], "password": admin["password"], "name": "Phase 05.1"})
     rpc("auth.login", admin)
-    upstream = {"id":1, "name":"guest-test", "hosts":[3,4], "uploadMbps":900, "downloadMbps":900}
-    rpc("smartBalancing.save", {"mode":"off", "capacity":{"upstreams":[upstream]}})
-    check_stage = "reboot-panel"
-    reboot("panel", healthy)
-    check_stage = "panel-capacity-and-admin"
-    assert wait(lambda: rpc("setup.status"))["hasAdmin"]
-    rpc("auth.login", admin)
-    assert rpc("smartBalancing.config")["capacity"]["upstreams"] == [upstream]
-    record("guest-panel-state", administrator=True, capacityMatches=True)
-
-    check_stage = "activate-entry-policy"
-    lease()
-    wait(lambda: connect(20125).close())
-    check_stage = "reboot-entry"
-    reboot("entry", healthy)
-    check_stage = "cold-entry-fence"
-    assert admission_state() == "expired"
-    try:
-        connect(20125).close()
-    except (OSError, AssertionError):
-        record("guest-entry-cold-fence", previousLeaseRejected=True)
-    else:
-        raise AssertionError("entry admitted an unmanaged new connection after reboot")
-    check_stage = "entry-new-policy"
-    lease()
-    wait(lambda: connect(20125).close())
-    check_stage = "reboot-exit"
-    reboot("exit", healthy)
-    check_stage = "exit-reconnection"
-    lease()
-    wait(lambda: connect(20125).close())
-    echo(healthy)
     if port_engine_guest:
         qualify_port_engine_boot(healthy)
+    else:
+        upstream = {"id":1, "name":"guest-test", "hosts":[3,4], "uploadMbps":900, "downloadMbps":900}
+        rpc("smartBalancing.save", {"mode":"off", "capacity":{"upstreams":[upstream]}})
+        check_stage = "reboot-panel"
+        reboot("panel", healthy)
+        check_stage = "panel-capacity-and-admin"
+        assert wait(lambda: rpc("setup.status"))["hasAdmin"]
+        rpc("auth.login", admin)
+        assert rpc("smartBalancing.config")["capacity"]["upstreams"] == [upstream]
+        record("guest-panel-state", administrator=True, capacityMatches=True)
+
+        check_stage = "activate-entry-policy"
+        lease()
+        wait(lambda: connect(20125).close())
+        check_stage = "reboot-entry"
+        reboot("entry", healthy)
+        check_stage = "cold-entry-fence"
+        assert admission_state() == "expired"
+        try:
+            connect(20125).close()
+        except (OSError, AssertionError):
+            record("guest-entry-cold-fence", previousLeaseRejected=True)
+        else:
+            raise AssertionError("entry admitted an unmanaged new connection after reboot")
+        check_stage = "entry-new-policy"
+        lease()
+        wait(lambda: connect(20125).close())
+        check_stage = "reboot-exit"
+        reboot("exit", healthy)
+        check_stage = "exit-reconnection"
+        lease()
+        wait(lambda: connect(20125).close())
+        echo(healthy)
     record("guest-result", result="passed", source=os.environ["PHASE051_SOURCE_SHA"])

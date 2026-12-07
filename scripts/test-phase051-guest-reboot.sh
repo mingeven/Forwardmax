@@ -10,7 +10,12 @@ mkdir -p "$evidence"
 evidence=$(realpath "$evidence")
 cd "$(dirname "$0")/.."
 script=$(realpath scripts/test-phase051-guest-reboot.py)
-[[ "$(git rev-parse HEAD)" == "$source_sha" ]]
+if [[ ${FORWARDMAX_GUEST_FIXTURE_REVISION:-} ]]; then
+  [[ "$(git rev-parse HEAD)" == "$FORWARDMAX_GUEST_FIXTURE_REVISION" ]]
+  git diff --quiet "$source_sha" -- Dockerfile package.json pnpm-lock.yaml agent client drizzle forwardx-fxp server shared
+else
+  [[ "$(git rev-parse HEAD)" == "$source_sha" ]]
+fi
 image=forwardmax:ci
 [[ "$(docker image inspect "$image" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" == "$source_sha" ]]
 work=$(mktemp -d)
