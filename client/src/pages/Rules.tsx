@@ -159,6 +159,7 @@ import {
   TUNNEL_PROTOCOLS,
   formatForwardRuleProtocol,
   normalizeForwardProtocolSettings,
+  portForwardSupportsProtocol,
   type ForwardType,
   type ForwardProtocolKey,
 } from "@shared/forwardTypes";
@@ -3075,6 +3076,9 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
   const telegramBotReady = !!notificationConfig?.enabled && !!notificationConfig?.configured;
   const selectedForwardGroupIsChain = form.routeMode === "chain" || isForwardChainGroup(selectedForwardGroup);
   const selectedForwardGroupIsPort = normalizeForwardGroupModeForRule(selectedForwardGroup) === "port";
+  const portProtocolsRestricted = selectedForwardGroupIsPort && !portForwardSupportsProtocol(effectiveRouteForwardType, "udp");
+  const keepExistingProtocol = editingId !== null && form.protocol === editingOriginalProtocol;
+
   const mainBackupForwardType = effectiveRouteForwardType;
   const mainBackupUsesTunnelRoute = form.routeMode === "tunnel" || (!selectedForwardGroupIsChain && selectedForwardGroup?.groupType === "tunnel");
   const mainBackupIsTunnelRoute =
@@ -3591,6 +3595,10 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
       catch (error) { toast.error(error instanceof Error ? error.message : String(error)); return; }
     }
     const submitForwardType = effectiveRouteForwardType;
+    if (portProtocolsRestricted && !keepExistingProtocol && !portForwardSupportsProtocol(submitForwardType, form.protocol)) {
+      toast.error(translateText("socat 新建端口转发规则仅支持 TCP。请为 UDP 选择其他工具。"));
+      return;
+    }
     if (!form.name || !form.targetIp || !form.targetPort || (!isForwardGroupRouteMode && !form.hostId)) {
       toast.error(translateText("请填写所有必填字段（目标端口必须填写）"));
       return;
@@ -7358,10 +7366,11 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="tcp">TCP</SelectItem>
-                    <SelectItem value="udp">UDP</SelectItem>
-                    <SelectItem value="both">TCP+UDP</SelectItem>
+                    <SelectItem value="udp" disabled={portProtocolsRestricted && !(keepExistingProtocol && form.protocol === "udp")}>UDP</SelectItem>
+                    <SelectItem value="both" disabled={portProtocolsRestricted && !(keepExistingProtocol && form.protocol === "both")}>TCP+UDP</SelectItem>
                   </SelectContent>
                 </Select>
+                {portProtocolsRestricted && <p className="text-xs text-muted-foreground">{translateText("socat 新规则仅支持 TCP")}</p>}
               </div>
               {!isForwardGroupRouteMode && form.routeMode === "local" && (
                 <div className="space-y-2">

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FORWARDX_VERSIONS, normalizeForwardXVersion } from "./forwardTypes";
+import { FORWARDX_VERSIONS, PORT_FORWARD_TOOLS, normalizeForwardXVersion, portForwardSupportsProtocol, portForwardSupportsProxyProtocol } from "./forwardTypes";
 
 test("keeps every supported ForwardX version", () => {
   assert.deepEqual([...FORWARDX_VERSIONS], ["v1", "v2", "v3"]);
@@ -20,4 +20,16 @@ test("still downgrades unknown versions to V1", () => {
   assert.equal(normalizeForwardXVersion(null), "v1");
   assert.equal(normalizeForwardXVersion(undefined), "v1");
   assert.equal(normalizeForwardXVersion({ version: "v3" }), "v1");
+});
+
+test("direct tools expose qualified protocols without offering socat UDP or a PROXY header for UDP", () => {
+  assert.deepEqual(PORT_FORWARD_TOOLS, ["gost", "realm", "nftables", "iptables", "socat", "nginx"]);
+  for (const tool of PORT_FORWARD_TOOLS) {
+    assert.equal(portForwardSupportsProtocol(tool, "tcp"), true);
+    for (const protocol of ["udp", "both"] as const) {
+      assert.equal(portForwardSupportsProtocol(tool, protocol), tool !== "socat");
+    }
+    assert.equal(portForwardSupportsProxyProtocol(tool, "udp"), false);
+    assert.equal(portForwardSupportsProxyProtocol(tool, "tcp"), tool === "gost" || tool === "realm");
+  }
 });

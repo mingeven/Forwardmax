@@ -33,7 +33,7 @@ jobs:
         run: |
           node scripts/check-versions.mjs
           pnpm exec tsc --noEmit
-          node --import tsx --test server/agentActionCommands.test.ts server/monitoringLive.test.ts server/portForwardRuleHosts.test.ts server/forwardGroupListeners.test.ts server/forwardGroupToggle.test.ts
+          node --import tsx --test server/agentActionCommands.test.ts server/monitoringLive.test.ts server/portForwardRuleHosts.test.ts server/forwardGroupListeners.test.ts server/forwardGroupToggle.test.ts shared/forwardTypes.test.ts
       - name: Prepare pinned binaries and disposable test packages
         env:
           GH_TOKEN: ${{ github.token }}

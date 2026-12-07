@@ -1,3 +1,4 @@
+import { normalizeForwardRuleProtocol, portForwardSupportsProtocol } from "../../shared/forwardTypes";
 import { isAgentVersionAtLeast } from "../agentRouteUtils";
 import { AGENT_MANAGED_PORT_VERSION } from "../../shared/versions";
 import { protectedProcedure, router } from "../_core/trpc";
@@ -122,6 +123,16 @@ function assertDirectIPv4Targets(target: string, failover: unknown) {
   const targets = Array.isArray(failover) ? failover : parseFailoverTargets(failover);
   if (!clientEntryIPv4(target.trim()) || targets.some(target => !clientEntryIPv4(String(target.targetIp ?? "").trim()))) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "端口直转的主目标和备用目标须使用 IPv4 地址。" });
+  }
+}
+
+function assertManagedPortHost(host: { name?: string | null; agentVersion?: string | null } | null | undefined, forwardType: string, ipv4Only: boolean) {
+  if (!ipv4Only || (forwardType !== "iptables" && forwardType !== "nftables")) return;
+  if (!isAgentVersionAtLeast(host?.agentVersion, AGENT_MANAGED_PORT_VERSION)) {
+    throw new TRPCError({
+      code: "PRECONDITION_FAILED",
+      message: `入口 ${host?.name || "节点"} 需要 Agent ${AGENT_MANAGED_PORT_VERSION} 才能下发受管内核转发。`,
+    });
   }
 }
 
@@ -1135,14 +1146,14 @@ export const crudRulesRouter = router({
         requireForwardTypeAllowedForActor(ctx.user, forwardType);
         const groupIsTunnel = !isForwardChain && (group as any).groupType === "tunnel";
         const ipv4Only = isPortGroup && !groupIsTunnel;
+        if (ipv4Only && !portForwardSupportsProtocol(forwardType, normalizeForwardRuleProtocol(input.protocol))) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "socat 新建端口转发规则仅支持 TCP。请为 UDP 选择其他工具。" });
+        }
         if (ipv4Only) assertDirectIPv4Targets(input.targetIp, input.failoverEnabled ? input.failoverTargets : []);
         if (!isForwardChain && !groupIsTunnel) {
           for (const entryHostId of entryHostIds) {
             const host = await db.getHostById(entryHostId);
-            if (ipv4Only && (forwardType === "iptables" || forwardType === "nftables")
-              && !isAgentVersionAtLeast(host?.agentVersion, AGENT_MANAGED_PORT_VERSION)) {
-              throw new TRPCError({ code: "PRECONDITION_FAILED", message: `入口 ${host?.name || entryHostId} 需要 Agent ${AGENT_MANAGED_PORT_VERSION} 才能新增受管内核转发。` });
-            }
+            assertManagedPortHost(host, forwardType, ipv4Only);
             assertNoDirectSelfForwardLoop({
               host,
               sourcePort,
@@ -1660,6 +1671,10 @@ export const crudRulesRouter = router({
           requireForwardTypeAllowedForActor(ctx.user, nextForwardType);
         }
         const nextProtocol = input.protocol ?? (rule as any).protocol;
+        if (isPortGroup && (groupRouteChanged || nextProtocol !== rule.protocol)
+          && !portForwardSupportsProtocol(nextForwardType, normalizeForwardRuleProtocol(nextProtocol))) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "socat 新建端口转发规则仅支持 TCP。请为 UDP 选择其他工具。" });
+        }
         const childRules = await db.getForwardGroupChildRulesForTemplate(input.id);
         await reserveForwardGroupEntryPorts(
           activeGroupId,
@@ -1684,6 +1699,7 @@ export const crudRulesRouter = router({
         if (!isForwardChain && !groupIsTunnel) {
           for (const entryHostId of await db.getForwardGroupRuleEntryHostIds(activeGroupId)) {
             const host = await db.getHostById(entryHostId);
+            assertManagedPortHost(host, nextForwardType, dbBool(rule.ipv4Only));
             assertNoDirectSelfForwardLoop({
               host,
               sourcePort: Number(input.sourcePort ?? (rule as any).sourcePort),
@@ -1798,6 +1814,10 @@ export const crudRulesRouter = router({
           await requireTrafficBillingBalanceForRule(ctx.user.id, groupAccess.isTrafficBillingResource);
         }
         const nextForwardType = lockedForwardTypeForGroup(group, input.forwardType ?? (rule as any).forwardType);
+        if (isPortGroup && (String(nextForwardType) !== String(rule.forwardType)
+          || nextForwardType === "iptables" || nextForwardType === "nftables")) {
+          throw new Error("旧规则的转发工具或内核规则归属需要保留。请先在独立端口验证新的端口转发资源。");
+        }
         requireForwardTypeAllowedForActor(ctx.user, nextForwardType);
         const nextProtocol = input.protocol ?? (rule as any).protocol;
         await reserveForwardGroupEntryPorts(groupId, sourcePort, nextProtocol, [Number(rule.id)]);

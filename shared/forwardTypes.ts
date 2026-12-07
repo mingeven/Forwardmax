@@ -31,6 +31,10 @@ export const PORT_FORWARD_TOOL_LABELS: Record<ForwardType, string> = {
   nginx: "Nginx Stream",
 };
 
+export function portForwardSupportsProtocol(tool: string, protocol: ForwardRuleProtocol) {
+  return tool !== "socat" || protocol === "tcp";
+}
+
 export function portForwardSupportsProxyProtocol(tool: ForwardType, protocol: ForwardRuleProtocol) {
   return protocol !== "udp" && (tool === "gost" || tool === "realm");
 }

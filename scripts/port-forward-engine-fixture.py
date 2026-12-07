@@ -53,6 +53,6 @@ if sys.argv[1] == "blocked":
         assert sock.connect_ex(("10.231.71.1", int(sys.argv[2]))) != 0
 else:
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
-        for protocol in ("tcp", "udp"):
+        for protocol in (sys.argv[3:] or ["tcp", "udp"]):
             sent = sum(executor.map(lambda serial: exchange(protocol, serial), range(8)))
             print(json.dumps({"protocol": protocol, "streams": 8, "bytesEachWay": sent}))

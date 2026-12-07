@@ -70,7 +70,9 @@ in_ns "$entry" sysctl -w net.ipv4.ip_forward=1
 start_in_ns "$target" "$evidence/target.log" python3 "$source_dir/port-forward-engine-fixture.py" target
 sleep 0.3
 verify_client() {
-  in_ns "$client" python3 "$source_dir/port-forward-engine-fixture.py" transfer "$2" | tee -a "$evidence/$1.jsonl"
+  local tool=$1 port=$2
+  shift 2
+  in_ns "$client" python3 "$source_dir/port-forward-engine-fixture.py" transfer "$port" "$@" | tee -a "$evidence/$tool.jsonl"
 }
 run_plan() {
   local plan=$1 command
@@ -101,6 +103,14 @@ for tool in nftables iptables; do
       grep -E "^ *[1-9][0-9]* +[1-9][0-9]* .*fwx-stat-$port:out" "$evidence/iptables-before.txt" >/dev/null
     done
   fi
+  invalid_plan="$evidence/$tool-invalid-target.sh"
+  sed 's/10[.]231[.]72[.]2:8443/10.231.72.2:65536/g' "$fixture/$tool-12-apply.sh" > "$invalid_plan"
+  if run_plan "$invalid_plan" > "$evidence/$tool-rejected-update.log" 2>&1; then
+    echo "$tool accepted an invalid destination port" >&2
+    exit 1
+  fi
+  verify_client "$tool" 18080
+  rm -f "$invalid_plan"
   run_plan "$fixture/$tool-12-remove.sh"
   in_ns "$client" python3 "$source_dir/port-forward-engine-fixture.py" blocked 18080
   verify_client "$tool" 18081
@@ -108,20 +118,18 @@ for tool in nftables iptables; do
   verify_client "$tool" 18080
   run_plan "$fixture/$tool-12-remove.sh"
   run_plan "$fixture/$tool-120-remove.sh"
-  printf '%s: TCP, UDP, counters, pause, reapply, sibling isolated\n' "$tool" | tee -a "$evidence/results.txt"
+  printf '%s: TCP, UDP, counters, rejected update preserves old rule, pause, reapply, sibling isolated\n' "$tool" | tee -a "$evidence/results.txt"
 done
 for tool in gost realm socat nginx; do
   case "$tool" in
     gost) start_in_ns "$entry" "$evidence/$tool.log" "$GOST_BINARY" -C "$fixture/gost.json" ;;
     realm) start_in_ns "$entry" "$evidence/$tool.log" "$REALM_BINARY" -c "$fixture/realm.toml" ;;
-    socat)
-      start_in_ns "$entry" "$evidence/socat-tcp.log" socat TCP4-LISTEN:18080,fork,reuseaddr TCP4:10.231.72.2:8443
-      start_in_ns "$entry" "$evidence/socat-udp.log" socat UDP4-LISTEN:18080,fork,reuseaddr UDP4:10.231.72.2:8443 ;;
+    socat) start_in_ns "$entry" "$evidence/socat-tcp.log" socat TCP4-LISTEN:18080,fork,reuseaddr TCP4:10.231.72.2:8443 ;;
     nginx) start_in_ns "$entry" "$evidence/$tool.log" nginx -c "$fixture/nginx.conf" ;;
   esac
   ready=0
   for (( attempt=0; attempt<40; attempt++ )); do
-    if [[ -n $(in_ns "$entry" ss -H -ln4t 'sport = :18080') ]] && [[ -n $(in_ns "$entry" ss -H -ln4u 'sport = :18080') ]]; then
+    if [[ -n $(in_ns "$entry" ss -H -ln4t 'sport = :18080') ]] && { [[ $tool == socat ]] || [[ -n $(in_ns "$entry" ss -H -ln4u 'sport = :18080') ]]; }; then
       ready=1
       break
     fi
@@ -129,8 +137,10 @@ for tool in gost realm socat nginx; do
   done
   [[ $ready == 1 ]]
   [[ -z $(in_ns "$entry" ss -H -ln6tu 'sport = :18080') ]]
-  verify_client "$tool" 18080
+  protocols=(tcp udp)
+  if [[ $tool == socat ]]; then protocols=(tcp); fi
+  verify_client "$tool" 18080 "${protocols[@]}"
   stop_processes
   in_ns "$client" python3 "$source_dir/port-forward-engine-fixture.py" blocked 18080
-  printf '%s: IPv4 TCP and UDP concurrent forwarding\n' "$tool" | tee -a "$evidence/results.txt"
+  printf '%s: IPv4 concurrent forwarding (%s)\n' "$tool" "${protocols[*]}" | tee -a "$evidence/results.txt"
 done
