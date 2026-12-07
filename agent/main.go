@@ -3360,17 +3360,18 @@ func scheduleAgentTCPing(cfg Config, force bool) bool {
 	tcpingScheduleMu.Unlock()
 	// A service can become due between global (jittered) TCPing ticks. Do not
 	// make it wait another whole cycle just because other probes ran recently.
-	servicesOnly := !force && !due
+	runtimeDeferred := atomic.LoadInt64(&actionPendingCount) > 0
+	servicesOnly := runtimeDeferred || (!force && !due)
 	if servicesOnly && !agentServiceProbeSchedule.due(state.HostProbeServices, time.Now()) {
 		return false
 	}
-	if scheduleTCPingCollectionMode(cfg, state.RuleLatencyProbes, state.TunnelProbes, state.ForwardGroupProbes, state.HostProbeServices, force, servicesOnly) {
+	if scheduleTCPingCollectionMode(cfg, state.RuleLatencyProbes, state.TunnelProbes, state.ForwardGroupProbes, state.HostProbeServices, force && !runtimeDeferred, servicesOnly) {
 		if !servicesOnly {
 			tcpingScheduleMu.Lock()
 			lastTCPingAt = time.Now()
 			tcpingScheduleMu.Unlock()
 		}
-		return true
+		return !force || !runtimeDeferred
 	}
 	return false
 }

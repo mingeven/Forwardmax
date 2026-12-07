@@ -1749,7 +1749,9 @@ func scheduleTCPingCollectionMode(cfg Config, ruleProbes []ruleLatencyProbe, pro
 	}
 	startActionEpoch := runtimeActionEpoch.Load()
 	startedWithActionsPending := atomic.LoadInt64(&actionPendingCount) > 0
-	if startedWithActionsPending && (len(ruleProbes) > 0 || len(probes) > 0 || len(groupProbes) > 0) {
+	// Ordinary rules are read from local state by the collector. The explicit
+	// lists can be empty and still imply network probes against changing rules.
+	if startedWithActionsPending && !servicesOnly {
 		logVerbosef("tcping collect deferred while runtime actions are pending=%d", atomic.LoadInt64(&actionPendingCount))
 		return false
 	}
@@ -1780,7 +1782,7 @@ func scheduleTCPingCollectionMode(cfg Config, ruleProbes []ruleLatencyProbe, pro
 
 func finishTCPingCollection() {
 	atomic.StoreInt32(&tcpingCollectRunning, 0)
-	if agentMetricsForceTCPing.Load() {
+	if agentMetricsForceTCPing.Load() && atomic.LoadInt64(&actionPendingCount) == 0 {
 		wakeAgentMetricsScheduler()
 	}
 }

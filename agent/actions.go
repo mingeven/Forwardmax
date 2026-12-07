@@ -1223,6 +1223,9 @@ func finishActionJobOutcome(job actionJob, releasePending bool) {
 		releaseQueuedAction(job.action)
 		if atomic.AddInt64(&actionPendingCount, -1) == 0 {
 			wakeHeartbeat()
+			if agentMetricsForceTCPing.Load() {
+				wakeAgentMetricsScheduler()
+			}
 		}
 	}
 	if !job.resultReady && (len(job.prerequisites) > 0 || len(job.resultPrereqs) > 0) {

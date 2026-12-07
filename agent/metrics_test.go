@@ -1372,15 +1372,24 @@ func TestFinishTCPingCollectionImmediatelyWakesDeferredForceRun(t *testing.T) {
 drained:
 	previousForce := agentMetricsForceTCPing.Swap(true)
 	previousRunning := atomic.SwapInt32(&tcpingCollectRunning, 1)
+	previousPending := atomic.SwapInt64(&actionPendingCount, 1)
 	t.Cleanup(func() {
 		agentMetricsForceTCPing.Store(previousForce)
 		atomic.StoreInt32(&tcpingCollectRunning, previousRunning)
+		atomic.StoreInt64(&actionPendingCount, previousPending)
 		select {
 		case <-agentMetricsWakeCh:
 		default:
 		}
 	})
 
+	finishTCPingCollection()
+	select {
+	case <-agentMetricsWakeCh:
+		t.Fatal("collector completion woke a new force probe while actions were pending")
+	default:
+	}
+	atomic.StoreInt64(&actionPendingCount, 0)
 	finishTCPingCollection()
 	if atomic.LoadInt32(&tcpingCollectRunning) != 0 {
 		t.Fatal("finished tcping collector remained marked active")
@@ -1476,6 +1485,16 @@ func TestScheduleTCPingCollectionDefersTopologyProbeWhileActionsPending(t *testi
 	}
 	if elapsed := time.Since(started); elapsed > 50*time.Millisecond {
 		t.Fatalf("deferred topology probe blocked for %s", elapsed)
+	}
+}
+
+func TestScheduleTCPingCollectionDefersLocalRuleScanWhileActionsPending(t *testing.T) {
+	previousPending := atomic.SwapInt64(&actionPendingCount, 1)
+	t.Cleanup(func() { atomic.StoreInt64(&actionPendingCount, previousPending) })
+	// A plain GOST rule can be discovered from local state during collection.
+	// The heartbeat's explicit topology probe lists are empty in this case.
+	if scheduleTCPingCollectionMode(Config{}, nil, nil, nil, nil, true, false) {
+		t.Fatal("forced collection started despite pending actions and a local rule scan")
 	}
 }
 
