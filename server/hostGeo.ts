@@ -282,7 +282,7 @@ async function fetchHostGeo(address: string) {
 function cacheEntryFromRow(row: any): AddressGeoCacheEntry | null {
   const value = cacheResultFromRow(row);
   if (!value) return null;
-  const fetchedAt = toTime(row?.fetchedAt);
+  const fetchedAt = rowDate(row?.fetchedAt).getTime();
   const expiresAt = Number(row?.expiresAt || 0);
   return {
     freshUntil: fetchedAt > 0 ? fetchedAt + ADDRESS_GEO_FRESH_MS : Date.now(),
