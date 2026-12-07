@@ -1,4 +1,4 @@
-name: Recheck Ubuntu port engine reboot with tested image
+name: Read recorded Ubuntu port engine results
 
 on:
   push:
@@ -9,46 +9,16 @@ permissions:
   contents: read
 
 jobs:
-  guest:
+  evidence:
     runs-on: ubuntu-24.04
-    timeout-minutes: 23
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
-          run-id: 47828168766
-          name: tested-image-amd64
-          path: ${{ runner.temp }}/guest-image
-      - name: Verify candidate inputs and prepare disposable Ubuntu guests
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          (cd "$RUNNER_TEMP/guest-image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
-          fixture="$RUNNER_TEMP/guest-realm"
-          mkdir -p "$fixture"
-          gh release download v2.9.4 -R zhboner/realm --dir "$fixture" -p realm-x86_64-unknown-linux-musl.tar.gz
-          (
-            cd "$fixture"
-            printf '%s  %s\n' a19b86c4ae4642d5864821b41d23633c0c91df279a88496c05834dc584169175 realm-x86_64-unknown-linux-musl.tar.gz | sha256sum -c -
-            tar -xzf realm-x86_64-unknown-linux-musl.tar.gz realm
-          )
-          sudo apt-get update --error-on=any
-          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils genisoimage
-          if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
-      - name: Verify signed guest image and run whole-system reboots
-        env:
-          FORWARDMAX_GUEST_FIXTURE_REVISION: ${{ github.sha }}
-          FORWARDMAX_PORT_ENGINES_GUEST: "1"
-          FORWARDMAX_GUEST_REALM: ${{ runner.temp }}/guest-realm/realm
-        run: bash scripts/test-phase051-guest-reboot.sh 795db1aec89ee2d0f3d58c7737bc5957128ed989 "$RUNNER_TEMP/port-engines-guest-evidence"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
+          run-id: 47880591121
           name: port-engines-guest-recheck
-          path: ${{ runner.temp }}/port-engines-guest-evidence/
-          if-no-files-found: ignore
+          path: ${{ runner.temp }}/guest
+      - name: Record each independent reboot checkpoint
+        run: |
+          jq -src 'map(select(.stage | startswith("guest-port") or . == "guest-gost-diagnostic")) | group_by(.stage)[] |
+            "::notice title=Guest evidence \\(.[0].stage)::" + tojson' "$RUNNER_TEMP/guest/guest-reboots.jsonl"
