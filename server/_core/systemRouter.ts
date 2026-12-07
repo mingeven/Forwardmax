@@ -667,6 +667,15 @@ function mergeCompatibilityRecords(records: VersionCompatibilityInfo[]) {
   return output;
 }
 
+function builtinCompatibilityRecords(includeCandidates = true): VersionCompatibilityInfo[] {
+  return PANEL_AGENT_COMPATIBILITY.filter(item => includeCandidates || !item.candidateTag).map(item => ({
+    panelVersion: item.panelVersion,
+    agentVersion: item.agentVersion,
+    releaseUrl: `${REPO_URL}/releases/tag/${item.candidateTag || `v${item.panelVersion}`}`,
+    publishedAt: null,
+  }));
+}
+
 async function fetchRollbackVersionInfo(): Promise<RollbackVersionInfo> {
   const checkedAt = new Date().toISOString();
   const api = githubApiBase(REPO_URL);
@@ -695,13 +704,13 @@ async function fetchRollbackVersionInfo(): Promise<RollbackVersionInfo> {
     };
   }));
 
-  const builtinCompatibility = PANEL_AGENT_COMPATIBILITY.map((item) => ({
-    panelVersion: normalizeVersion(item.panelVersion),
-    agentVersion: normalizeVersion(item.agentVersion),
-    releaseUrl: `${REPO_URL}/releases/tag/v${normalizeVersion(item.panelVersion)}`,
-    publishedAt: null,
-  }));
-  const compatibility = mergeCompatibilityRecords([...releaseCompatibility, ...builtinCompatibility]);
+  const compatibility = mergeCompatibilityRecords([...releaseCompatibility, ...builtinCompatibilityRecords()]
+    .sort((a, b) => compareVersions(b.panelVersion, a.panelVersion)));
+  // The in-panel Agent rollback protocol downloads numeric stable tags. The
+  // known candidate is retained for reference and for verified manual recovery.
+  const automaticRollbackCompatibility = mergeCompatibilityRecords([
+    ...releaseCompatibility, ...builtinCompatibilityRecords(false),
+  ]);
 
   const panelVersions = rollbackPanelReleases.map(({ release, panelVersion }) => {
     const compatible = compatibility.find((item) => item.panelVersion === panelVersion);
@@ -715,7 +724,7 @@ async function fetchRollbackVersionInfo(): Promise<RollbackVersionInfo> {
 
   const agentVersions: RollbackVersionInfo["agentVersions"] = [];
   const seenAgentVersions = new Set<string>();
-  for (const item of compatibility) {
+  for (const item of automaticRollbackCompatibility) {
     if (!item.agentVersion || compareVersions(item.agentVersion, AGENT_VERSION) >= 0) continue;
     if (seenAgentVersions.has(item.agentVersion)) continue;
     seenAgentVersions.add(item.agentVersion);
@@ -2897,12 +2906,7 @@ export const systemRouter = router({
           currentAgentVersion: AGENT_VERSION,
           panelVersions: [],
           agentVersions: [],
-          compatibility: mergeCompatibilityRecords(PANEL_AGENT_COMPATIBILITY.map((item) => ({
-            panelVersion: item.panelVersion,
-            agentVersion: item.agentVersion,
-            releaseUrl: `${REPO_URL}/releases/tag/v${normalizeVersion(item.panelVersion)}`,
-            publishedAt: null,
-          }))),
+          compatibility: mergeCompatibilityRecords(builtinCompatibilityRecords()),
           checkedAt: new Date().toISOString(),
           error: error?.message || "获取可回退版本失败",
         };

@@ -5,8 +5,9 @@ export const ANDROID_APK_RELEASE_VERSION = "2.3.330";
 export const AGENT_VERSION = "2.2.231";
 
 export const PANEL_AGENT_COMPATIBILITY_LIMIT = 5;
-export const PANEL_AGENT_COMPATIBILITY = [
+export const PANEL_AGENT_COMPATIBILITY: readonly { panelVersion: string; agentVersion: string; candidateTag?: string }[] = [
   { panelVersion: APP_VERSION, agentVersion: AGENT_VERSION },
+  { panelVersion: "2.3.329", agentVersion: "2.2.230", candidateTag: "v2.3.329-stability-rc.f643cd0c" },
   { panelVersion: "2.3.328", agentVersion: "2.2.229" },
   { panelVersion: "2.3.327", agentVersion: "2.2.228" },
   { panelVersion: "2.3.326", agentVersion: "2.2.228" },
