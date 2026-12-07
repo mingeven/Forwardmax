@@ -26,6 +26,10 @@ for file in forwardx-agent forwardx-fxp; do
 done
 install -m 0755 "$payload/forwardx-fxp" "$work/forwardx-fxp"
 install -m 0755 scripts/phase051-guest-bootstrap.sh "$payload/bootstrap.sh"
+if [[ ${FORWARDMAX_PORT_ENGINES_GUEST:-0} == 1 ]]; then
+  install -m 0755 "${FORWARDMAX_GUEST_REALM:?verified Realm binary required}" "$payload/realm"
+  install -m 0755 scripts/port-engines-guest-network.sh "$payload/port-engines-network.sh"
+fi
 truncate -s 1400M "$work/payload.ext4"
 mkfs.ext4 -q -d "$payload" "$work/payload.ext4"
 release=https://cloud-images.ubuntu.com/noble/current

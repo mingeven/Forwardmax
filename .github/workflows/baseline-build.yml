@@ -216,7 +216,7 @@ jobs:
 
       - name: Compare real panel, Agent, and payload counters for six port engines
         if: github.ref_name == 'feature/restore-port-forward-engines' && matrix.arch == 'amd64'
-        timeout-minutes: 9
+        timeout-minutes: 14
         env:
           FORWARDMAX_PHASE031_DISPOSABLE: "1"
           GH_TOKEN: ${{ github.token }}
@@ -408,7 +408,7 @@ jobs:
           upload-release-assets: false
 
       - name: Save the tested image
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: (always() && github.repository == 'mingeven/Forwardmax' && github.ref_name == 'feature/restore-port-forward-engines' && matrix.arch == 'amd64' && steps.build.outcome == 'success') || ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         working-directory: ${{ runner.temp }}
         run: |
           docker save --output "$ARCH.tar" forwardmax:ci
@@ -419,7 +419,7 @@ jobs:
              version: .Config.Labels["org.opencontainers.image.version"]}' > "$ARCH.identity.json"
 
       - uses: actions/upload-artifact@v4
-        if: ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
+        if: (always() && github.repository == 'mingeven/Forwardmax' && github.ref_name == 'feature/restore-port-forward-engines' && matrix.arch == 'amd64' && steps.build.outcome == 'success') || ((github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-') || github.ref_name == 'fix/exit-qualification' || github.ref_name == 'feature/phase-05-resilience' || github.ref_name == 'fix/phase-05-1-stability' || (github.ref_name == 'feature/exit-smart-balancing' && matrix.arch == 'amd64')))) && github.repository == 'mingeven/Forwardmax'
         with:
           name: tested-image-${{ matrix.arch }}
           path: |
@@ -551,6 +551,48 @@ jobs:
           path: ${{ runner.temp }}/phase051-guest-evidence/
           if-no-files-found: ignore
           retention-days: 30
+
+  port-engines-guest:
+    if: always() && github.event_name == 'push' && github.ref_name == 'feature/restore-port-forward-engines' && github.repository == 'mingeven/Forwardmax' && needs.container.result != 'cancelled'
+    needs: container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          path: ${{ runner.temp }}/guest-image
+      - name: Verify candidate inputs and prepare the disposable Ubuntu guest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/guest-image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          fixture="$RUNNER_TEMP/guest-realm"
+          mkdir -p "$fixture"
+          gh release download v2.9.4 -R zhboner/realm --dir "$fixture" -p realm-x86_64-unknown-linux-musl.tar.gz
+          (
+            cd "$fixture"
+            printf '%s  %s\n' a19b86c4ae4642d5864821b41d23633c0c91df279a88496c05834dc584169175 realm-x86_64-unknown-linux-musl.tar.gz | sha256sum -c -
+            tar -xzf realm-x86_64-unknown-linux-musl.tar.gz realm
+          )
+          sudo apt-get update --error-on=any
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils genisoimage
+          if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
+      - name: Boot and reboot authenticated Ubuntu nodes
+        env:
+          FORWARDMAX_PORT_ENGINES_GUEST: "1"
+          FORWARDMAX_GUEST_REALM: ${{ runner.temp }}/guest-realm/realm
+        run: bash scripts/test-phase051-guest-reboot.sh "$GITHUB_SHA" "$RUNNER_TEMP/port-engines-guest-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: port-engines-guest
+          path: ${{ runner.temp }}/port-engines-guest-evidence/
+          if-no-files-found: ignore
 
   phase06-artifacts:
     if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit') && github.repository == 'mingeven/Forwardmax'

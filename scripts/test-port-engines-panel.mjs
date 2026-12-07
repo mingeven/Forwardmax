@@ -62,13 +62,13 @@ const panelLogin = async () => {
   await post("auth.login", admin);
 };
 
-async function socketFor(rule) {
+async function socketFor(rule, retries = 18) {
   return retry(() => new Promise((resolve, reject) => {
     const socket = createConnection({ host: entry.ip, port: rule.port, family: 4 });
     const timer = setTimeout(() => socket.destroy(new Error("TCP connect timed out for " + rule.tool)), 1600);
     socket.once("error", err => { clearTimeout(timer); reject(err); });
     socket.once("connect", () => { clearTimeout(timer); socket.on("error", () => {}); resolve(socket); });
-  }), 18, 500);
+  }), retries, 500);
 }
 async function exchange(socket, payload) {
   let received = Buffer.alloc(0);
@@ -142,38 +142,63 @@ async function qualify(rule) {
     const before = await fingerprint();
     const receivedBefore = await targetStats();
     let sent = 0;
+    let echoed = 0;
     let transferError;
+    const started = performance.now();
     const timer = setInterval(() => {
       if (socket.destroyed) return;
       if (!socket.writableNeedDrain) { const payload = Buffer.alloc(32_768, 71); socket.write(payload); sent += payload.length; }
     }, 100);
     timers.add(timer);
-    socket.on("data", () => {});
+    socket.on("data", chunk => { echoed += chunk.length; });
     const readings = [];
+    const cycles = rule.tool === "gost" ? 11 : 34;
+    const expectedMbps = 32_768 * 8 * 10 / 1_000_000;
+    const inRange = value => value >= expectedMbps * 0.77 && value <= expectedMbps * 1.25;
     try {
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < cycles; i++) {
         await wait(2000);
         const sample = await row(rule);
         if (sample) readings.push({ status: sample.status, source: sample.source, rx: sample.rx, tx: sample.tx,
           in: sample.bytesIn, out: sample.bytesOut, at: sample.at, intervalMs: sample.intervalMs });
         if (socket.destroyed) { transferError = "stream terminated"; break; }
+        if (i >= 8 && readings.at(-1)?.status === "fresh"
+          && [readings.at(-1).rx, readings.at(-1).tx].every(inRange)) break;
       }
     } finally { clearInterval(timer); timers.delete(timer); }
+    const elapsedSeconds = (performance.now() - started) / 1000;
     const receivedAfter = await targetStats();
     const after = await fingerprint();
     const counters = await ledger(rule);
     const received = receivedAfter.tcpBytes - receivedBefore.tcpBytes;
-    evidence("engine-traffic", { tool: rule.tool, sent, received, first: before, last: after, counters, readings });
-    assert.ok(!transferError && received >= sent * 0.98, transferError ?? "receiver byte count did not follow sender");
-    const offeredMbps = 32_768 * 8 * 10 / 1_000_000;
-    assert.ok(readings.some(sample => sample.status === "fresh" && [sample.rx, sample.tx].every(rate =>
-      rate >= offeredMbps * 0.75 && rate <= offeredMbps * 1.25)), "no fresh aligned rate within the fixture tolerance");
+    const response = receivedAfter.tcpSent - receivedBefore.tcpSent;
+    const newTCP = receivedAfter.tcpAccepted - receivedBefore.tcpAccepted;
+    const offeredMbps = received * 8 / (elapsedSeconds * 1_000_000);
+    evidence("engine-traffic", { tool: rule.tool, sent, received, response, echoed, elapsedSeconds, offeredMbps,
+      newTCP, first: before, last: after, counters, readings });
+    assert.ok(!transferError && received >= sent * 0.98 && echoed >= response * 0.98,
+      transferError ?? "receiver or client byte count did not follow sender");
+    if (!readings.some(sample => sample.status === "fresh" && [sample.rx, sample.tx].every(rate =>
+      rate >= offeredMbps * 0.75 && rate <= offeredMbps * 1.25))) {
+      const compact = [...new Map(readings.map(r => [r.at, [r.status, r.source, r.intervalMs, r.rx, r.tx]])).values()];
+      throw new Error("no aligned rate with " + offeredMbps.toFixed(3) + " Mbps payload; samples=" + JSON.stringify(compact).slice(-260));
+    }
     const fresh = readings.filter(sample => sample.status === "fresh" && sample.in > 0);
     const supported = rule.tool === "gost" ? ["gost-native-v1"] : rule.tool === "iptables" ? ["iptables-v1"]
       : rule.tool === "nftables" ? ["native-nft-v1"] : ["process-nft-v1", "process-iptables-v1"];
     assert.ok(fresh.length > 1 && fresh.every(sample => supported.includes(sample.source)), "missing canonical counter source");
-    assert.ok(fresh.every(sample => sample.in < receivedBefore.tcpBytes + sent * 1.25 + 65_536), "counter implausibly high");
+    assert.ok(fresh.every(sample => sample.in < sent * 1.25 + 65_536), "counter implausibly high");
     assert.ok(counters.rx > 0 && counters.tx > 0, "cumulative ledger must advance");
+    const usage = state => Number(state.cpu.match(/^usage_usec\s+(\d+)/m)?.[1]);
+    const agent = state => state.processes.find(process => process.name.startsWith("forwardx-agent"));
+    const summary = { tool: rule.tool, source: fresh.at(-1).source, received, response, elapsedSeconds, offeredMbps,
+      rates: fresh.map(sample => [sample.rx, sample.tx]), ledger: counters,
+      agentRSSKiB: agent(after).rssKiB, agentCPUSeconds: agent(after).cpuSeconds - agent(before).cpuSeconds,
+      processRSSKiB: after.processes.filter(process => !process.name.startsWith("forwardx-agent")).map(process =>
+        [process.name, process.rssKiB]),
+      workloadCPUUsec: usage(after) - usage(before), workloadRSSBytes: after.memory, newTCP };
+    evidence("engine-summary", summary);
+    console.log("::notice title=Six engine traffic::" + JSON.stringify(summary));
     const oom = status => Number(status.match(/^oom_kill\s+(\d+)/m)?.[1]);
     assert.equal(oom(after.memoryEvents), oom(before.memoryEvents), "OOM kill during benchmark");
   } finally { socket?.destroy(); }
@@ -239,7 +264,7 @@ try {
           rules[i].tool + " did not recover offline bytes");
       });
       return snapshot;
-    }, 24, 1000);
+    }, 40, 1000);
     evidence("offline-forwarding-and-ledger", { payloadBytesEachDirection: bytes, before, after });
   });
   await check("node-container-restart", async () => {
@@ -248,15 +273,24 @@ try {
     held?.destroy();
     await docker("restart", "--time", "2", entry.name);
     await docker("exec", "-d", entry.name, "sh", "-c", "exec /app/dist/agent/forwardx-agent-linux-amd64 -config /tmp/phase031-agent.json >>/tmp/phase031-agent.log 2>&1");
+    evidence("node-container-ip-after-restart", { ipv4: entry.ip, interface: await lab.iface(entry.name, entry.ip) });
+    for (const rule of rules) {
+      const socket = await socketFor(rule, 100);
+      try { await exchange(socket, Buffer.from("establish recovery baseline")); } finally { socket.destroy(); }
+    }
+    // Let the existing Agent record a baseline for the restarted counters.
+    // This is the accounting window, not a simulated traffic result.
+    await wait(32_000);
     for (const rule of rules) {
       const socket = await socketFor(rule);
       try { await exchange(socket, Buffer.alloc(524_288, 23)); } finally { socket.destroy(); }
     }
     const after = await retry(async () => {
       const snapshot = await Promise.all(rules.map(ledger));
-      snapshot.forEach((item, i) => assert.ok(item.rx > before[i].rx && item.tx > before[i].tx, rules[i].tool + " recovery ledger"));
+      snapshot.forEach((item, i) => assert.ok(item.rx - before[i].rx >= 524_288 * 0.98
+        && item.tx - before[i].tx >= 524_288 * 0.98, rules[i].tool + " recovery ledger"));
       return snapshot;
-    }, 24, 1000);
+    }, 40, 1000);
     evidence("node-container-restart-ledger", { before, after });
   });
   assert.deepEqual(failures, []);

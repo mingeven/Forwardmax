@@ -229,8 +229,13 @@ test("batched kernel counters keep their own clock, expire and never overwrite n
   assert.equal(report(9000, 8500, 17), true);
   assert.equal(live.kernelRule(1, 9).status, "baseline");
   assert.equal(live.kernelRule(1, 9).rate, null);
-  assert.equal(report(12_000, 11_000, null), true);
+  assert.equal(report(40_000, 38_500, 37_500_017), true);
+  assert.equal(live.kernelRule(1, 9).rate?.rx, 10);
+  assert.equal(live.kernelRule(1, 9).rate?.intervalMs, 30_000);
+  assert.equal(report(50_000, 49_000, null), true);
   assert.equal(live.kernelRule(1, 9).status, "missing");
-  now += 25_000;
+  assert.equal(report(58_000, 57_000, 47_500_017), true);
+  assert.equal(live.kernelRule(1, 9).status, "baseline");
+  now += 45_000;
   assert.equal(live.kernelRule(1, 9).status, "stale");
 });

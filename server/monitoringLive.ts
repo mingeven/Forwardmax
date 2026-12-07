@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AGENT_TRAFFIC_REPORT_STEADY_SECONDS } from "./agentHeartbeatGate";
 import { monitoringFreshnessMs, monitoringMbps } from "../shared/monitoring";
 
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
@@ -21,7 +22,10 @@ const kernelRuleSchema = ruleSchema.pick({ id: true, rx: true, tx: true, epoch: 
   source: z.enum(["native-nft-v1", "iptables-v1", "process-nft-v1", "process-iptables-v1"]),
 });
 const kernelBatchSchema = z.object({ tick: count, rules: z.array(kernelRuleSchema).max(512) });
-const kernelFreshnessMs = 25_000;
+// Kernel live data reuses the existing accounting snapshot. Its steady
+// window is longer than that of native listener samples, with separate
+// slack for collection and authenticated delivery.
+const kernelFreshnessMs = AGENT_TRAFFIC_REPORT_STEADY_SECONDS * 1000 + 15_000;
 const payloadSchema = z.object({
   process: z.string().regex(/^[\w.:-]{1,192}$/),
   tick: count, startedAt: count, sampledAt: count,
@@ -135,7 +139,9 @@ export class MonitoringLive {
         const observed = { ...host, tick, at: clockBase + tick, collectedAt: report.startedAt + tick };
         setBounded(this.kernelHosts, hostId, observed, 1024);
         for (const row of rules) {
-          this.store(this.kernelRules, `${hostId}:${row.id}`, row,
+          const key = `${hostId}:${row.id}`;
+          if (previous && this.kernelRules.get(key)?.tick !== previous.tick) this.kernelRules.delete(key);
+          this.store(this.kernelRules, key, row,
             `${host.process}:${row.source}:${row.epoch}`, observed, 4096, undefined, 35, kernelFreshnessMs);
         }
       }

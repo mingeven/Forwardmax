@@ -33,6 +33,8 @@ def record(stage, **data):
     print(line, flush=True)
 
 check_stage = "setup"
+port_engine_guest = os.environ.get("FORWARDMAX_PORT_ENGINES_GUEST") == "1"
+engine_names = ["gost", "realm", "nftables", "iptables", "socat", "nginx"]
 
 def report_failure(error_type, error, traceback):
     record("guest-result", result="failed", check=check_stage, error=error_type.__name__)
@@ -52,13 +54,13 @@ def wait(check, limit=240):
             time.sleep(1)
     raise RuntimeError(f"guest condition timed out: {last}") from last
 
-def remote(role, command, *, stdin=None, check=True):
+def remote(role, command, *, stdin=None, check=True, timeout=8):
     port = guests[role][0]
     return subprocess.run(["ssh", "-4", "-n" if stdin is None else "-T", "-i", str(key),
         "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=3",
         "-o", f"UserKnownHostsFile={hosts}", "-o", "StrictHostKeyChecking=yes",
         "-p", str(port), "ubuntu@127.0.0.1", command],
-        input=stdin, text=True, capture_output=True, timeout=8, check=check).stdout.strip()
+        input=stdin, text=True, capture_output=True, timeout=timeout, check=check).stdout.strip()
 
 def boot_id(role):
     value = remote(role, "cat /proc/sys/kernel/random/boot_id")
@@ -177,12 +179,68 @@ def startup(role, stack):
     subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", str(base), str(disk)], check=True)
     if role == "panel":
         subprocess.run(["qemu-img", "resize", "-q", str(disk), "5G"], check=True)
+    forwards = f"hostfwd=tcp:127.0.0.1:{port}-:22,hostfwd=tcp:127.0.0.1:{forwarded}-:{destination}"
+    if port_engine_guest and role == "entry":
+        forwards += "".join(f",hostfwd=tcp:127.0.0.1:{20500 + i}-:{20500 + i}" for i in range(len(engine_names)))
     spawn(["qemu-system-x86_64", "-accel", "kvm" if os.access("/dev/kvm", os.R_OK | os.W_OK) else "tcg",
         "-m", "1536" if role == "panel" else "768", "-smp", "2", "-display", "none", "-monitor", "none", "-serial", "stdio",
         "-drive", f"file={disk},if=virtio,format=qcow2",
         "-drive", f"file={assets},if=virtio,format=raw,readonly=on", "-cdrom", str(seed),
-        "-nic", f"user,model=virtio-net-pci,ipv6=off,hostfwd=tcp:127.0.0.1:{port}-:22,hostfwd=tcp:127.0.0.1:{forwarded}-:{destination}"],
+        "-nic", f"user,model=virtio-net-pci,ipv6=off,{forwards}"],
         role + "-serial", stack)
+
+def qualify_port_engine_boot(healthy):
+    global check_stage
+    check_stage = "install-disposable-guest-tools"
+    remote("entry", "sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true update --error-on=any "
+           "&& sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends "
+           "nginx libnginx-mod-stream socat iptables nftables iproute2 procps "
+           "&& sudo bash /mnt/phase051/port-engines-network.sh", timeout=360)
+    check_stage = "authenticated-guest-enrollment"
+    discovery = rpc("agentTokens.configureDiscovery", {"enabled": True})
+    payload = {"registrationId": secrets.token_hex(32), "hostname": "six-engine-guest"}
+    request = urllib.request.Request("http://127.0.0.1:13000/api/agent/discover", json.dumps(payload).encode(),
+        {"content-type": "application/json", "authorization": "Bearer " + discovery["key"]})
+    with urllib.request.urlopen(request, timeout=8) as response:
+        token = json.load(response)["token"]
+    rpc("agentTokens.configureDiscovery", {"enabled": False})
+    remote("entry", "sudo install -m 0600 /dev/stdin /etc/forwardx-agent/config.json "
+           "&& sudo systemctl restart forwardx-agent", stdin=json.dumps({"panelUrl": "http://10.0.2.2:13000", "token": token}))
+    def registered():
+        host = next((item for item in rpc("hosts.list") if item["name"] == "six-engine-guest" and item["isOnline"]), None)
+        assert host, "authenticated guest Agent is offline"
+        return host
+    host = wait(registered, 50)
+    rpc("hosts.update", {"id": host["id"], "entryIp": "10.0.2.15"})
+    rpc("system.updateSettings", {"forwardProtocols": {"nginx": True}})
+    check_stage = "provision-six-engine-guest-rules"
+    for i, tool in enumerate(engine_names):
+        group = rpc("forwardGroups.create", {"name": "Boot " + tool, "groupMode": "port", "groupType": "host",
+            "protocol": "tcp", "forwardType": tool, "members": [{"memberType": "host", "hostId": host["id"]}]})
+        rule = rpc("rules.create", {"name": "Boot " + tool, "forwardGroupId": group["id"], "protocol": "tcp",
+            "sourcePort": 20500 + i, "targetIp": "10.231.72.2", "targetPort": 31129})
+        assert rule["id"] > 0
+
+    def verify_rules(stage):
+        for i, tool in enumerate(engine_names):
+            wait(lambda: connect(20500 + i).close(), 50)
+            record(stage, tool=tool, port=20500 + i, authenticatedHost=host["id"])
+
+    check_stage = "six-engine-initial-forwarding"
+    verify_rules("guest-port-before-reboot")
+    check_stage = "six-engine-real-guest-reboot"
+    before = boot_id("entry")
+    remote("entry", "sudo systemctl reboot", check=False)
+    def new_boot():
+        after = ready("entry")
+        assert before != after
+        return after
+    after = wait(new_boot, 240)
+    verify_rules("guest-port-after-reboot")
+    assert wait(registered, 30)["id"] == host["id"]
+    echo(healthy)
+    record("guest-port-reboot", before=before, after=after, identityPreserved=True, healthyFXP=True,
+           tools=engine_names)
 
 with contextlib.ExitStack() as stack:
     sink = stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 31129), Echo))
@@ -249,4 +307,6 @@ with contextlib.ExitStack() as stack:
     lease()
     wait(lambda: connect(20125).close())
     echo(healthy)
+    if port_engine_guest:
+        qualify_port_engine_boot(healthy)
     record("guest-result", result="passed", source=os.environ["PHASE051_SOURCE_SHA"])
