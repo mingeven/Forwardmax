@@ -97,6 +97,8 @@ function fixtureFootprint() {
 }
 
 async function recordFixtureAgentStacks() {
+  const { probes } = JSON.parse(fs.readFileSync(monitoringEvidenceFile, "utf8"));
+  if (probes) console.log(JSON.stringify({ kind: "bandwidth-agent-probes", probes }));
   process.kill(agent.pid, "SIGQUIT");
   await wait(700);
   const log = fs.readFileSync("/tmp/forwardmax-monitoring-agent.log", "utf8");
@@ -378,6 +380,7 @@ try {
           transferMbps: received * 8 / elapsed / 1_000, backgroundTransferMbps: backgroundMbps.reduce((sum, value) => sum + value, 0),
           backgroundProbeConnections: Math.max(0, backgroundAccepts - Math.max(openingConnections, backgroundMbps.length)),
           backgroundConnectionsBeforeLoad: openingConnections,
+          probeCounters: after.monitorWire.probes,
           elapsedMs: elapsed, ingressRttSamples: rtts.length, ingressRttP95Ms: rtts.at(Math.ceil(rtts.length * .95) - 1) ?? null,
           interruptedTCP,
         }));

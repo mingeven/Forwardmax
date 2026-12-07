@@ -252,7 +252,7 @@ jobs:
               done; then
               detail="$(sed -n '/^AssertionError\|^Error:\|^TypeError:/p' "$evidence/$version.stderr.txt" | cut -c 1-240 | head -1)"
               echo "::error title=Monitoring footprint::$version did not pass the constrained load fixture. ${detail:-See the captured fixture stderr.}"
-              jq -c 'select(.kind == "bandwidth-agent-stacks")' "$evidence/$version.jsonl" |
+              jq -c 'select(.kind == "bandwidth-agent-stacks" or .kind == "bandwidth-agent-probes")' "$evidence/$version.jsonl" |
                 while IFS= read -r summary; do echo "::notice title=Monitoring Agent stacks $version::$summary"; done
               docker logs --tail 25 "$instance" >&2
               failed=1

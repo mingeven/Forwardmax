@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,6 +23,14 @@ type monitoringWriteTotals struct {
 var monitoringWrites struct {
 	sync.Mutex
 	monitoringWriteTotals
+}
+
+var monitoringProbeEvidence struct {
+	tcpingAttempts           atomic.Uint64
+	selfTestAttempts         atomic.Uint64
+	forcedRounds             atomic.Uint64
+	forcedRoundsWhilePending atomic.Uint64
+	forcedRoundsDiscarded    atomic.Uint64
 }
 
 func traceMonitoringWrite(req *http.Request, payload any, bodyBytes int) *http.Request {
@@ -63,7 +72,14 @@ func publishMonitoringEvidence(path string) {
 			Started  int64 `json:"startedAt"`
 			SampleAt int64 `json:"sampledAt"`
 			monitoringWriteTotals
-		}{os.Getpid(), agentProcessStartedAt.UnixMilli(), time.Now().UnixMilli(), totals})
+			Probes map[string]uint64 `json:"probes"`
+		}{os.Getpid(), agentProcessStartedAt.UnixMilli(), time.Now().UnixMilli(), totals, map[string]uint64{
+			"tcpingAttempts":           monitoringProbeEvidence.tcpingAttempts.Load(),
+			"selfTestAttempts":         monitoringProbeEvidence.selfTestAttempts.Load(),
+			"forcedRounds":             monitoringProbeEvidence.forcedRounds.Load(),
+			"forcedRoundsWhilePending": monitoringProbeEvidence.forcedRoundsWhilePending.Load(),
+			"forcedRoundsDiscarded":    monitoringProbeEvidence.forcedRoundsDiscarded.Load(),
+		}})
 		if err := writeMonitoringEvidence(path, raw); err != nil {
 			logf("could not write monitoring evidence: %v", err)
 			return

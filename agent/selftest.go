@@ -190,6 +190,9 @@ func handleSelfTest(cfg Config, t selfTest) {
 		} else if t.WireGuardPeerID != "" && t.TunnelID > 0 {
 			latency, reachable = wireGuardTCPLatency(t.TunnelID, t.WireGuardPeerID, t.TargetPort, attemptTimeout)
 		} else {
+			if monitoringEvidencePath != "" {
+				monitoringProbeEvidence.selfTestAttempts.Add(1)
+			}
 			latency, reachable, resolvedTarget = tcpLatencyResolved(t.TargetIP, t.TargetPort, attemptTimeout)
 		}
 		if reachable {

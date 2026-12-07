@@ -1641,6 +1641,9 @@ func filterRuntimeProbeResultsAfterActions(startActionEpoch uint64, startedWithA
 		)
 	}
 	if force && discardedRuntimeProbes {
+		if monitoringEvidencePath != "" {
+			monitoringProbeEvidence.forcedRoundsDiscarded.Add(1)
+		}
 		// The scheduler consumed the force bit before this collection started.
 		// Keep one retry so the probe is rerun after the new runtime is ready.
 		retainForcedTCPingRequest()
@@ -1753,6 +1756,12 @@ func scheduleTCPingCollectionMode(cfg Config, ruleProbes []ruleLatencyProbe, pro
 	if !atomic.CompareAndSwapInt32(&tcpingCollectRunning, 0, 1) {
 		logVerbosef("tcping collect skip because previous run is still active")
 		return false
+	}
+	if force && monitoringEvidencePath != "" {
+		monitoringProbeEvidence.forcedRounds.Add(1)
+		if startedWithActionsPending {
+			monitoringProbeEvidence.forcedRoundsWhilePending.Add(1)
+		}
 	}
 	ruleProbesCopy := append([]ruleLatencyProbe(nil), ruleProbes...)
 	probesCopy := append([]tunnelProbe(nil), probes...)
@@ -2138,6 +2147,9 @@ func tcpLatencyWithProbes(host string, port int, timeout time.Duration, count in
 			if remaining <= 0 {
 				results <- result{}
 				return
+			}
+			if monitoringEvidencePath != "" {
+				monitoringProbeEvidence.tcpingAttempts.Add(1)
 			}
 			latency, reachable, _ := tcpLatencyResolved(host, port, remaining)
 			results <- result{latency: latency, reachable: reachable}
