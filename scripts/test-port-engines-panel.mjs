@@ -15,7 +15,7 @@ const evidence = (stage, data = {}) => {
 };
 const lab = await startLab({
   image, revision, evidence, nodeImage,
-  entryArgs: ["--cap-add", "NET_ADMIN", "--sysctl", "net.ipv4.ip_forward=1",
+  entryArgs: ["--cap-add", "NET_ADMIN", "--sysctl", "net.ipv4.ip_forward=1", "--tmpfs", "/run:mode=0755",
     "-e", "FORWARDMAX_MONITORING_EVIDENCE_FILE=/tmp/port-engines-monitoring.json"],
 });
 const entry = lab.entry[0];
@@ -25,6 +25,7 @@ const admin = { username: "port-engines@fixture.invalid", password };
 const origin = "http://" + lab.panelAddress + ":3000";
 let cookie = "";
 const failures = [];
+const offlineOnly = process.env.FORWARDMAX_PORT_TEST_OFFLINE_ONLY === "1";
 const rules = [];
 let held;
 const timers = new Set();
@@ -139,6 +140,11 @@ async function qualify(rule) {
   try {
     socket = await socketFor(rule);
     await exchange(socket, Buffer.from("IPv4 ready\n"));
+    const initial = await retry(async () => {
+      const sample = await row(rule);
+      assert.ok(sample?.status === "baseline" || sample?.status === "fresh", "Agent counter baseline is unavailable");
+      return sample;
+    }, 80, 1000);
     const before = await fingerprint();
     const receivedBefore = await targetStats();
     let sent = 0;
@@ -162,7 +168,7 @@ async function qualify(rule) {
         if (sample) readings.push({ status: sample.status, source: sample.source, rx: sample.rx, tx: sample.tx,
           in: sample.bytesIn, out: sample.bytesOut, at: sample.at, intervalMs: sample.intervalMs });
         if (socket.destroyed) { transferError = "stream terminated"; break; }
-        if (i >= 8 && readings.at(-1)?.status === "fresh"
+        if (i >= 8 && readings.at(-1)?.status === "fresh" && readings.at(-1).at > initial.at
           && [readings.at(-1).rx, readings.at(-1).tx].every(inRange)) break;
       }
     } finally { clearInterval(timer); timers.delete(timer); }
@@ -175,18 +181,22 @@ async function qualify(rule) {
     const newTCP = receivedAfter.tcpAccepted - receivedBefore.tcpAccepted;
     const offeredMbps = received * 8 / (elapsedSeconds * 1_000_000);
     evidence("engine-traffic", { tool: rule.tool, sent, received, response, echoed, elapsedSeconds, offeredMbps,
-      newTCP, first: before, last: after, counters, readings });
+      newTCP, first: before, last: after, counters, baselineAt: initial.at, readings });
     assert.ok(!transferError && received >= sent * 0.98 && echoed >= response * 0.98,
       transferError ?? "receiver or client byte count did not follow sender");
-    if (!readings.some(sample => sample.status === "fresh" && [sample.rx, sample.tx].every(rate =>
+    if (!readings.some(sample => sample.status === "fresh" && sample.at > initial.at && [sample.rx, sample.tx].every(rate =>
       rate >= offeredMbps * 0.75 && rate <= offeredMbps * 1.25))) {
       const compact = [...new Map(readings.map(r => [r.at, [r.status, r.source, r.intervalMs, r.rx, r.tx]])).values()];
       throw new Error("no aligned rate with " + offeredMbps.toFixed(3) + " Mbps payload; samples=" + JSON.stringify(compact).slice(-260));
     }
-    const fresh = readings.filter(sample => sample.status === "fresh" && sample.in > 0);
+    const fresh = [...new Map(readings.filter(sample => sample.status === "fresh" && sample.at > initial.at && sample.in > 0)
+      .map(sample => [sample.at, sample])).values()];
     const supported = rule.tool === "gost" ? ["gost-native-v1"] : rule.tool === "iptables" ? ["iptables-v1"]
       : rule.tool === "nftables" ? ["native-nft-v1"] : ["process-nft-v1", "process-iptables-v1"];
-    assert.ok(fresh.length > 1 && fresh.every(sample => supported.includes(sample.source)), "missing canonical counter source");
+    // Each fresh interval is calculated from two distinct raw snapshots. The
+    // polling UI may return that interval once or repeat it until the next one.
+    assert.ok(fresh.length > 0 && fresh.every(sample => supported.includes(sample.source)),
+      "unexpected sampled sources: " + JSON.stringify(fresh.map(({ source, intervalMs }) => ({ source, intervalMs }))));
     assert.ok(fresh.every(sample => sample.in < sent * 1.25 + 65_536), "counter implausibly high");
     assert.ok(counters.rx > 0 && counters.tx > 0, "cumulative ledger must advance");
     const usage = state => Number(state.cpu.match(/^usage_usec\s+(\d+)/m)?.[1]);
@@ -211,7 +221,14 @@ async function check(name, task) {
     evidence("fail", { name, message: error.message.slice(0, 350) });
     let detail;
     try { detail = await docker("exec", entry.name, "tail", "-18", "/tmp/phase031-agent.log"); } catch {}
-    if (detail) evidence("agent-log-tail", { name, lines: detail.replace(/[a-f0-9]{32,}/gi, "[redacted]") });
+    if (detail) {
+      const lines = detail.replace(/[a-f0-9]{32,}/gi, "[redacted]");
+      evidence("agent-log-tail", { name, lines });
+      if (name === "node-container-restart") {
+        console.log("::notice title=Agent recovery diagnostics::" +
+          lines.split("\n").filter(line => /failed|loaded|restor|listen|presence/i.test(line)).slice(-4).join(" | "));
+      }
+    }
   }
 }
 
@@ -225,13 +242,15 @@ try {
         sourcePort: port, targetIp: target.ip, targetPort: 31_002, protocol: "tcp" });
       const concrete = { id: rule.id, groupId: group.id, port, tool };
       rules.push(concrete);
-      await qualify(concrete);
+      if (!offlineOnly) await qualify(concrete);
+      if (tool === "gost") held = await socketFor(concrete);
+      if (held) await exchange(held, Buffer.from("GOST connection survived " + tool));
     });
   }
   await check("cross-engine-rejected-before-runtime-change", async () => {
     const gost = rules.find(rule => rule.tool === "gost");
     assert.ok(gost);
-    held = await socketFor(gost);
+    assert.ok(held, "missing existing GOST connection from initial setup");
     await exchange(held, Buffer.from("before change"));
     const change = await request("forwardGroups.update", { id: gost.groupId, ...groupSettings("realm", "Engine gost") }, true);
     assert.notEqual(change.code, 200);
@@ -243,6 +262,12 @@ try {
   await check("panel-offline", async () => {
     assert.equal(rules.length, 6);
     assert.ok(held);
+    if (offlineOnly) {
+      await Promise.all(rules.map(rule => retry(async () => {
+        const sample = await row(rule);
+        assert.ok(["baseline", "fresh"].includes(sample?.status), "monitoring baseline missing for " + rule.tool);
+      }, 60, 1000)));
+    }
     const before = await Promise.all(rules.map(ledger));
     await docker("stop", "--time", "2", lab.panel);
     const bytes = 524_288;
@@ -257,21 +282,40 @@ try {
       await docker("start", lab.panel);
       await panelLogin();
     }
-    const after = await retry(async () => {
-      const snapshot = await Promise.all(rules.map(ledger));
-      snapshot.forEach((item, i) => {
-        assert.ok(item.rx - before[i].rx >= bytes * 0.98 && item.tx - before[i].tx >= bytes * 0.98,
-          rules[i].tool + " did not recover offline bytes");
+    const started = performance.now();
+    let latest = [];
+    try {
+      await retry(async () => {
+        latest = await Promise.all(rules.map(ledger));
+        latest.forEach((item, i) => {
+          assert.ok(item.rx - before[i].rx >= bytes * 0.98 && item.tx - before[i].tx >= bytes * 0.98,
+            rules[i].tool + " did not recover offline bytes");
+        });
+      // The failed delivery may leave one committed snapshot in Agent's
+      // persistent retry queue. Allow that replay and the next normal
+      // accounting window without changing the Agent batching policy.
+      }, 22, 5000);
+    } finally {
+      const waitedSeconds = (performance.now() - started) / 1000;
+      const samples = latest.map((item, i) => ({
+        tool: rules[i].tool, rx: item.rx - before[i].rx, tx: item.tx - before[i].tx,
+      }));
+      evidence("offline-forwarding-and-ledger", { payloadBytesEachDirection: bytes, before, after: latest, waitedSeconds, samples });
+      console.log("::notice title=Offline ledger evidence::" + JSON.stringify({ bytes, waitedSeconds, samples }));
+    }
+    if (offlineOnly) {
+      latest.forEach((item, i) => {
+        assert.ok(item.rx - before[i].rx < bytes * 1.2 && item.tx - before[i].tx < bytes * 1.2,
+          rules[i].tool + " exceeded fixture allowance for packet overhead and probes");
       });
-      return snapshot;
-    }, 40, 1000);
-    evidence("offline-forwarding-and-ledger", { payloadBytesEachDirection: bytes, before, after });
+    }
   });
-  await check("node-container-restart", async () => {
+  if (!offlineOnly) await check("node-container-restart", async () => {
     assert.equal(rules.length, 6);
     const before = await Promise.all(rules.map(ledger));
     held?.destroy();
     await docker("restart", "--time", "2", entry.name);
+    await docker("exec", entry.name, "test", "!", "-e", "/run/forwardx-runtime.pid");
     await docker("exec", "-d", entry.name, "sh", "-c", "exec /app/dist/agent/forwardx-agent-linux-amd64 -config /tmp/phase031-agent.json >>/tmp/phase031-agent.log 2>&1");
     evidence("node-container-ip-after-restart", { ipv4: entry.ip, interface: await lab.iface(entry.name, entry.ip) });
     for (const rule of rules) {

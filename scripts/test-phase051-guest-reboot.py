@@ -31,6 +31,9 @@ def record(stage, **data):
     with evidence.open("a") as f:
         f.write(line + "\n")
     print(line, flush=True)
+    if port_engine_guest and stage in {"guest-reboot", "guest-port-before-reboot", "guest-port-after-panel-reboot",
+            "guest-port-after-reboot", "guest-port-reboot", "guest-port-fail", "guest-result"}:
+        print("::notice title=Ubuntu guest qualification::" + line, flush=True)
 
 check_stage = "setup"
 port_engine_guest = os.environ.get("FORWARDMAX_PORT_ENGINES_GUEST") == "1"
@@ -189,13 +192,21 @@ def startup(role, stack):
         "-nic", f"user,model=virtio-net-pci,ipv6=off,{forwards}"],
         role + "-serial", stack)
 
-def qualify_port_engine_boot(healthy):
+def qualify_port_engine_boot(admin):
     global check_stage
     check_stage = "install-disposable-guest-tools"
-    remote("entry", "sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true update --error-on=any "
-           "&& sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends "
-           "nginx libnginx-mod-stream socat iptables nftables iproute2 procps "
-           "&& sudo bash /mnt/phase051/port-engines-network.sh", timeout=360)
+    try:
+        remote("entry", "(mountpoint -q /mnt/phase051 || sudo mount -o ro /dev/vdb /mnt/phase051) "
+               "&& sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true update --error-on=any "
+               "&& sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true install -y --no-install-recommends "
+               "nginx libnginx-mod-stream socat iptables nftables iproute2 procps "
+               "&& sudo bash /mnt/phase051/port-engines-network.sh", timeout=360)
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or error.stdout or "").splitlines()[-4:]
+        message = " | ".join(detail)[:700]
+        record("guest-tools-failed", message=message)
+        print("::error title=Ubuntu guest provisioning::" + message.replace("%", "%25"), flush=True)
+        raise
     check_stage = "authenticated-guest-enrollment"
     discovery = rpc("agentTokens.configureDiscovery", {"enabled": True})
     payload = {"registrationId": secrets.token_hex(32), "hostname": "six-engine-guest"}
@@ -221,13 +232,48 @@ def qualify_port_engine_boot(healthy):
             "sourcePort": 20500 + i, "targetIp": "10.231.72.2", "targetPort": 31129})
         assert rule["id"] > 0
 
+    failures = []
+
+    def failed(tool, stage, error):
+        failures.append((tool, stage))
+        record("guest-port-fail", check=stage, tool=tool, error=type(error).__name__, message=str(error)[:180])
+
     def verify_rules(stage):
+        reachable = []
         for i, tool in enumerate(engine_names):
-            wait(lambda: connect(20500 + i).close(), 50)
-            record(stage, tool=tool, port=20500 + i, authenticatedHost=host["id"])
+            try:
+                wait(lambda: connect(20500 + i).close(), 50)
+                reachable.append(tool)
+                record(stage, tool=tool, port=20500 + i, authenticatedHost=host["id"])
+            except RuntimeError as error:
+                failed(tool, stage, error)
+        return reachable
 
     check_stage = "six-engine-initial-forwarding"
     verify_rules("guest-port-before-reboot")
+    check_stage = "six-engine-panel-guest-reboot"
+    with contextlib.ExitStack() as active:
+        streams = {}
+        for i, tool in enumerate(engine_names):
+            try:
+                streams[tool] = active.enter_context(connect(20500 + i))
+            except (OSError, AssertionError) as error:
+                failed(tool, "before-panel-reboot", error)
+
+        before = ready("panel")
+        remote("panel", "sudo systemctl reboot", check=False)
+        def panel_booted():
+            after = ready("panel")
+            assert before != after
+            return after
+        after = wait(panel_booted, 240)
+        for tool, stream in streams.items():
+            try:
+                echo(stream)
+                record("guest-port-after-panel-reboot", tool=tool, before=before, after=after)
+            except (OSError, AssertionError) as error:
+                failed(tool, "after-panel-reboot", error)
+
     check_stage = "six-engine-real-guest-reboot"
     before = boot_id("entry")
     remote("entry", "sudo systemctl reboot", check=False)
@@ -236,38 +282,42 @@ def qualify_port_engine_boot(healthy):
         assert before != after
         return after
     after = wait(new_boot, 240)
-    verify_rules("guest-port-after-reboot")
+    recovered = verify_rules("guest-port-after-reboot")
+    wait(lambda: rpc("setup.status"))
+    rpc("auth.login", admin)
     assert wait(registered, 30)["id"] == host["id"]
-    echo(healthy)
-    record("guest-port-reboot", before=before, after=after, identityPreserved=True, healthyFXP=True,
-           tools=engine_names)
+    record("guest-port-reboot", before=before, after=after, identityPreserved=True, tools=recovered)
+    assert not failures, f"Guest direct-port failures: {failures}"
 
 with contextlib.ExitStack() as stack:
-    sink = stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 31129), Echo))
-    sink.daemon_threads = True
-    threading.Thread(target=sink.serve_forever, daemon=True).start()
-    stack.callback(sink.shutdown)
-    fxp = work / "forwardx-fxp"
-    for role, config in {
-        "healthy-exit": {"role":"exit","tunnelId":98,"key":"healthy-fixture","protocol":"tcp","listenHost":"127.0.0.1","listenPort":17728},
-        "healthy-entry": {"role":"entry","tunnelId":98,"ruleId":40,"key":"healthy-fixture","protocol":"tcp","listenHost":"127.0.0.1","listenPort":20128,
-            "exitHost":"127.0.0.1","exitPort":17728,"targetIp":"127.0.0.1","targetPort":31129},
-    }.items():
-        config_path = work / (role + ".json")
-        config_path.write_text(json.dumps(config))
-        spawn([str(fxp), "-config", str(config_path)], role, stack)
-    healthy = stack.enter_context(wait(lambda: connect(20128), 20))
-    for role in guests:
+    roles = ("panel", "entry") if port_engine_guest else tuple(guests)
+    if not port_engine_guest:
+        sink = stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 31129), Echo))
+        sink.daemon_threads = True
+        threading.Thread(target=sink.serve_forever, daemon=True).start()
+        stack.callback(sink.shutdown)
+        fxp = work / "forwardx-fxp"
+        for role, config in {
+            "healthy-exit": {"role":"exit","tunnelId":98,"key":"healthy-fixture","protocol":"tcp","listenHost":"127.0.0.1","listenPort":17728},
+            "healthy-entry": {"role":"entry","tunnelId":98,"ruleId":40,"key":"healthy-fixture","protocol":"tcp","listenHost":"127.0.0.1","listenPort":20128,
+                "exitHost":"127.0.0.1","exitPort":17728,"targetIp":"127.0.0.1","targetPort":31129},
+        }.items():
+            config_path = work / (role + ".json")
+            config_path.write_text(json.dumps(config))
+            spawn([str(fxp), "-config", str(config_path)], role, stack)
+        healthy = stack.enter_context(wait(lambda: connect(20128), 20))
+    for role in roles:
         check_stage = "start-" + role
         startup(role, stack)
-    for role in guests:
+    for role in roles:
         check_stage = "ready-" + role
         record("guest-start", role=role, bootId=wait(lambda: ready(role), 400))
-    for role in ("entry", "exit"):
-        check_stage = "initial-fxp-" + role
-        wait_runtime(role)
-    check_stage = "initial-forwarding"
-    wait(lambda: connect(20125).close())
+    if not port_engine_guest:
+        for role in ("entry", "exit"):
+            check_stage = "initial-fxp-" + role
+            wait_runtime(role)
+        check_stage = "initial-forwarding"
+        wait(lambda: connect(20125).close())
     check_stage = "initialize-panel"
     status = wait(lambda: rpc("setup.status"))
     if not status["databaseConfigured"]:
@@ -275,38 +325,39 @@ with contextlib.ExitStack() as stack:
     admin = {"username":"phase051@example.test","password":secrets.token_hex(22)}
     rpc("setup.createAdmin", {"email": admin["username"], "password": admin["password"], "name": "Phase 05.1"})
     rpc("auth.login", admin)
-    upstream = {"id":1, "name":"guest-test", "hosts":[3,4], "uploadMbps":900, "downloadMbps":900}
-    rpc("smartBalancing.save", {"mode":"off", "capacity":{"upstreams":[upstream]}})
-    check_stage = "reboot-panel"
-    reboot("panel", healthy)
-    check_stage = "panel-capacity-and-admin"
-    assert wait(lambda: rpc("setup.status"))["hasAdmin"]
-    rpc("auth.login", admin)
-    assert rpc("smartBalancing.config")["capacity"]["upstreams"] == [upstream]
-    record("guest-panel-state", administrator=True, capacityMatches=True)
-
-    check_stage = "activate-entry-policy"
-    lease()
-    wait(lambda: connect(20125).close())
-    check_stage = "reboot-entry"
-    reboot("entry", healthy)
-    check_stage = "cold-entry-fence"
-    assert admission_state() == "expired"
-    try:
-        connect(20125).close()
-    except (OSError, AssertionError):
-        record("guest-entry-cold-fence", previousLeaseRejected=True)
-    else:
-        raise AssertionError("entry admitted an unmanaged new connection after reboot")
-    check_stage = "entry-new-policy"
-    lease()
-    wait(lambda: connect(20125).close())
-    check_stage = "reboot-exit"
-    reboot("exit", healthy)
-    check_stage = "exit-reconnection"
-    lease()
-    wait(lambda: connect(20125).close())
-    echo(healthy)
     if port_engine_guest:
-        qualify_port_engine_boot(healthy)
+        qualify_port_engine_boot(admin)
+    else:
+        upstream = {"id":1, "name":"guest-test", "hosts":[3,4], "uploadMbps":900, "downloadMbps":900}
+        rpc("smartBalancing.save", {"mode":"off", "capacity":{"upstreams":[upstream]}})
+        check_stage = "reboot-panel"
+        reboot("panel", healthy)
+        check_stage = "panel-capacity-and-admin"
+        assert wait(lambda: rpc("setup.status"))["hasAdmin"]
+        rpc("auth.login", admin)
+        assert rpc("smartBalancing.config")["capacity"]["upstreams"] == [upstream]
+        record("guest-panel-state", administrator=True, capacityMatches=True)
+
+        check_stage = "activate-entry-policy"
+        lease()
+        wait(lambda: connect(20125).close())
+        check_stage = "reboot-entry"
+        reboot("entry", healthy)
+        check_stage = "cold-entry-fence"
+        assert admission_state() == "expired"
+        try:
+            connect(20125).close()
+        except (OSError, AssertionError):
+            record("guest-entry-cold-fence", previousLeaseRejected=True)
+        else:
+            raise AssertionError("entry admitted an unmanaged new connection after reboot")
+        check_stage = "entry-new-policy"
+        lease()
+        wait(lambda: connect(20125).close())
+        check_stage = "reboot-exit"
+        reboot("exit", healthy)
+        check_stage = "exit-reconnection"
+        lease()
+        wait(lambda: connect(20125).close())
+        echo(healthy)
     record("guest-result", result="passed", source=os.environ["PHASE051_SOURCE_SHA"])
