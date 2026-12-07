@@ -255,7 +255,11 @@ jobs:
               jq -c 'select(.kind == "bandwidth-agent-stacks" or .kind == "bandwidth-agent-probes")' "$evidence/$version.jsonl" |
                 while IFS= read -r summary; do echo "::notice title=Monitoring Agent stacks $version::$summary"; done
               docker logs --tail 25 "$instance" >&2
-              failed=1
+              if [[ "$version" == baseline ]] && grep -Eq 'AssertionError.*(connections in the configuration settling window|additional accepted connections during steady load)' "$evidence/$version.stderr.txt"; then
+                printf '%s\n' 'Legacy probe storm reproduced' > "$evidence/baseline-result.txt"
+              else
+                failed=1
+              fi
             fi
             jq -c 'select(.kind == "bandwidth-resources")' "$evidence/$version.jsonl" |
               while IFS= read -r result; do echo "::notice title=Monitoring footprint $version::$result"; done
@@ -266,7 +270,24 @@ jobs:
           jq -s 'map(select(.kind == "bandwidth-resources"))' "$evidence/"{baseline,candidate}.jsonl > "$evidence/summary.json"
           printf 'Actual footprint changes (baseline, candidate)\n' >> "$GITHUB_STEP_SUMMARY"
           jq -c '.[]' "$evidence/summary.json" >> "$GITHUB_STEP_SUMMARY"
-          [[ "$failed" == 0 ]] && jq -e 'length == 2' "$evidence/summary.json" >/dev/null
+          [[ "$failed" == 0 ]]
+          jq -es 'any(.[]; .kind == "bandwidth-resources" and .rules == 120 and .streams == 24 and .interruptedTCP == 0 and .probeCounters.forcedRoundsWhilePending == 0)' "$evidence/candidate.jsonl" >/dev/null
+
+      - name: Verify the published 2.2.230 Agent on the 2.3.330 panel
+        if: github.ref_name == 'fix/stability-ux-330' && matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          image=ghcr.io/mingeven/forwardmax@sha256:58dcbdef6b34cc98cfff3ace02b6774ecec30376aaa114998000a11e63d36916
+          baseline="$(docker create "$image")"
+          instance="$(docker run -d --network none --memory 1g --memory-swap 1g --cpus 2 -e DATABASE_TYPE=sqlite forwardmax:ci)"
+          trap 'docker rm -fv "$baseline" "$instance" >/dev/null' EXIT
+          binary="$RUNNER_TEMP/forwardx-agent-2.2.230"
+          docker cp "$baseline:/app/dist/agent/forwardx-agent-linux-amd64" "$binary"
+          docker cp "$binary" "$instance:/tmp/forwardx-agent-2.2.230"
+          docker exec -i -e FORWARDMAX_MONITORING_FAST=1 -e FORWARDMAX_REQUIRE_LIMITS=1 \
+            -e FORWARDMAX_MONITORING_TEST_AGENT=/tmp/forwardx-agent-2.2.230 -e FORWARDMAX_MONITORING_EXPECT_AGENT_VERSION=2.2.230 \
+            "$instance" node --input-type=module - < scripts/test-monitoring-live.mjs |
+            tee "$RUNNER_TEMP/monitoring-comparison/mixed-agent.jsonl"
 
       - uses: actions/upload-artifact@v4
         if: always() && github.ref_name == 'fix/stability-ux-330' && matrix.arch == 'amd64'
@@ -301,7 +322,7 @@ jobs:
           chmod u+x "$FORWARDMAX_TEST_GOST"
           export FORWARDX_TEST_GOST_BINARY="$FORWARDMAX_TEST_GOST"
           printf 'source=%s\n' "$GITHUB_SHA" > "$evidence/native.txt"
-          (cd agent && go test -v -count=1 ./httpsproxy && go test -v -count=1 -run 'Test(NativeGOSTMultiIngressIPv4|GostRealRuntimeAddAndPortConflictPreserveEstablishedConnections|MonitoringNativeGOST120Rules|LegacyForwarding|.*AuthProof|.*ManagementProxy)' .) |
+          (cd agent && go test -v -count=1 ./httpsproxy && go test -v -count=1 -run 'Test(NativeGOSTMultiIngressIPv4|GostRealRuntimeAddAndPortConflictPreserveEstablishedConnections|MonitoringNativeGOST120Rules|LegacyForwarding|.*AuthProof|.*ManagementProxy|ScheduleTCPingCollection|FinishTCPingCollection|RetainForcedTCPingRequest)' .) |
             tee -a "$evidence/native.txt"
           grep -F -- '--- PASS: TestNativeGOSTMultiIngressIPv4' "$evidence/native.txt"
           grep -F -- '--- PASS: TestGostRealRuntimeAddAndPortConflictPreserveEstablishedConnections' "$evidence/native.txt"
@@ -324,7 +345,7 @@ jobs:
           evidence="$RUNNER_TEMP/stability-$ARCH"
           pnpm install --frozen-lockfile
           pnpm exec tsc --noEmit --incremental false
-          node --import tsx --test server/{legacyForwarding,portEntryGroup,hostNetworkDiagnostics,httpsProxyPhase02,agentInstallScripts,agentDiscovery,monitoringLive}.test.ts client/src/help/manual.test.ts | tee "$evidence/panel-tests.txt"
+          node --import tsx --test server/{legacyForwarding,portEntryGroup,hostNetworkDiagnostics,httpsProxyPhase02,agentInstallScripts,agentDiscovery,monitoringLive,panelAgentCompatibility}.test.ts client/src/help/manual.test.ts | tee "$evidence/panel-tests.txt"
           if [[ -z "$(fc-list :lang=zh | sed -n '1p')" ]]; then
             sudo apt-get update --error-on=any
             sudo apt-get install -y --no-install-recommends fonts-noto-cjk
@@ -846,8 +867,12 @@ jobs:
           retention-days: 30
 
   database-stability:
-    if: github.ref_name == 'fix/targeted-rollback-stability'
+    if: github.ref_name == 'fix/targeted-rollback-stability' || (github.ref_name == 'fix/stability-ux-330' && github.event_name == 'workflow_dispatch' && inputs.publish)
     uses: ./.github/workflows/monitoring-database.yml
+
+  bandwidth-stability:
+    if: github.ref_name == 'fix/stability-ux-330' && github.event_name == 'workflow_dispatch' && inputs.publish
+    uses: ./.github/workflows/bandwidth-accuracy.yml
 
   publish:
     if: >-
@@ -861,11 +886,12 @@ jobs:
       (github.event_name == 'push' && github.ref_name == 'release/simplified-operations' && needs.simplified-operations.result == 'success' && needs.panel-help.result == 'success') ||
       (github.event_name == 'push' && (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') && needs.https-proxy-phase01.result == 'success' && (github.ref_name != 'release/final-stabilization' || needs.simplified-operations.result == 'success')) ||
       (github.event_name == 'push' && github.ref_name == 'fix/targeted-rollback-stability' && needs.database-stability.result == 'success' && needs.https-proxy-phase01.result == 'success' && needs.simplified-operations.result == 'success') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == 'fix/stability-ux-330' && needs.database-stability.result == 'success' && needs.bandwidth-stability.result == 'success') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name != 'fix/targeted-rollback-stability' && github.ref_name != 'fix/stability-ux-330' && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization') ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))
-    needs: [container, compatibility, phase031, phase06-checks, phase06-artifacts, phase06-l3, production-exit-checks, panel-help, simplified-operations, https-proxy-phase01, database-stability]
+    needs: [container, compatibility, phase031, phase06-checks, phase06-artifacts, phase06-l3, production-exit-checks, panel-help, simplified-operations, https-proxy-phase01, database-stability, bandwidth-stability]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -882,6 +908,7 @@ jobs:
           persist-credentials: false
 
       - name: Require human release clearance after Phase 06 qualification
+        if: github.ref_name != 'fix/stability-ux-330'
         run: |
           if [[ -e deploy/phase06-release-hold && "$GITHUB_REF" != refs/heads/feature/phase-06-delivery && "$GITHUB_REF" != refs/heads/release/production-exit && "$GITHUB_REF" != refs/heads/release/panel-help && "$GITHUB_REF" != refs/heads/release/simplified-operations && "$GITHUB_REF" != refs/heads/feature/https-proxy-phase01 && "$GITHUB_REF" != refs/heads/feature/https-proxy-v2rayn && "$GITHUB_REF" != refs/heads/feature/https-proxy-phase02 && "$GITHUB_REF" != refs/heads/release/final-stabilization && "$GITHUB_REF" != refs/heads/fix/targeted-rollback-stability ]]; then
             cat deploy/phase06-release-hold >&2
@@ -971,10 +998,39 @@ jobs:
           path: ${{ runner.temp }}/https-proxy-phase01
 
       - uses: actions/download-artifact@v4
-        if: github.ref_name == 'fix/targeted-rollback-stability'
+        if: github.ref_name == 'fix/targeted-rollback-stability' || github.ref_name == 'fix/stability-ux-330'
         with:
           pattern: stability-*
           path: ${{ runner.temp }}/stability
+
+      - uses: actions/download-artifact@v4
+        if: github.ref_name == 'fix/stability-ux-330'
+        with:
+          name: monitoring-comparison
+          path: ${{ runner.temp }}/monitoring-comparison
+
+      - uses: actions/download-artifact@v4
+        if: github.ref_name == 'fix/stability-ux-330'
+        with:
+          name: bandwidth-accuracy
+          path: ${{ runner.temp }}/bandwidth-accuracy
+
+      - name: Verify v2.3.330 candidate evidence for the selected source
+        if: github.ref_name == 'fix/stability-ux-330'
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$(node -p 'require("./package.json").version')" == 2.3.330 ]]
+          evidence="$RUNNER_TEMP/monitoring-comparison"
+          grep -Fx "$GITHUB_SHA" "$evidence/source.txt"
+          grep -Fx "$GITHUB_SHA" "$RUNNER_TEMP/bandwidth-accuracy/source.txt"
+          jq -es 'any(.[]; .kind == "bandwidth-resources" and .rules == 120 and .streams == 24 and .interruptedTCP == 0 and .probeCounters.forcedRoundsWhilePending == 0)' "$evidence/candidate.jsonl"
+          jq -es 'any(.[]; .kind == "mixed-agent-compatible" and .agent == "2.2.230")' "$evidence/mixed-agent.jsonl"
+          for arch in amd64 arm64; do
+            native="$RUNNER_TEMP/stability/stability-$arch/native.txt"
+            grep -Fx "source=$GITHUB_SHA" "$native"
+            grep -F -- '--- PASS: TestNativeGOSTMultiIngressIPv4' "$native"
+            grep -F -- '--- PASS: TestScheduleTCPingCollectionDefersLocalRuleScanWhileActionsPending' "$native"
+          done
 
       - name: Verify exact-source retirement and transparent forwarding evidence
         if: github.ref_name == 'fix/targeted-rollback-stability'
@@ -1043,7 +1099,7 @@ jobs:
           printf 'Source commit: `%s`\n\nDeployment reference: `%s`\n' "$GITHUB_SHA" "$ref" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Prepare verified release assets and corresponding source
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == 'fix/stability-ux-330') || github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
@@ -1140,6 +1196,19 @@ jobs:
               cp "$RUNNER_TEMP/native-operations/native-operations.jsonl" "$assets/"
               cp scripts/panel-release-upgrade.sh "$assets/"
               ;;
+            "fix/stability-ux-330")
+              input="$RUNNER_TEMP/stability/stability-amd64"
+              grep -F 'PASS: multi-ingress host, scoped rules, alias clipboard' "$input/browser.txt"
+              cp "$input"/{browser.txt,panel-tests.txt,multi-ingress-host.png,scoped-port-rules.png,help-https-proxy.png,help-iepl.png,settings-geolocation.png} "$assets/"
+              for arch in amd64 arm64; do
+                for evidence in native fxp network-diagnostics; do
+                  cp "$RUNNER_TEMP/stability/stability-$arch/$evidence.txt" "$assets/$arch-$evidence.txt"
+                done
+              done
+              cp "$RUNNER_TEMP/monitoring-comparison/"{candidate,mixed-agent}.jsonl "$assets/"
+              cp "$RUNNER_TEMP/bandwidth-accuracy/comparison.jsonl" "$assets/bandwidth-accuracy.jsonl"
+              cp scripts/panel-release-upgrade.sh "$assets/"
+              ;;
             "release/autonomy-$version") ;;
             *) exit 1 ;;
           esac
@@ -1167,14 +1236,14 @@ jobs:
           (cd "$assets"; sha256sum -- * > SHA256SUMS)
 
       - name: Attest the release checksum manifest
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == 'fix/stability-ux-330') || github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         continue-on-error: true
         with:
           subject-path: ${{ runner.temp }}/release-assets/SHA256SUMS
 
       - name: Publish verified release
-        if: github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
+        if: (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == 'fix/stability-ux-330') || github.event_name == 'push' && (github.ref_name == 'feature/phase-06-delivery' || github.ref_name == 'release/production-exit' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization' || github.ref_name == 'fix/targeted-rollback-stability') || startsWith(github.ref, 'refs/heads/release/autonomy-') || (startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')))
         env:
           GH_TOKEN: ${{ github.token }}
           DEPLOYMENT_IMAGE: ${{ steps.index.outputs.image }}
@@ -1200,6 +1269,9 @@ jobs:
             release_tag="v$version-https-platform-rc.${GITHUB_SHA:0:8}"
           elif [[ "$GITHUB_REF" == refs/heads/release/final-stabilization ]]; then
             release_tag="v$version-final-rc.${GITHUB_SHA:0:8}"
+          elif [[ "$GITHUB_REF" == refs/heads/fix/stability-ux-330 ]]; then
+            [[ "$version" == 2.3.330 ]]
+            release_tag="v$version-stability-rc.${GITHUB_SHA:0:8}"
           elif [[ "$GITHUB_REF" == refs/heads/fix/targeted-rollback-stability ]]; then
             release_tag="v$version-stability-rc.${GITHUB_SHA:0:8}"
           fi
@@ -1215,6 +1287,9 @@ jobs:
           fi
           if [[ "$GITHUB_REF" == refs/heads/release/panel-help ]]; then
             [[ "$channel" == test && -s "$assets/help-review.txt" ]]
+          fi
+          if [[ "$GITHUB_REF_NAME" == fix/stability-ux-330 ]]; then
+            [[ "$channel" == test && -s "$assets/mixed-agent.jsonl" && -s "$assets/bandwidth-accuracy.jsonl" ]]
           fi
           if [[ "$channel" == test ]]; then flags+=(--prerelease --latest=false); fi
           if actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$release_tag" --jq '.object | select(.type == "commit").sha' 2>/dev/null)"; then

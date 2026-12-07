@@ -10,6 +10,7 @@ import { setTimeout as wait } from "node:timers/promises";
 const base = "http://127.0.0.1:3000";
 const compareResources = process.env.FORWARDMAX_MONITORING_COMPARE === "1";
 const compareAtScale = compareResources && process.env.FORWARDMAX_MONITORING_COMPARE_SCALE === "1";
+const expectedAgentVersion = process.env.FORWARDMAX_MONITORING_EXPECT_AGENT_VERSION;
 const monitoringEvidenceFile = "/tmp/forwardmax-monitoring-evidence.json";
 const cpuClock = compareResources ? Number(execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).trim()) : 0;
 const arch = process.arch === "x64" ? "amd64" : "arm64";
@@ -175,6 +176,7 @@ try {
     assert.ok(host, "Agent not reported online");
     return host;
   });
+  if (expectedAgentVersion) assert.equal(host.version, expectedAgentVersion);
   await post("monitoring.capacity", {
     hostId: host.id, config: {
       ratedIn: 50, ratedOut: 50, limitIn: 49, limitOut: 49, reserve: 5, interface: "lo", roles: ["entry"], warning: 70, critical: 90,
@@ -301,7 +303,7 @@ try {
     assert.ok(maxTcpSessions > 0, "GOST active TCP sessions must be attributed to the sampled rule");
     assert.ok(received > 0 && !socket.destroyed, "the same TCP connection must survive sampling and the rate change");
     console.log(JSON.stringify({ baseline, peak, burst, warningAfterMs: warningDelay, burstAfterMs: updateDelay, received, maxTcpSessions, measurements }));
-    if (!compareResources && process.env.FORWARDMAX_MONITORING_SCREENSHOT !== "1") {
+    if (!compareResources && !expectedAgentVersion && process.env.FORWARDMAX_MONITORING_SCREENSHOT !== "1") {
       await post("auth.logout", {});
       cookie = "";
       rateMbps = 7;
@@ -318,6 +320,13 @@ try {
         Number(event.createdAt) >= secondStarted), "a new burst must be persisted after logout");
       assert.ok(received > before && !socket.destroyed, "the original stream continues while logged out");
       console.log(JSON.stringify({ continuouslyForwardedBytes: received - before, postLogoutBurst: true }));
+    }
+    if (expectedAgentVersion) {
+      const hostView = await get("monitoring.snapshot", { view: "hosts", hostId: host.id });
+      const measuredHost = hostView.hosts.find(row => row.id === host.id);
+      assert.equal(measuredHost?.version, expectedAgentVersion);
+      assert.equal(measuredHost?.status, "fresh");
+      console.log(JSON.stringify({ kind: "mixed-agent-compatible", agent: expectedAgentVersion, measuredMbps: baseline }));
     }
     if (process.env.FORWARDMAX_VERIFY_DISCONNECT === "1") {
       assert.equal(process.env.FORWARDMAX_REQUIRE_LIMITS, "1", "fault injection belongs only in the constrained fixture");

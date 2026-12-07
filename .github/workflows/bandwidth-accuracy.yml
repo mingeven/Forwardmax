@@ -10,6 +10,7 @@ on:
       - "scripts/verify-bandwidth-capture.mjs"
       - ".github/workflows/bandwidth-accuracy.yml"
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
