@@ -308,7 +308,7 @@ try {
       if (compareResources) {
         const milliseconds = after.monitorWire.sampledAt - beforeFootprint.monitorWire.sampledAt;
         assert.ok(cpuClock > 0 && milliseconds > 15_000);
-        assert.equal(after.monitorWire.pid, beforeFootprint.monitorWire.pid);
+        assert.equal(after.monitorWire.pid, beforeFootprint.monitorWire.pid, "the measured Agent must retain its process identity");
         const elapsed = performance.now() - started;
         const stats = name => ({
           singleCorePercent: (after[name].cpuTicks - beforeFootprint[name].cpuTicks) / cpuClock * 100_000 / elapsed,
@@ -316,11 +316,13 @@ try {
         });
         const kbps = key => (after.monitorWire[key] - beforeFootprint.monitorWire[key]) * 8 / milliseconds;
         const rtts = measurements.map(row => row.ingressRttMs).filter(Number.isFinite).sort((a, b) => a - b);
-        const backgroundMbps = backgroundReceived.map(bytes => bytes * 8 / elapsed / 1_000);
+        // TCPing also connects to the shared target. Its empty connections do
+        // not represent load streams and must not enter the throughput check.
+        const backgroundMbps = backgroundReceived.filter(bytes => bytes > 0).map(bytes => bytes * 8 / elapsed / 1_000);
         const interruptedTCP = [socket, ...backgroundSockets].filter(connection => connection.destroyed).length;
-        assert.equal(interruptedTCP, 0);
+        assert.equal(interruptedTCP, 0, `the load fixture had ${interruptedTCP} interrupted TCP connections`);
         if (compareAtScale) {
-          assert.equal(backgroundMbps.length, 23);
+          assert.equal(backgroundMbps.length, 23, `expected 23 streams with application payload across ${backgroundReceived.length} accepted connections`);
           assert.ok(backgroundMbps.every(mbps => mbps >= 6.3 && mbps <= 7.7), `load stream rates ${backgroundMbps}`);
         }
         console.log(JSON.stringify({
@@ -329,6 +331,7 @@ try {
           presenceBodyKbps: kbps("presenceBodyBytes"), monitoringBodyKbps: kbps("monitorBodyBytes"),
           sqliteBefore: beforeFootprint.sqliteBytes, sqliteAfter: after.sqliteBytes, sqliteChangeNotifications: sqliteChanges,
           transferMbps: received * 8 / elapsed / 1_000, backgroundTransferMbps: backgroundMbps.reduce((sum, value) => sum + value, 0),
+          backgroundProbeConnections: backgroundReceived.length - backgroundMbps.length,
           elapsedMs: elapsed, ingressRttSamples: rtts.length, ingressRttP95Ms: rtts.at(Math.ceil(rtts.length * .95) - 1) ?? null,
           interruptedTCP,
         }));
