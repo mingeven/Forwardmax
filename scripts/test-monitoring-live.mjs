@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import { setTimeout as wait } from "node:timers/promises";
@@ -8,6 +8,9 @@ import { setTimeout as wait } from "node:timers/promises";
 // Run inside a disposable image against an empty SQLite database. Data plane
 // and control plane stay on IPv4 loopback. No external targets are contacted.
 const base = "http://127.0.0.1:3000";
+const compareResources = process.env.FORWARDMAX_MONITORING_COMPARE === "1";
+const monitoringEvidenceFile = "/tmp/forwardmax-monitoring-evidence.json";
+const cpuClock = compareResources ? Number(execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).trim()) : 0;
 const arch = process.arch === "x64" ? "amd64" : "arm64";
 const agentBinary = process.env.FORWARDMAX_MONITORING_TEST_AGENT || `/app/dist/agent/forwardx-agent-linux-${arch}`;
 if (process.env.FORWARDMAX_REQUIRE_LIMITS === "1") {
@@ -15,6 +18,7 @@ if (process.env.FORWARDMAX_REQUIRE_LIMITS === "1") {
   const memory = Number(fs.readFileSync("/sys/fs/cgroup/memory.max", "utf8").trim());
   assert.equal(quota / period, 2, "effective cgroup CPU quota");
   assert.equal(memory, 1024 ** 3, "effective cgroup memory limit");
+  if (compareResources) assert.equal(fs.readFileSync("/sys/fs/cgroup/memory.swap.max", "utf8").trim(), "0");
   console.log(JSON.stringify({ cgroupCPU: quota / period, cgroupMemory: memory }));
 }
 let cookie = "";
@@ -57,6 +61,11 @@ function fixturePanelPid() {
 }
 
 function fixtureFootprint() {
+  const inventory = pid => {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(/\s+/);
+    return { cpuTicks: Number(fields[11]) + Number(fields[12]), rssKiB: memory(pid) };
+  };
   const memory = pid => Number(fs.readFileSync(`/proc/${pid}/status`, "utf8").match(/^VmRSS:\s+(\d+) kB$/m)?.[1]);
   const sqliteBytes = Object.fromEntries(["", "-wal", "-shm"].map(suffix => {
     const name = "forwardx.db" + suffix;
@@ -70,7 +79,12 @@ function fixtureFootprint() {
   const peakPath = "/sys/fs/cgroup/memory.peak";
   return { sqliteBytes, cpuUsageMicroseconds: Number(usage[1]), loopbackRXBytes: Number(loopback.split(":")[1].trim().split(/\s+/)[0]),
     cgroupMemoryPeak: fs.existsSync(peakPath) ? Number(fs.readFileSync(peakPath, "utf8").trim()) : null,
-    panelRSSKiB: memory(fixturePanelPid()), agentRSSKiB: memory(agent.pid) };
+    panelRSSKiB: memory(fixturePanelPid()), agentRSSKiB: memory(agent.pid),
+    ...(compareResources ? {
+      panel: inventory(fixturePanelPid()), agent: inventory(agent.pid),
+      monitorWire: JSON.parse(fs.readFileSync(monitoringEvidenceFile, "utf8")),
+    } : {}),
+  };
 }
 
 await retry(() => get("setup.status"));
@@ -97,7 +111,10 @@ if (!fs.existsSync("/usr/local/bin/forwardx-runtime")) {
 const logfile = fs.openSync("/tmp/forwardmax-monitoring-agent.log", "w", 0o600);
 let agent;
 const startAgent = () => {
-  agent = spawn(agentBinary, ["-config", "/tmp/forwardmax-monitoring-agent.json"], { stdio: ["ignore", logfile, logfile] });
+  agent = spawn(agentBinary, ["-config", "/tmp/forwardmax-monitoring-agent.json"], {
+    stdio: ["ignore", logfile, logfile],
+    ...(compareResources && { env: { ...process.env, FORWARDMAX_MONITORING_EVIDENCE_FILE: monitoringEvidenceFile } }),
+  });
 };
 startAgent();
 const targetPort = 49192;
@@ -140,7 +157,7 @@ try {
     connection.once("error", reject);
   }));
   socket.on("error", () => {});
-  const beforeFootprint = process.env.FORWARDMAX_VERIFY_DISCONNECT === "1" ? fixtureFootprint() : null;
+  const beforeFootprint = compareResources || process.env.FORWARDMAX_VERIFY_DISCONNECT === "1" ? fixtureFootprint() : null;
   const chunk = Buffer.alloc(8192, 65);
   let rateMbps = 7;
   let expectedBytes = 0, sent = 0, last = performance.now();
@@ -183,7 +200,8 @@ try {
         maxTcpSessions = Math.max(maxTcpSessions, current.currentTCP ?? 0);
         const elapsed = readAt - started;
         measurements.push({ targetMbps: rateMbps, elapsedMs: Math.round(elapsed),
-          sampleAgeMs: snapshot.at - current.at, referenceMbps: Number(reference.toFixed(3)), rx: current.rx, tx: current.tx });
+          sampleAgeMs: snapshot.at - current.at, referenceMbps: Number(reference.toFixed(3)), rx: current.rx, tx: current.tx,
+          ingressRttMs: current.clientTCP?.rttMs ?? null });
         if (elapsed > 7000 && elapsed < phases[0] - 600) baseline = current.rx;
         if (period === 1 && elapsed >= phases[0] + 4500) peak = Math.max(peak, current.rx);
         if (period === 1 && current.warning?.onset === "growth") warningDelay ??= Math.round(elapsed - phases[0]);
@@ -199,7 +217,7 @@ try {
     assert.ok(maxTcpSessions > 0, "GOST active TCP sessions must be attributed to the sampled rule");
     assert.ok(received > 0 && !socket.destroyed, "the same TCP connection must survive sampling and the rate change");
     console.log(JSON.stringify({ baseline, peak, burst, warningAfterMs: warningDelay, burstAfterMs: updateDelay, received, maxTcpSessions, measurements }));
-    if (process.env.FORWARDMAX_MONITORING_SCREENSHOT !== "1") {
+    if (!compareResources && process.env.FORWARDMAX_MONITORING_SCREENSHOT !== "1") {
       await post("auth.logout", {});
       cookie = "";
       rateMbps = 7;
@@ -250,6 +268,25 @@ try {
     }
     if (beforeFootprint) {
       const after = fixtureFootprint();
+      if (compareResources) {
+        const milliseconds = after.monitorWire.sampledAt - beforeFootprint.monitorWire.sampledAt;
+        assert.ok(cpuClock > 0 && milliseconds > 15_000);
+        assert.equal(after.monitorWire.pid, beforeFootprint.monitorWire.pid);
+        const elapsed = performance.now() - started;
+        const stats = name => ({
+          singleCorePercent: (after[name].cpuTicks - beforeFootprint[name].cpuTicks) / cpuClock * 100_000 / elapsed,
+          startRSSKiB: beforeFootprint[name].rssKiB, endRSSKiB: after[name].rssKiB,
+        });
+        const kbps = key => (after.monitorWire[key] - beforeFootprint.monitorWire[key]) * 8 / milliseconds;
+        const rtts = measurements.map(row => row.ingressRttMs).filter(Number.isFinite).sort((a, b) => a - b);
+        console.log(JSON.stringify({
+          kind: "bandwidth-resources", panel: stats("panel"), agent: stats("agent"),
+          presenceBodyKbps: kbps("presenceBodyBytes"), monitoringBodyKbps: kbps("monitorBodyBytes"),
+          sqliteBefore: beforeFootprint.sqliteBytes, sqliteAfter: after.sqliteBytes, transferMbps: received * 8 / elapsed / 1_000,
+          elapsedMs: elapsed, ingressRttSamples: rtts.length, ingressRttP95Ms: rtts.at(Math.ceil(rtts.length * .95) - 1) ?? null,
+          interruptedTCP: Number(socket.destroyed),
+        }));
+      }
       console.log(JSON.stringify({
         footprint: { before: beforeFootprint, after,
           cpuMicroseconds: after.cpuUsageMicroseconds - beforeFootprint.cpuUsageMicroseconds,

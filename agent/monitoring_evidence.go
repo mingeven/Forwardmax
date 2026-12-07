@@ -27,7 +27,7 @@ var monitoringWrites struct {
 func traceMonitoringWrite(req *http.Request, payload any, bodyBytes int) *http.Request {
 	fields, _ := payload.(map[string]any)
 	monitorBytes := 0
-	for _, name := range [...]string{"monitoringGzip", "monitoringSample"} {
+	for _, name := range [...]string{"monitoringGzip", "monitoringSample", "hostInterfaceSamples"} {
 		if value, ok := fields[name]; ok {
 			if raw, err := json.Marshal(value); err == nil {
 				// Quotes, colon and one comma surround the exact JSON value.

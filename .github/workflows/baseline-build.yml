@@ -213,6 +213,39 @@ jobs:
           path: ${{ runner.temp }}/monitoring-live-${{ matrix.arch }}.jsonl
           if-no-files-found: ignore
 
+      - name: Compare pinned baseline and candidate monitoring footprints
+        if: github.ref_name == 'fix/stability-ux-330' && matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/monitoring-comparison"
+          mkdir "$evidence"
+          baseline=ghcr.io/mingeven/forwardmax@sha256:58dcbdef6b34cc98cfff3ace02b6774ecec30376aaa114998000a11e63d36916
+          docker pull "$baseline"
+          for version in baseline candidate; do
+            if [[ "$version" == baseline ]]; then image="$baseline"; else image=forwardmax:ci; fi
+            instance="$(docker run -d --network none --memory 1g --memory-swap 1g --cpus 2 -e DATABASE_TYPE=sqlite "$image")"
+            trap 'docker rm -fv "$instance" >/dev/null 2>&1 || true' EXIT
+            if ! docker exec -i -e FORWARDMAX_MONITORING_FAST=1 -e FORWARDMAX_REQUIRE_LIMITS=1 \
+              -e FORWARDMAX_MONITORING_COMPARE=1 "$instance" node --input-type=module - < scripts/test-monitoring-live.mjs |
+              tee "$evidence/$version.jsonl"; then
+              docker logs --tail 25 "$instance" >&2
+              exit 1
+            fi
+            docker rm -fv "$instance" >/dev/null
+            trap - EXIT
+          done
+          jq -s 'map(select(.kind == "bandwidth-resources")) | select(length == 2)' "$evidence/"{baseline,candidate}.jsonl > "$evidence/summary.json"
+          printf '%s\n' "$GITHUB_SHA" > "$evidence/source.txt"
+          printf 'Actual footprint changes (baseline, candidate)\n' >> "$GITHUB_STEP_SUMMARY"
+          jq -c '.[]' "$evidence/summary.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always() && github.ref_name == 'fix/stability-ux-330' && matrix.arch == 'amd64'
+        with:
+          name: monitoring-comparison
+          path: ${{ runner.temp }}/monitoring-comparison
+          if-no-files-found: ignore
+
       - name: Verify shared proxy and Compose isolation
         if: github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization'
         run: bash scripts/test-lab-shared-compose.sh forwardmax:ci
