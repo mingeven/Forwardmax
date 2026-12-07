@@ -290,31 +290,34 @@ def qualify_port_engine_boot(admin):
     assert not failures, f"Guest direct-port failures: {failures}"
 
 with contextlib.ExitStack() as stack:
-    sink = stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 31129), Echo))
-    sink.daemon_threads = True
-    threading.Thread(target=sink.serve_forever, daemon=True).start()
-    stack.callback(sink.shutdown)
-    fxp = work / "forwardx-fxp"
-    for role, config in {
-        "healthy-exit": {"role":"exit","tunnelId":98,"key":"healthy-fixture","protocol":"tcp","listenHost":"127.0.0.1","listenPort":17728},
-        "healthy-entry": {"role":"entry","tunnelId":98,"ruleId":40,"key":"healthy-fixture","protocol":"tcp","listenHost":"127.0.0.1","listenPort":20128,
-            "exitHost":"127.0.0.1","exitPort":17728,"targetIp":"127.0.0.1","targetPort":31129},
-    }.items():
-        config_path = work / (role + ".json")
-        config_path.write_text(json.dumps(config))
-        spawn([str(fxp), "-config", str(config_path)], role, stack)
-    healthy = stack.enter_context(wait(lambda: connect(20128), 20))
-    for role in guests:
+    roles = ("panel", "entry") if port_engine_guest else tuple(guests)
+    if not port_engine_guest:
+        sink = stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 31129), Echo))
+        sink.daemon_threads = True
+        threading.Thread(target=sink.serve_forever, daemon=True).start()
+        stack.callback(sink.shutdown)
+        fxp = work / "forwardx-fxp"
+        for role, config in {
+            "healthy-exit": {"role":"exit","tunnelId":98,"key":"healthy-fixture","protocol":"tcp","listenHost":"127.0.0.1","listenPort":17728},
+            "healthy-entry": {"role":"entry","tunnelId":98,"ruleId":40,"key":"healthy-fixture","protocol":"tcp","listenHost":"127.0.0.1","listenPort":20128,
+                "exitHost":"127.0.0.1","exitPort":17728,"targetIp":"127.0.0.1","targetPort":31129},
+        }.items():
+            config_path = work / (role + ".json")
+            config_path.write_text(json.dumps(config))
+            spawn([str(fxp), "-config", str(config_path)], role, stack)
+        healthy = stack.enter_context(wait(lambda: connect(20128), 20))
+    for role in roles:
         check_stage = "start-" + role
         startup(role, stack)
-    for role in guests:
+    for role in roles:
         check_stage = "ready-" + role
         record("guest-start", role=role, bootId=wait(lambda: ready(role), 400))
-    for role in ("entry", "exit"):
-        check_stage = "initial-fxp-" + role
-        wait_runtime(role)
-    check_stage = "initial-forwarding"
-    wait(lambda: connect(20125).close())
+    if not port_engine_guest:
+        for role in ("entry", "exit"):
+            check_stage = "initial-fxp-" + role
+            wait_runtime(role)
+        check_stage = "initial-forwarding"
+        wait(lambda: connect(20125).close())
     check_stage = "initialize-panel"
     status = wait(lambda: rpc("setup.status"))
     if not status["databaseConfigured"]:
