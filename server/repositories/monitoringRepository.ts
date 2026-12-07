@@ -14,6 +14,8 @@ import { HOST_NETWORK_SAMPLE_MAX_AGE_MS, hostNetworkSampleAgeMs, hostNetworkSpee
 import { defaultMonitoringCapacity, evaluateMonitoringCapacity, monitoringCapacitySchema, type MonitoringCapacity, type monitoringBusinessInput } from "../../shared/monitoring";
 import type { z } from "zod";
 
+const kernelMonitoredForwardTypes = new Set(["iptables", "nftables", "realm", "socat", "nginx"]);
+
 const metadataCache = createQueryCache(4);
 const historyCache = createQueryCache({ maxEntries: 40, maxBytes: 4 * 1024 * 1024, sizeOf: value => Buffer.byteLength(JSON.stringify(value)) });
 const bool = (value: unknown) => value === true || value === 1 || value === "1";
@@ -194,7 +196,13 @@ function monitoredRules(data: Inventory, online: Set<number>) {
       const eligible = trafficAccountingHostIds(context.rule, context.tunnel, new Set(data.entries.get(Number(instance.tunnelId))),
         new Set(data.extraExits.get(Number(instance.tunnelId))));
       return [...eligible].filter(id => id > 0).map(hostId => {
-        const sample = monitoringLive.rule(hostId, instance.id);
+        const native = monitoringLive.rule(hostId, instance.id);
+        const usesKernel = kernelMonitoredForwardTypes.has(instance.forwardType);
+        const kernel = usesKernel ? monitoringLive.kernelRule(hostId, instance.id) : undefined;
+        const sample = kernel && native.status !== "fresh" && native.status !== "baseline"
+          ? { ...native, ...kernel, latest: kernel.latest && { ...kernel.latest, tcpPeers: undefined, currentTCP: undefined,
+            udpAssociations: undefined, errorsTotal: undefined, clientTCP: undefined, failures: undefined } }
+          : native;
         return { hostId, instanceId: instance.id, forwardType: instance.forwardType, sample };
       });
     });
@@ -212,7 +220,8 @@ function monitoredRules(data: Inventory, online: Set<number>) {
     const status = !bool(rule.isEnabled) ? "disabled" : rate ? "fresh"
       : carrying.length > 1 ? "ambiguous" : unique.length > 0 && unique.every(row => !online.has(row.hostId)) ? "offline"
       : unique.some(row => row.sample.status === "baseline") ? "baseline" : unique.some(row => row.sample.status === "stale") ? "stale"
-      : unique.length > 0 && unique.every(row => !["gost", "guard", "forwardx", "fxp"].includes(row.forwardType)) ? "unsupported"
+      : unique.length > 0 && unique.every(row => !["gost", "guard", "forwardx", "fxp"].includes(row.forwardType)
+        && !kernelMonitoredForwardTypes.has(row.forwardType)) ? "unsupported"
       : unique.length > 0 && unique.every(row => {
         const version = hosts.get(row.hostId)?.agentVersion;
         return /^2\.2\.(\d+)$/.test(String(version || "")) && Number(String(version).split(".").at(-1)) < 218;

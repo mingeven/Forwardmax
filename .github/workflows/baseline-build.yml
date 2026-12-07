@@ -22,6 +22,7 @@ on:
       - "release/final-stabilization"
       - "fix/targeted-rollback-stability"
       - "fix/stability-ux-330"
+      - "feature/restore-port-forward-engines"
       - "release/autonomy-*"
       - "release/phase-03-1-*"
       - "release/phase-04-*"
@@ -887,7 +888,7 @@ jobs:
       (github.event_name == 'push' && (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization') && needs.https-proxy-phase01.result == 'success' && (github.ref_name != 'release/final-stabilization' || needs.simplified-operations.result == 'success')) ||
       (github.event_name == 'push' && github.ref_name == 'fix/targeted-rollback-stability' && needs.database-stability.result == 'success' && needs.https-proxy-phase01.result == 'success' && needs.simplified-operations.result == 'success') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == 'fix/stability-ux-330' && needs.database-stability.result == 'success' && needs.bandwidth-stability.result == 'success') ||
-      (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name != 'fix/targeted-rollback-stability' && github.ref_name != 'fix/stability-ux-330' && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name != 'fix/targeted-rollback-stability' && github.ref_name != 'fix/stability-ux-330' && github.ref_name != 'feature/restore-port-forward-engines' && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization') ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))

@@ -1,3 +1,4 @@
+import { AGENT_MANAGED_PORT_VERSION } from "../shared/versions";
 import { hasLegacyForwardingHost, legacyRetirementPresence } from "./legacyForwarding";
 import { recordHostNetworkDiagnostics } from "./hostNetworkDiagnostics";
 import { proxyAgentPresence } from "./httpsProxyService";
@@ -315,6 +316,7 @@ type NginxStreamServerOptions = {
   proto: "tcp" | "udp";
   upstream: string;
   loopbackOnly?: boolean;
+  ipv4Only?: boolean;
   sslServer?: {
     certPath: string;
     keyPath: string;
@@ -326,11 +328,11 @@ type NginxStreamServerOptions = {
 
 const nginxConfigQuote = (value: unknown) => String(value || "").replace(/\\/g, "\\\\").replace(/"/g, "\\\"");
 
-const nginxListenLine = (port: number, proto: "tcp" | "udp", loopbackOnly = false) => {
-  const parts = [`listen ${loopbackOnly ? "127.0.0.1" : "[::]"}:${port}`];
+const nginxListenLine = (port: number, proto: "tcp" | "udp", loopbackOnly = false, ipv4Only = false) => {
+  const parts = [`listen ${loopbackOnly ? "127.0.0.1" : ipv4Only ? "0.0.0.0" : "[::]"}:${port}`];
   if (proto === "udp") parts.push("udp", "reuseport");
   else parts.push("so_keepalive=60s:15s:4");
-  if (!loopbackOnly) parts.push("ipv6only=off");
+  if (!loopbackOnly && !ipv4Only) parts.push("ipv6only=off");
   return `${parts.join(" ")};`;
 };
 
@@ -340,7 +342,7 @@ export function buildNginxStreamServerBlock(options: NginxStreamServerOptions) {
     `    # ${nginxConfigQuote(options.name)}`,
     options.sslServer && options.proto === "tcp"
       ? `    listen ${options.loopbackOnly ? "127.0.0.1" : "[::]"}:${options.listenPort} ssl so_keepalive=60s:15s:4${options.loopbackOnly ? "" : " ipv6only=off"};`
-      : `    ${nginxListenLine(options.listenPort, options.proto, options.loopbackOnly)}`,
+      : `    ${nginxListenLine(options.listenPort, options.proto, options.loopbackOnly, options.ipv4Only)}`,
     "    proxy_connect_timeout 10s;",
     options.proto === "udp" ? "    proxy_timeout 2m;" : "    proxy_timeout 24h;",
   ];
@@ -2120,7 +2122,10 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
       "WantedBy=multi-user.target",
       "",
     ].join("\n");
-    const agentHostRules = rules as any[];
+    const agentHostRules = (rules as any[]).filter(rule =>
+      isAgentVersionAtLeast(effectiveAgentVersion, AGENT_MANAGED_PORT_VERSION)
+      || !runtimeBool(rule.ipv4Only) || !["iptables", "nftables"].includes(rule.forwardType),
+    );
     // DNS 预解析：将域名转换为 IP，缓存中比较检测变更
     const dnsChangedRuleIds = new Set<number>();
     const dnsPreviousIpByRuleId = new Map<number, string>();
@@ -2158,7 +2163,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
       } else if (rule.forwardType === "nftables") {
         cmds.push(...buildNftCleanupCmds(cleanupRule));
       } else {
-        cmds.push(...buildManagedPortCleanupCmds(Number(port), rule.protocol));
+        cmds.push(...buildManagedPortCleanupCmds(Number(port), rule.protocol, rule));
       }
       if (rule.forwardType === "iptables") cmds.push(...buildCountingCleanupCmds(port));
       return cmds;
@@ -4257,6 +4262,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
             proto,
             upstream,
             loopbackOnly: useRuleGuard,
+            ipv4Only: runtimeBool(rule.ipv4Only),
           });
         }
         countingCmds.push(...buildCountingChainCmds(rule.sourcePort, rule.targetIp, rule.targetPort, rule.protocol));
@@ -4476,6 +4482,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
           ruleId: rule.id,
           op: "remove",
           forwardType: rule.forwardType,
+          ...(runtimeBool(rule.ipv4Only) ? { managedIPv4Port: true } : {}),
           sourcePort: rule.sourcePort,
           targetIp: rule.targetIp,
           targetPort: rule.targetPort,
@@ -4487,13 +4494,14 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
         const cmds = [
           ...buildIptablesTransitionCleanupCmds(rule),
           ...buildNftCleanupCmds(rule, { removeStateFiles: false, cleanupConntrack: true }),
-          ...buildManagedPortCleanupCmds(Number(rule.sourcePort), rule.protocol),
+          ...buildManagedPortCleanupCmds(Number(rule.sourcePort), rule.protocol, rule),
         ];
         cmds.push(...buildAccessLimitCleanupCmds(rule.sourcePort, accessScopeForRule(rule)));
         return {
           ruleId: rule.id,
           op: "remove",
           forwardType: rule.forwardType,
+          ...(runtimeBool(rule.ipv4Only) ? { managedIPv4Port: true } : {}),
           sourcePort: rule.sourcePort,
           targetIp: rule.targetIp,
           targetPort: rule.targetPort,
@@ -4607,7 +4615,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
           protocol: rule.protocol,
           commands: [
             ...buildKernelForwardTransitionCleanupCmds(rule),
-            ...buildManagedPortCleanupCmds(rule.sourcePort, rule.protocol),
+            ...buildManagedPortCleanupCmds(rule.sourcePort, rule.protocol, rule),
             ...cleanupGuardBackendCmds(rule),
           ],
           fxp: tunnel && isForwardXTunnel(tunnel) ? {
@@ -5243,7 +5251,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
             ...guardRateLimitForRule(rule),
           });
           const guardBaseCleanupCmds = [
-            ...buildManagedPortCleanupCmds(rule.sourcePort, rule.protocol),
+            ...buildManagedPortCleanupCmds(rule.sourcePort, rule.protocol, rule),
             ...buildIptablesForwardCleanupCmds(rule),
             ...buildNftCleanupCmds(rule),
           ];
@@ -5415,6 +5423,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
             ruleId: rule.id,
             op: "apply",
             forwardType: rule.forwardType,
+            ...(runtimeBool(rule.ipv4Only) ? { managedIPv4Port: true } : {}),
             sourcePort: rule.sourcePort,
             targetIp: rule.targetIp,
             targetPort: rule.targetPort,
@@ -5432,6 +5441,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
             ruleId: rule.id,
             op: "apply",
             forwardType: rule.forwardType,
+            ...(runtimeBool(rule.ipv4Only) ? { managedIPv4Port: true } : {}),
             sourcePort: rule.sourcePort,
             targetIp: rule.targetIp,
             targetPort: rule.targetPort,
@@ -5449,6 +5459,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
             "",
             "[network]",
             `use_udp = ${isForwardRuleProtocolUdpEnabled(rule.protocol) ? "true" : "false"}`,
+            ...(runtimeBool(rule.ipv4Only) ? [`no_tcp = ${normalizeForwardRuleProtocol(rule.protocol) === "udp"}`] : []),
             "tcp_timeout = 300",
             "udp_timeout = 30",
             "ipv6_only = false",
@@ -5458,7 +5469,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
             "accept_proxy_timeout = 5",
             "",
             "[[endpoints]]",
-            `listen = ${realmTomlString(`[::0]:${Number(rule.sourcePort) || 0}`)}`,
+            `listen = ${realmTomlString(`${runtimeBool(rule.ipv4Only) ? "0.0.0.0" : "[::0]"}:${Number(rule.sourcePort) || 0}`)}`,
             `remote = ${realmTomlString(realmRemote)}`,
             "",
           ].join("\n");
@@ -5509,11 +5520,14 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
             failover: actionFailover(rule, { listenPort: failoverProxyPort(rule), bindAddress: "127.0.0.1" }),
           });
         } else if (rule.forwardType === "socat") {
+          const ipv4Only = runtimeBool(rule.ipv4Only);
+          const socatFamily = ipv4Only ? 4 : 6;
+          const socatListenOptions = ipv4Only ? "" : ",ipv6only=0";
           // socat 转发：用户态进程，通过 systemd 管理
           const socatPreCmds: string[] = [
             ...buildKernelForwardTransitionCleanupCmds(rule),
             ...cleanupGuardBackendCmds(rule),
-            `command -v socat >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq socat || yum install -y -q socat || dnf install -y -q socat || zypper -n install socat || apk add --no-cache socat || pacman -Sy --noconfirm socat; } 2>/dev/null`,
+            ipv4Only ? `command -v socat >/dev/null 2>&1 || { echo "Install socat with sudo fwxm agent tools install socat"; exit 1; }` : `command -v socat >/dev/null 2>&1 || { apt-get update -qq && apt-get install -y -qq socat || yum install -y -q socat || dnf install -y -q socat || zypper -n install socat || apk add --no-cache socat || pacman -Sy --noconfirm socat; } 2>/dev/null`,
           ];
           const socatPostCmds: string[] = [];
 
@@ -5532,7 +5546,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
               "",
               "[Service]",
               "Type=simple",
-              `ExecStart=/usr/bin/socat TCP6-LISTEN:${rule.sourcePort},fork,reuseaddr,backlog=128,ipv6only=0 ${socatDialEndpoint("TCP", processTarget(rule), rule.targetPort)}`,
+              `ExecStart=/usr/bin/socat TCP${socatFamily}-LISTEN:${rule.sourcePort},fork,reuseaddr,backlog=128${socatListenOptions} ${socatDialEndpoint("TCP", processTarget(rule), rule.targetPort)}`,
               "Restart=always",
               "RestartSec=5",
               "LimitNOFILE=65535",
@@ -5548,7 +5562,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
               "",
               "[Service]",
               "Type=simple",
-              `ExecStart=/usr/bin/socat UDP6-LISTEN:${rule.sourcePort},fork,reuseaddr,ipv6only=0 ${socatDialEndpoint("UDP", processTarget(rule), rule.targetPort)}`,
+              `ExecStart=/usr/bin/socat UDP${socatFamily}-LISTEN:${rule.sourcePort},fork,reuseaddr${socatListenOptions} ${socatDialEndpoint("UDP", processTarget(rule), rule.targetPort)}`,
               "Restart=always",
               "RestartSec=5",
               "LimitNOFILE=65535",
@@ -5579,8 +5593,8 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
             });
           } else {
             const protoUpper = normalizeForwardRuleProtocol(rule.protocol) === "udp" ? "UDP" : "TCP";
-            const listenProto = protoUpper === "UDP" ? "UDP6" : "TCP6";
-            const socatCmd = `/usr/bin/socat ${listenProto}-LISTEN:${rule.sourcePort},fork,reuseaddr,${protoUpper === "TCP" ? "backlog=128," : ""}ipv6only=0 ${socatDialEndpoint(protoUpper, processTarget(rule), rule.targetPort)}`;
+            const listenProto = `${protoUpper}${socatFamily}`;
+            const socatCmd = `/usr/bin/socat ${listenProto}-LISTEN:${rule.sourcePort},fork,reuseaddr${protoUpper === "TCP" ? ",backlog=128" : ""}${socatListenOptions} ${socatDialEndpoint(protoUpper, processTarget(rule), rule.targetPort)}`;
             const singleSvcName = socatServiceNameForPort(rule.sourcePort, rule.protocol);
             const unit = [
               "[Unit]",
@@ -5737,7 +5751,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
               networkInterface: hostInterface,
               commands: (!runtimeBool(rule.isRunning) || shouldRefreshForwardXEntryRule || shouldRepairLocalRule) ? [
                 ...buildKernelForwardTransitionCleanupCmds(rule),
-                ...buildManagedPortCleanupCmds(rule.sourcePort, rule.protocol),
+                ...buildManagedPortCleanupCmds(rule.sourcePort, rule.protocol, rule),
                 ...buildCountingChainCmds(rule.sourcePort, rule.targetIp, rule.targetPort, rule.protocol, "forwardx"),
               ] : [],
               fxp: fxpSpec,
@@ -5888,7 +5902,7 @@ agentRouter.post("/api/agent/heartbeat", async (req: Request, res: Response) => 
             : "";
           const removeCmds: string[] = [
             ...buildKernelForwardTransitionCleanupCmds(rule),
-            ...buildManagedPortCleanupCmds(rule.sourcePort, rule.protocol),
+            ...buildManagedPortCleanupCmds(rule.sourcePort, rule.protocol, rule),
             ...cleanupGuardBackendCmds(rule),
           ];
           actions.push({

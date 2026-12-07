@@ -143,3 +143,21 @@ func BenchmarkMonitoringActivityWithLiveRules(b *testing.B) {
 		}
 	}
 }
+
+func TestKernelMonitoringRejectsIncompleteOrUnattributedCounters(t *testing.T) {
+	state := localRuleState{RuleID: 47, Port: "5000", TargetIP: "192.0.2.1", TargetPort: 443, Protocol: "tcp", ForwardType: "nftables"}
+	bytes := trafficCounters{In: 1234, Out: 5678}
+	diagnostics := trafficDiagnosticsSnapshot{nftMarkers: map[int]bool{47: true}}
+	if _, ok := kernelMonitoringRule(state, bytes, "native-nft-v1", diagnostics); ok {
+		t.Fatal("a rule marker without two counters must not publish bandwidth")
+	}
+	diagnostics.nftBothDirections = map[int]bool{47: true}
+	row, ok := kernelMonitoringRule(state, bytes, "native-nft-v1", diagnostics)
+	if !ok || row.RX != 1234 || row.TX != 5678 || row.CurrentTCP != nil || row.UDPAssociations != nil {
+		t.Fatalf("unexpected rule sample: %+v, available=%v", row, ok)
+	}
+	state.ForwardType = "gost"
+	if _, ok := kernelMonitoringRule(state, bytes, "native-nft-v1", diagnostics); ok {
+		t.Fatal("GOST must continue using native listener accounting")
+	}
+}

@@ -1,3 +1,4 @@
+import { disabledProtocolError, getForwardProtocolSettings } from "../forwardProtocolSettings";
 import * as db from "../db";
 import { notificationSettings } from "../notificationSettings";
 import { getDdnsSettings } from "../ddns";
@@ -7,7 +8,7 @@ import { pushAgentRefresh } from "../agentEvents";
 import { randomUUID } from "node:crypto";
 import { ENV } from "../env";
 import { normalizeTrafficMultiplier } from "../../shared/trafficMultiplier";
-import { normalizeForwardRuleProtocol, type ForwardRuleProtocol } from "../../shared/forwardTypes";
+import { normalizeForwardRuleProtocol, portForwardSupportsProxyProtocol, type ForwardRuleProtocol } from "../../shared/forwardTypes";
 import { normalizeExitGroupStrategy, type ExitGroupStrategy } from "../../shared/exitStrategy";
 import { MAX_FORWARD_GROUP_MEMBERS } from "../../shared/forwardGroup";
 import { portForwardToolPreflight, missingPortForwardToolMessage } from "../portForwardToolPreflight";
@@ -156,7 +157,7 @@ async function assertTelegramSwitchNotifyReady(enabled: boolean) {
   }
 }
 
-async function normalizeForwardGroupInput(input: ForwardGroupInput, userId?: number) {
+async function normalizeForwardGroupInput(input: ForwardGroupInput, userId?: number, previousTool?: ForwardGroupInput["forwardType"]) {
   const rawMode = input.groupMode;
   const groupMode: ForwardGroupMode = rawMode === "port" || rawMode === "chain" || rawMode === "entry" || rawMode === "exit" ? rawMode : "failover";
   const isCollectionGroup = groupMode === "entry" || groupMode === "exit";
@@ -191,12 +192,23 @@ async function normalizeForwardGroupInput(input: ForwardGroupInput, userId?: num
   const protocol = runtimeConfigSupported ? normalizeForwardRuleProtocol(input.protocol, "both") : "both";
   const runtimeTcpOptionsSupported = runtimeConfigSupported && protocol !== "udp";
   const forwardType = runtimeConfigSupported ? (input.forwardType || (groupMode === "port" ? "gost" : "iptables")) : groupType === "tunnel" ? "gost" : "iptables";
+  if (groupMode === "port") {
+    if (forwardType !== previousTool && (await getForwardProtocolSettings())[forwardType] === false) {
+      throw new Error(disabledProtocolError(forwardType));
+    }
+    if ((input.proxyProtocolReceive || input.proxyProtocolSend) && !portForwardSupportsProxyProtocol(forwardType, protocol)) {
+      throw new Error("该工具或业务协议不支持 PROXY Protocol，关闭接收和发送后重试。");
+    }
+    if (input.proxyProtocolExitReceive || input.proxyProtocolExitSend || input.tcpFastOpen || input.zeroCopy || input.udpOverTcp || input.udpOverTcpPort) {
+      throw new Error("普通端口转发不支持出口 PROXY、TCP Fast Open、零拷贝或 UDP over TCP 配置。");
+    }
+  }
   if (groupMode === "port" && input.isEnabled !== false) {
     const hosts = (await Promise.all(members.filter((member) => member.isEnabled !== false).map((member) => db.getHostById(Number(member.hostId))))).filter(Boolean);
     const message = missingPortForwardToolMessage(portForwardToolPreflight(hosts, forwardType), forwardType);
-    if (message) throw new Error(message);
+    if (message) throw new Error(`${message}。请在节点运行 sudo fwxm agent tools install ${forwardType}`);
   }
-  const runtimeProxyProtocolSupported = runtimeTcpOptionsSupported && (forwardType === "gost" || forwardType === "realm");
+  const runtimeProxyProtocolSupported = runtimeTcpOptionsSupported && portForwardSupportsProxyProtocol(forwardType, protocol);
   const commonData = {
     name: input.name,
     remark: isCollectionGroup ? null : input.remark?.trim() || null,
@@ -264,7 +276,12 @@ export async function createForwardGroupFromInput(input: ForwardGroupInput, user
 export async function updateForwardGroupFromInput(id: number, input: ForwardGroupInput) {
   const existing = await db.getForwardGroupById(id) as any;
   if (!existing) throw new Error("转发资源不存在");
-  const normalized = await normalizeForwardGroupInput({ ...input, forwardType: input.forwardType ?? existing.forwardType }, Number(existing.userId));
+  const requestedTool = input.forwardType ?? existing.forwardType;
+  if (existing.groupMode === "port" && requestedTool !== existing.forwardType
+    && (await db.getForwardGroupTemplateRules(id)).length > 0) {
+    throw new Error("该端口转发资源已有规则。请先在独立端口验证新工具，确认后安排迁移。原配置保持不变。");
+  }
+  const normalized = await normalizeForwardGroupInput({ ...input, forwardType: requestedTool }, Number(existing.userId), existing.forwardType);
   const desiredEnabled = !!normalized.data.isEnabled;
   const enabledChanged = !!existing.isEnabled !== desiredEnabled;
   if (enabledChanged && !desiredEnabled && existing.groupMode === "port") {

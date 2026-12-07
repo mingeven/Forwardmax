@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -32,6 +33,7 @@ type localMonitoringSample struct {
 // disconnected panel sees the newest snapshot on reconnect, not a replay.
 func monitoringLoop() {
 	var previous []monitoringRule
+	var lastKernel *kernelMonitoringSnapshot
 	var lastActive time.Time
 	var inventoryAt time.Time
 	var states []localRuleState
@@ -50,9 +52,16 @@ func monitoringLoop() {
 		}
 		previous = rules
 		active := now.Sub(lastActive) < 30*time.Second
+		kernel, _ := payload["kernelRules"].(*kernelMonitoringSnapshot)
+		kernelUpdate := kernel != nil && kernel != lastKernel
+		lastKernel = kernel
 		payload["active"] = active
-		sample := &localMonitoringSample{payload: payload, at: now, tick: payload["tick"].(int64), active: active}
-		if monitoringGzipSupported.Load() && len(rules) >= 8 {
+		sample := &localMonitoringSample{payload: payload, at: now, tick: payload["tick"].(int64), active: active || kernelUpdate}
+		sampleCount := len(rules)
+		if kernel != nil {
+			sampleCount += len(kernel.Rules)
+		}
+		if monitoringGzipSupported.Load() && sampleCount >= 8 {
 			sample.gzip = encoder.encode(payload)
 		}
 		monitoringLatest.Store(sample)
@@ -60,13 +69,16 @@ func monitoringLoop() {
 		if len(rules) > 0 {
 			delay = 4 * time.Second
 		}
+		if kernel != nil && len(kernel.Rules) > 0 {
+			delay = min(delay, 3*time.Second)
+		}
 		if active {
 			delay = time.Second
-			if monitoringContinuous.Load() && agentPresenceSupported.Load() {
-				select {
-				case monitoringSampleReady <- struct{}{}:
-				default:
-				}
+		}
+		if sample.active && monitoringContinuous.Load() && agentPresenceSupported.Load() {
+			select {
+			case monitoringSampleReady <- struct{}{}:
+			default:
 			}
 		}
 		// Include collection time in the target cadence.
@@ -234,6 +246,52 @@ func monitoringRuleStates() []localRuleState {
 	return states
 }
 
+// The existing billing collector publishes this read-only view before applying
+// any multiplier. The live sampler never runs additional firewall commands.
+type kernelMonitoringSnapshot struct {
+	Tick  int64            `json:"tick"`
+	Rules []monitoringRule `json:"rules"`
+}
+
+var kernelMonitoringLatest atomic.Pointer[kernelMonitoringSnapshot]
+
+func kernelMonitoringRule(state localRuleState, counters trafficCounters, source string, diagnostics trafficDiagnosticsSnapshot) (monitoringRule, bool) {
+	if state.RuleID <= 0 || state.TunnelID != 0 || counters.In > 1<<53-1 || counters.Out > 1<<53-1 {
+		return monitoringRule{}, false
+	}
+	// Do not label a fallback GOST count or a tunnel worker as the equivalent
+	// of its canonical listener payload statistics.
+	switch state.ForwardType {
+	case "nftables":
+		if !diagnostics.nftBothDirections[state.RuleID] {
+			return monitoringRule{}, false
+		}
+	case "iptables":
+		if !diagnostics.iptablesMarkers[state.Port+":in"] || !diagnostics.iptablesMarkers[state.Port+":out"] ||
+			diagnostics.ip6tablesMarkers[state.Port] {
+			return monitoringRule{}, false
+		}
+	case "realm", "socat", "nginx":
+		// The complete process layout attributes traffic by client listener.
+		// Use the existing v4/v6 de-duplication in the billing collector.
+		if source == trafficConnectionSourceProcessNFT {
+			if !hasCompleteNftProcessLayout(state, diagnostics.nftProcessMarkers) {
+				return monitoringRule{}, false
+			}
+		} else if !hasCompleteIptablesProcessLayout(state, diagnostics.iptablesMarkers) {
+			return monitoringRule{}, false
+		}
+	default:
+		return monitoringRule{}, false
+	}
+	identity := fmt.Sprintf("%d/%s/%s/%s/%d/%s/%s", state.RuleID, state.Port, state.ForwardType,
+		state.TargetIP, state.TargetPort, state.Protocol, source)
+	return monitoringRule{
+		ID: state.RuleID, RX: counters.In, TX: counters.Out, Source: source,
+		Epoch: fmt.Sprintf("%x", sha256.Sum256([]byte(identity))),
+	}, true
+}
+
 func collectMonitoringSample(states []localRuleState) map[string]any {
 	// Read only existing listener counters. In particular this path does not
 	// run kernel reconciliation or change the persisted billing baselines.
@@ -303,6 +361,9 @@ func collectMonitoringSample(states []localRuleState) map[string]any {
 		"process":   monitoringProcessID(),
 		"startedAt": agentProcessStartedAt.UnixMilli(), "tick": now.Sub(agentProcessStartedAt).Milliseconds(),
 		"sampledAt": now.UnixMilli(), "interfaces": nicSnapshot.Interfaces, "rules": rules,
+	}
+	if cached := kernelMonitoringLatest.Load(); cached != nil {
+		sample["kernelRules"] = cached
 	}
 	if name := nicSnapshot.DefaultInterface; name != "" {
 		sample["defaultInterface"] = name

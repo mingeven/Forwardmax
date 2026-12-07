@@ -1,8 +1,10 @@
+import { isAgentVersionAtLeast } from "../agentRouteUtils";
+import { AGENT_MANAGED_PORT_VERSION } from "../../shared/versions";
 import { protectedProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { assertNoDirectSelfForwardLoop } from "../directForwardLoop";
-import { activeClientEntries, clientEntryIPv4 } from "../../shared/clientEntryAddresses";
+import { clientEntryIPv4 } from "../../shared/clientEntryAddresses";
 import { ruleLimitInputShape, ruleLimitPatch, hasRuleLimitInput, validateRuleLimitInput, validateRuleRateLimitTargets } from "./ruleLimitInput";
 import { assertRuleWritable, isAdminManagedRule } from "../../shared/ruleLimits";
 import { reconcileRuleLimits } from "../ruleLimits";
@@ -119,7 +121,7 @@ function parseFailoverTargets(raw: unknown) {
 function assertDirectIPv4Targets(target: string, failover: unknown) {
   const targets = Array.isArray(failover) ? failover : parseFailoverTargets(failover);
   if (!clientEntryIPv4(target.trim()) || targets.some(target => !clientEntryIPv4(String(target.targetIp ?? "").trim()))) {
-    throw new TRPCError({ code: "BAD_REQUEST", message: "多入口 GOST 直转的主目标和备用目标须使用 IPv4 地址。" });
+    throw new TRPCError({ code: "BAD_REQUEST", message: "端口直转的主目标和备用目标须使用 IPv4 地址。" });
   }
 }
 
@@ -1132,16 +1134,14 @@ export const crudRulesRouter = router({
         const forwardType = lockedForwardTypeForGroup(group, input.forwardType);
         requireForwardTypeAllowedForActor(ctx.user, forwardType);
         const groupIsTunnel = !isForwardChain && (group as any).groupType === "tunnel";
-        let ipv4Only = false;
+        const ipv4Only = isPortGroup && !groupIsTunnel;
+        if (ipv4Only) assertDirectIPv4Targets(input.targetIp, input.failoverEnabled ? input.failoverTargets : []);
         if (!isForwardChain && !groupIsTunnel) {
           for (const entryHostId of entryHostIds) {
             const host = await db.getHostById(entryHostId);
-            if (isPortGroup && !group.entryGroupId && forwardType === "gost") {
-              const entries = activeClientEntries(host?.clientEntryAddresses);
-              if (entries.length) {
-                ipv4Only = true;
-                assertDirectIPv4Targets(input.targetIp, input.failoverEnabled ? input.failoverTargets : []);
-              }
+            if (ipv4Only && (forwardType === "iptables" || forwardType === "nftables")
+              && !isAgentVersionAtLeast(host?.agentVersion, AGENT_MANAGED_PORT_VERSION)) {
+              throw new TRPCError({ code: "PRECONDITION_FAILED", message: `入口 ${host?.name || entryHostId} 需要 Agent ${AGENT_MANAGED_PORT_VERSION} 才能新增受管内核转发。` });
             }
             assertNoDirectSelfForwardLoop({
               host,
@@ -1654,6 +1654,9 @@ export const crudRulesRouter = router({
         const groupRouteChanged = groupChanged
           || String(nextForwardType) !== String((rule as any).forwardType);
         if (groupRouteChanged) {
+          if (isPortGroup && String(nextForwardType) !== String((rule as any).forwardType)) {
+            throw new Error("不能直接为已有规则切换转发工具，请先在独立端口验证新工具。");
+          }
           requireForwardTypeAllowedForActor(ctx.user, nextForwardType);
         }
         const nextProtocol = input.protocol ?? (rule as any).protocol;

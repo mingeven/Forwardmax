@@ -1,0 +1,76 @@
+name: Forwardmax port-forward engines
+
+on:
+  push:
+    branches: [feature/restore-port-forward-engines]
+    paths-ignore: ["docs/**", "*.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forwardmax-port-engines-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolated-ipv4:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Validate changed command plans and sample processing
+        run: |
+          node scripts/check-versions.mjs
+          pnpm exec tsc --noEmit
+          node --import tsx --test server/agentActionCommands.test.ts server/monitoringLive.test.ts server/portForwardRuleHosts.test.ts server/forwardGroupListeners.test.ts server/forwardGroupToggle.test.ts
+      - name: Prepare pinned binaries and disposable test packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/port-engines"
+          mkdir -p "$fixture"
+          gh release download v2.3.330-stability-rc.cd289cff -R mingeven/Forwardmax --dir "$fixture" -p SHA256SUMS -p forwardx-runtime-linux-amd64
+          gh release download v2.9.4 -R zhboner/realm --dir "$fixture" -p realm-x86_64-unknown-linux-musl.tar.gz
+          (
+            cd "$fixture"
+            grep -E '[[:blank:]]forwardx-runtime-linux-amd64$' SHA256SUMS | sha256sum -c -
+            printf '%s  %s\n' a19b86c4ae4642d5864821b41d23633c0c91df279a88496c05834dc584169175 realm-x86_64-unknown-linux-musl.tar.gz | sha256sum -c -
+            tar -xzf realm-x86_64-unknown-linux-musl.tar.gz realm
+            chmod +x forwardx-runtime-linux-amd64 realm
+          )
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends iproute2 iptables nftables nginx libnginx-mod-stream socat
+          node --import tsx scripts/port-forward-engine-fixture.ts "$fixture"
+      - name: Test six engines in their own IPv4 namespaces under audited limits
+        run: |
+          set -euo pipefail
+          fixture="$RUNNER_TEMP/port-engines"
+          evidence="$fixture/evidence"
+          mkdir -p "$evidence"
+          printf 'source=%s\n' "$GITHUB_SHA" > "$evidence/source.txt"
+          sudo systemd-run --scope --quiet --property=CPUQuota=200% --property=MemoryMax=1G --property=MemorySwapMax=0 \
+            -- env FORWARDMAX_ENFORCE_ENGINE_LIMITS=1 GOST_BINARY="$fixture/forwardx-runtime-linux-amd64" REALM_BINARY="$fixture/realm" \
+            bash "$GITHUB_WORKSPACE/scripts/verify-port-forward-engines.sh" "$fixture" "$evidence"
+          (
+            cd "$evidence"
+            sha256sum ./* > SHA256SUMS.tmp
+            mv SHA256SUMS.tmp SHA256SUMS
+          )
+          cat "$evidence/environment.txt" "$evidence/results.txt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: port-forward-engines-${{ github.sha }}
+          path: ${{ runner.temp }}/port-engines/evidence/

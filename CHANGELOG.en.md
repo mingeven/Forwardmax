@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.331] - 2026-12-07
+
+- Restore the port-forward tool selector, scope new IPv4 kernel rules, and reuse batched counters for rule bandwidth.
+- Agent 2.2.232. ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.330] - 2026-12-07
 
 - Improve endpoint copying, monitoring navigation, opt-in geolocation and help. Add independently sampled interface bandwidth and qualification.

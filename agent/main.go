@@ -39,7 +39,7 @@ import (
 	"os/signal"
 )
 
-var Version = "2.2.231"
+var Version = "2.2.232"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -2359,6 +2359,7 @@ type action struct {
 	ConfigRevision            int64               `json:"configRevision,omitempty"`
 	ConfigHash                string              `json:"configHash,omitempty"`
 	KnownRunning              bool                `json:"knownRunning,omitempty"`
+	ManagedIPv4Port           bool                `json:"managedIPv4Port,omitempty"`
 	Op                        string              `json:"op"`
 	ForwardType               string              `json:"forwardType"`
 	RuntimeBackendForwardType string              `json:"runtimeBackendForwardType,omitempty"`
@@ -5801,7 +5802,7 @@ func desiredRunningRuleForStatePort(ruleID int, port int) (runningRule, bool) {
 }
 
 func cleanupKernelForwardPortBeforeApply(a action) {
-	if a.Op != "apply" || a.SourcePort <= 0 {
+	if a.Op != "apply" || a.SourcePort <= 0 || a.ManagedIPv4Port {
 		return
 	}
 	port := strconv.Itoa(a.SourcePort)
@@ -8176,6 +8177,11 @@ func writeState(a action) {
 	_ = os.MkdirAll("/var/lib/forwardx-agent", 0755)
 	port := strconv.Itoa(a.SourcePort)
 	resetTrafficStateIfRuleChanged(port, a.RuleID)
+	if a.ManagedIPv4Port {
+		_ = os.WriteFile(agentStateDir+"/port_"+port+".managed-ipv4", []byte(strconv.Itoa(a.RuleID)), 0644)
+	} else {
+		_ = os.Remove(agentStateDir + "/port_" + port + ".managed-ipv4")
+	}
 	_ = os.WriteFile("/var/lib/forwardx-agent/port_"+port+".rule", []byte(strconv.Itoa(a.RuleID)), 0644)
 	_ = os.WriteFile("/var/lib/forwardx-agent/port_"+port+".fwtype", []byte(a.ForwardType), 0644)
 	writeRuleTunnelState(port, a.TunnelID)
@@ -8358,7 +8364,7 @@ func reconcileRemovePort(port string) {
 func nftRuleCleanupCmd(ruleID int) string {
 	id := strconv.Itoa(ruleID)
 	comment := "fwx-rule-" + id
-	return "if nft list table inet forwardx >/dev/null 2>&1; then for c in prerouting postrouting forward traffic_prerouting traffic_postrouting traffic_forward; do for h in $(nft -a list chain inet forwardx \"$c\" 2>/dev/null | awk -v marker=\"" + comment + "\" '$0 ~ marker {print $NF}'); do nft delete rule inet forwardx \"$c\" handle \"$h\" 2>/dev/null; true; done; done; nft flush chain inet forwardx in_" + id + " 2>/dev/null; true; nft delete chain inet forwardx in_" + id + " 2>/dev/null; true; nft flush chain inet forwardx out_" + id + " 2>/dev/null; true; nft delete chain inet forwardx out_" + id + " 2>/dev/null; true; fi; true"
+	return fmt.Sprintf(`if nft list table inet forwardx >/dev/null 2>&1; then for c in prerouting postrouting forward traffic_prerouting traffic_postrouting traffic_forward; do for h in $(nft -a list chain inet forwardx "$c" 2>/dev/null | awk -v marker="%s" '$0 ~ ("comment \"?" marker "[:\"-]") {print $NF}'); do nft delete rule inet forwardx "$c" handle "$h" 2>/dev/null; true; done; done; nft flush chain inet forwardx in_%s 2>/dev/null; true; nft delete chain inet forwardx in_%s 2>/dev/null; true; nft flush chain inet forwardx out_%s 2>/dev/null; true; nft delete chain inet forwardx out_%s 2>/dev/null; true; fi; true`, comment, id, id, id, id)
 }
 
 func nftPortCleanupCmd(port string, protocol string) string {
@@ -8368,7 +8374,7 @@ func nftPortCleanupCmd(port string, protocol string) string {
 	}
 	parts := make([]string, 0, len(protos))
 	for _, proto := range protos {
-		awk := fmt.Sprintf(`awk '/ %s dport %s( |$)/ && / dnat / {print $NF}'`, proto, port)
+		awk := fmt.Sprintf(`awk '/ %s dport %s( |$)/ && / dnat / && !/fwx-rule-[0-9]+:[0-9]+:dnat/ {print $NF}'`, proto, port)
 		parts = append(parts, fmt.Sprintf(`if nft list chain inet forwardx prerouting >/dev/null 2>&1; then for h in $(nft -a list chain inet forwardx prerouting 2>/dev/null | %s); do nft delete rule inet forwardx prerouting handle "$h" 2>/dev/null; true; done; fi`, awk))
 	}
 	return strings.Join(parts, "; ") + "; true"
@@ -8488,7 +8494,7 @@ func iptablesAgentDeleteDnatRulesForPort(binary string, port string, protocol st
 	}
 	parts := make([]string, 0, len(protos))
 	for _, proto := range protos {
-		awk := fmt.Sprintf(`awk '/^-A PREROUTING / && / -p %s / && /--dport %s( |$)/ && / -j DNAT / {sub(/^-A/, "-D"); print}'`, proto, port)
+		awk := fmt.Sprintf(`awk '/^-A PREROUTING / && / -p %s / && /--dport %s( |$)/ && / -j DNAT / && !/fwx-port-rule-/ {sub(/^-A/, "-D"); print}'`, proto, port)
 		parts = append(parts, fmt.Sprintf(`while rule=$(%s -t nat -S PREROUTING 2>/dev/null | %s | head -n 1) && [ -n "$rule" ]; do %s -t nat $rule 2>/dev/null || break; done`, binary, awk, binary))
 	}
 	cmd := strings.Join(parts, "; ")
@@ -8538,6 +8544,24 @@ func iptablesAgentTargetCleanupCmds(port string, targetIP string, targetPort int
 	return commands
 }
 
+func managedIPv4PortState(port string) bool {
+	value, err := os.ReadFile(agentStateDir + "/port_" + port + ".managed-ipv4")
+	return err == nil && atoi(string(value)) > 0 && atoi(string(value)) == readRuleIDByPort(port)
+}
+
+func managedIPv4IptablesCleanup(ruleID int, port string) []string {
+	if ruleID <= 0 || atoi(port) <= 0 {
+		return nil
+	}
+	marker := fmt.Sprintf("fwx-port-rule-%d-%d", ruleID, atoi(port))
+	commands := make([]string, 0, 2)
+	for _, table := range []string{"nat", "filter"} {
+		filter := fmt.Sprintf(`awk -v marker=%s '/^-A / {for (i=1; i<NF; i++) if ($i=="--comment") {gsub(/"/, "", $(i+1)); if ($(i+1)==marker) {sub(/^-A/, "-D"); print}; break}}'`, shellQuote(marker))
+		commands = append(commands, fmt.Sprintf(`(set -f; iptables -w -t %s -S | %s | while IFS= read -r rule; do iptables -w -t %s $rule || exit 1; done)`, table, filter, table))
+	}
+	return commands
+}
+
 func managedPortCleanupCmds(port string) []string {
 	return managedPortCleanupCmdsWithNginx(port, true)
 }
@@ -8558,13 +8582,23 @@ func managedPortCleanupCmdsWithNginx(port string, cleanupNginx bool) []string {
 	if cleanupNginx {
 		cmds = append(cmds, managedNginxCleanupShell(port))
 	}
-	cmds = append(cmds, nftPortCleanupCmd(port, "both"), nftProcessCountingCleanupCmd(port))
+	managedIPv4 := managedIPv4PortState(port)
+	cmds = append(cmds, nftProcessCountingCleanupCmd(port))
+	if managedIPv4 {
+		if readForwardTypeByPort(port) == "iptables" {
+			cmds = append(cmds, managedIPv4IptablesCleanup(readRuleIDByPort(port), port)...)
+		}
+	} else {
+		cmds = append(cmds, nftPortCleanupCmd(port, "both"))
+	}
 	for _, binary := range iptablesAgentBinaries() {
 		cmds = append(cmds,
 			iptablesAgentDeleteByComment(binary, "mangle", inMarker),
 			iptablesAgentDeleteByComment(binary, "mangle", outMarker),
 		)
-		cmds = append(cmds, iptablesAgentDeleteDnatRulesForPort(binary, port, "both"))
+		if !managedIPv4 {
+			cmds = append(cmds, iptablesAgentDeleteDnatRulesForPort(binary, port, "both"))
+		}
 		directRules := []string{
 			fmt.Sprintf(`PREROUTING -p tcp --dport %s -m comment --comment %q`, port, inMarker),
 			fmt.Sprintf(`PREROUTING -p udp --dport %s -m comment --comment %q`, port, inMarker),
@@ -8602,8 +8636,8 @@ func managedPortCleanupCmdsWithNginx(port string, cleanupNginx bool) []string {
 			iptablesAgentDeleteChain(binary, "mangle", "FWX_OUT_"+port),
 		)
 	}
-	cmds = append(cmds, "rm -f /var/lib/forwardx-agent/traffic_"+port+".prev /var/lib/forwardx-agent/port_"+port+".rule /var/lib/forwardx-agent/port_"+port+".fwtype /var/lib/forwardx-agent/port_"+port+".tunnel /var/lib/forwardx-agent/target_"+port+".info 2>/dev/null || true")
-	if targetIP, targetPort, protocol, ok := readTargetInfo(port); ok {
+	cmds = append(cmds, "rm -f /var/lib/forwardx-agent/traffic_"+port+".prev /var/lib/forwardx-agent/port_"+port+".rule /var/lib/forwardx-agent/port_"+port+".fwtype /var/lib/forwardx-agent/port_"+port+".tunnel /var/lib/forwardx-agent/target_"+port+".info /var/lib/forwardx-agent/port_"+port+".managed-ipv4 2>/dev/null || true")
+	if targetIP, targetPort, protocol, ok := readTargetInfo(port); ok && !managedIPv4 {
 		cmds = append(iptablesAgentTargetCleanupCmds(port, targetIP, targetPort, protocol), cmds...)
 	}
 	return cmds

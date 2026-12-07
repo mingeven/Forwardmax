@@ -106,6 +106,9 @@ import {
 } from "@shared/trafficMultiplier";
 import {
   FORWARD_TYPE_LABELS,
+  PORT_FORWARD_TOOLS,
+  PORT_FORWARD_TOOL_LABELS,
+  portForwardSupportsProxyProtocol,
   FORWARD_TYPES,
   TUNNEL_PROTOCOLS,
   normalizeForwardProtocolSettings,
@@ -1400,8 +1403,9 @@ export function ForwardGroupsContent({
 
   const handleSubmit = () => {
     const isPortMode = form.groupMode === "port";
-    if (isPortMode && editingId === null && forwardProtocolSettings.gost === false) {
-      return toast.error(translateText("请先启用 GOST，再新建端口转发"));
+    if (isPortMode && (editingId === null || form.forwardType !== groups.find(group => group.id === editingId)?.forwardType)
+      && forwardProtocolSettings[form.forwardType] === false) {
+      return toast.error(translateText("请先在系统设置中启用 {0}", [PORT_FORWARD_TOOL_LABELS[form.forwardType]]));
     }
     if (isPortMode && form.isEnabled && toolPreflight.data?.some((host) => host.status === "missing")) {
       return toast.error(translateText("部分入口缺少所选转发工具，请先安装或更换工具"));
@@ -1733,7 +1737,7 @@ export function ForwardGroupsContent({
   const isChainMode = activeGroupMode === "chain";
   const runtimeConfigMode = isPortMode || isChainMode || activeGroupMode === "failover";
   const runtimeTcpOptionsSupported = runtimeConfigMode && form.protocol !== "udp";
-  const runtimeProxyProtocolSupported = runtimeTcpOptionsSupported && (form.forwardType === "gost" || form.forwardType === "realm");
+  const runtimeProxyProtocolSupported = runtimeTcpOptionsSupported && portForwardSupportsProxyProtocol(form.forwardType, form.protocol);
   const advancedSettingsConfigured = runtimeProxyProtocolSupported
     ? (form.proxyProtocolReceive || form.proxyProtocolSend)
     : false;
@@ -2399,36 +2403,35 @@ export function ForwardGroupsContent({
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(132px,160px)_112px] sm:items-end">
                   <div className="space-y-2">
                     <Label>{translateText("转发工具")}</Label>
-                    {isPortMode && editingId === null
-                      ? <div className="flex h-10 items-center rounded-md border border-input px-3 text-sm">{FORWARD_TYPE_LABELS.gost}</div>
-                      : (
-                        <Select
-                          value={form.forwardType}
-                          disabled={availableForwardTypes.length === 0}
-                          onValueChange={(value) => {
-                            const forwardType = value as ForwardType;
-                            const tcpSupported = form.protocol !== "udp";
-                            setForm({
-                              ...form,
-                              forwardType,
-                              proxyProtocolReceive: tcpSupported && (forwardType === "gost" || forwardType === "realm") && form.proxyProtocolReceive,
-                              proxyProtocolSend: tcpSupported && (forwardType === "gost" || forwardType === "realm") && form.proxyProtocolSend,
-                              tcpFastOpen: false,
-                              zeroCopy: false,
-                            });
-                          }}
-                        >
-                          <SelectTrigger>
-                            <SelectValue placeholder={translateText("选择转发工具")} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {(isPortMode && !availableForwardTypes.includes(form.forwardType)
-                              ? [form.forwardType, ...availableForwardTypes] : availableForwardTypes).map((type) => (
-                              <SelectItem key={type} value={type}>{FORWARD_TYPE_LABELS[type]}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      )}
+                    <Select
+                      value={form.forwardType}
+                      disabled={!isPortMode && availableForwardTypes.length === 0}
+                      onValueChange={(value) => {
+                        const forwardType = value as ForwardType;
+                        const proxySupported = portForwardSupportsProxyProtocol(forwardType, form.protocol);
+                        setForm({
+                          ...form,
+                          forwardType,
+                          proxyProtocolReceive: proxySupported && form.proxyProtocolReceive,
+                          proxyProtocolSend: proxySupported && form.proxyProtocolSend,
+                          tcpFastOpen: false,
+                          zeroCopy: false,
+                        });
+                      }}
+                    >
+                      <SelectTrigger aria-label={translateText("转发工具")}>
+                        <SelectValue placeholder={translateText("选择转发工具")} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(isPortMode ? PORT_FORWARD_TOOLS : availableForwardTypes).map((type) => (
+                          <SelectItem key={type} value={type} disabled={isPortMode && forwardProtocolSettings[type] === false}>
+                            {isPortMode ? PORT_FORWARD_TOOL_LABELS[type] : FORWARD_TYPE_LABELS[type]}
+                            {isPortMode && forwardProtocolSettings[type] === false && type !== form.forwardType
+                              ? ` · ${translateText("系统设置中未启用")}` : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="forward-group-rate-limit">{translateText("资源限速")}</Label>
@@ -2471,7 +2474,7 @@ export function ForwardGroupsContent({
                           ? <span className="font-medium text-amber-700 dark:text-amber-300">{translateText("缺少 {0}：{1}", [form.forwardType, toolPreflight.data.filter((host) => host.status === "missing").map((host) => host.hostName || `#${host.hostId}`).join("、")])}</span>
                           : toolPreflight.data.some((host) => host.status === "unknown") ? translateText("部分入口工具未确认（离线、旧版 Agent 或上报过期），允许保存")
                             : toolPreflight.data.length ? translateText("所选入口均已检测到工具") : translateText("请先选择入口")}
-                    {toolPreflight.data?.some((host) => host.status === "missing") && <p className="mt-1">{translateText("请先在入口主机安装所选工具，或更换转发工具后保存。")}</p>}
+                    {toolPreflight.data?.some((host) => host.status === "missing") && <p className="mt-1">{translateText("请先在入口主机安装所选工具，再重新检查。")} <code>sudo fwxm agent tools install {form.forwardType}</code></p>}
                   </div>
                 )}
               </div>

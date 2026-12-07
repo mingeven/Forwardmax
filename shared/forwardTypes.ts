@@ -22,6 +22,19 @@ export const FORWARD_TYPE_LABELS: Record<ForwardType, string> = {
   nginx: "nginx",
 };
 
+export const PORT_FORWARD_TOOLS: readonly ForwardType[] = ["gost", "realm", "nftables", "iptables", "socat", "nginx"];
+
+export const PORT_FORWARD_TOOL_LABELS: Record<ForwardType, string> = {
+  ...FORWARD_TYPE_LABELS,
+  gost: "GOST",
+  realm: "Realm",
+  nginx: "Nginx Stream",
+};
+
+export function portForwardSupportsProxyProtocol(tool: ForwardType, protocol: ForwardRuleProtocol) {
+  return protocol !== "udp" && (tool === "gost" || tool === "realm");
+}
+
 export const FORWARD_RULE_PROTOCOL_LABELS: Record<ForwardRuleProtocol, string> = {
   tcp: "TCP",
   udp: "UDP",

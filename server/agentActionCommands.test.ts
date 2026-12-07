@@ -274,3 +274,23 @@ test("Mimic service reconciliation cleans stale hooks and has an skb fallback", 
   assert.doesNotMatch(commands, /\/sys\/class\/net\/'eth0'\//);
   assert.doesNotMatch(commands, /systemctl disable 'mimic@eth0'/);
 });
+
+test("managed kernel plans use exact rule and listener ownership and leave host settings alone", () => {
+  const rule = { id: 12, sourcePort: 2080, targetIp: "10.231.72.2", targetPort: 7443, protocol: "both", ipv4Only: true };
+  const nft = buildNftForwardCmds(rule).join("\n");
+  const iptables = buildIptablesForwardCmds(rule).join("\n");
+  assert.match(nft, /meta nfproto ipv4 ip daddr \{ @LOCAL_IPV4@ \} tcp dport 2080 dnat ip/);
+  assert.match(nft, /ct original proto-dst 2080 ct direction reply .* counter accept/);
+  assert.match(nft, /fwx-rule-12:2080:dnat/);
+  assert.match(nft, /fwx-rule-12-in:2080/);
+  assert.match(nft, /nft -f -/);
+  assert.match(iptables, /-d @LOCAL_IPV4@ -m comment --comment fwx-port-rule-12-2080 -j DNAT/);
+  assert.match(iptables, /--ctstate DNAT --ctorigdstport 2080 --ctdir REPLY/);
+  assert.doesNotMatch(nft + iptables, /sysctl -w|ip6tables|delete table|flush ruleset|conntrack -D/);
+  const cleanup = buildKernelForwardTransitionCleanupCmds(rule).join("\n");
+  assert.match(cleanup, /fwx-rule-12:2080:/);
+  assert.match(cleanup, /fwx-port-rule-12-2080/);
+  assert.doesNotMatch(cleanup, /--dport|flush|conntrack -D/);
+  assert.throws(() => buildNftForwardCmds({ ...rule, targetIp: "::1" }), /IPv4/);
+  assert.throws(() => buildIptablesForwardCmds({ ...rule, targetIp: "ipv4.example" }), /IPv4/);
+});

@@ -3000,7 +3000,7 @@ async function ensureMemberRuleForTemplate(group: any, templateRule: any, member
     forwardGroupRuleId: Number(templateRule.id),
     forwardGroupMemberId: Number(member.id),
     isForwardGroupTemplate: false,
-    ipv4Only: isPortGroup && !tunnel && directForwardType === "gost" && dbBool(templateRule.ipv4Only),
+    ipv4Only: isPortGroup && !tunnel && dbBool(templateRule.ipv4Only),
     sourcePort: Number(templateRule.sourcePort),
     targetIp: templateRule.targetIp,
     targetPort: Number(templateRule.targetPort),

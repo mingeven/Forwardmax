@@ -468,6 +468,7 @@ type trafficDiagnosticsSnapshot struct {
 	iptablesMarkers   map[string]bool
 	ip6tablesMarkers  map[string]bool
 	nftMarkers        map[int]bool
+	nftBothDirections map[int]bool
 	nftProcessMarkers map[string]bool
 }
 
@@ -1246,7 +1247,7 @@ func collectTraffic(cfg Config) time.Duration {
 			nftProcessMarkers: map[string]bool{},
 		}
 		if requirements.nativeNFT && !kernelUnavailable {
-			nftCounters, diagnostics.nftMarkers = nftablesCounterSnapshotWithDiagnostics()
+			nftCounters, diagnostics.nftMarkers, diagnostics.nftBothDirections = nftablesCounterSnapshotWithDiagnostics()
 		}
 		if requirements.processNFT && !kernelUnavailable {
 			nftProcessCounters, diagnostics.nftProcessMarkers = nftProcessCounterSnapshotWithDiagnostics()
@@ -1257,6 +1258,7 @@ func collectTraffic(cfg Config) time.Duration {
 			diagnostics.iptablesMarkers = iptablesDiagnostics.iptablesMarkers
 			diagnostics.ip6tablesMarkers = iptablesDiagnostics.ip6tablesMarkers
 		}
+		kernelSample := &kernelMonitoringSnapshot{Tick: time.Since(agentProcessStartedAt).Milliseconds(), Rules: []monitoringRule{}}
 		fallbackStates := make([]localRuleState, 0, len(states))
 		for _, state := range states {
 			if kernelUnavailable || !countingLayoutPresentForTrafficState(state, diagnostics) {
@@ -1306,6 +1308,10 @@ func collectTraffic(cfg Config) time.Duration {
 			byteSource, byteEpoch := kernelTrafficByteSource(state, diagnostics), ""
 			if native {
 				counters, byteSource, byteEpoch = nativeSample.counters, nativeSample.source, nativeSample.epoch
+			} else if !kernelUnavailable && len(kernelSample.Rules) < 512 {
+				if row, ok := kernelMonitoringRule(state, counters, byteSource, diagnostics); ok {
+					kernelSample.Rules = append(kernelSample.Rules, row)
+				}
 			}
 			curConns := connCounts[state.Port]
 			previous := readPrevState(state.Port)
@@ -1345,6 +1351,13 @@ func collectTraffic(cfg Config) time.Duration {
 				logTrafficCounterDiagnostic(state, counters, din, dout, curConns, nftCounters, diagnostics)
 			}
 		}
+		if latest := kernelMonitoringLatest.Load(); len(kernelSample.Rules) > 0 || latest != nil && len(latest.Rules) > 0 {
+			kernelMonitoringLatest.Store(kernelSample)
+		}
+	} else if latest := kernelMonitoringLatest.Load(); latest != nil && len(latest.Rules) > 0 {
+		kernelMonitoringLatest.Store(&kernelMonitoringSnapshot{
+			Tick: time.Since(agentProcessStartedAt).Milliseconds(), Rules: []monitoringRule{},
+		})
 	}
 	now := time.Now()
 	reportRuleTraffic := shouldReportRuleTraffic(len(stats), now)
@@ -2990,6 +3003,7 @@ func parseIptablesCounterSnapshot(binary string, chainCounters map[string]map[st
 			continue
 		}
 		marker := port + ":" + direction
+		markers[marker] = true
 		if chainCounters[marker] == nil {
 			chainCounters[marker] = map[string]uint64{}
 		}
@@ -2998,16 +3012,18 @@ func parseIptablesCounterSnapshot(binary string, chainCounters map[string]map[st
 }
 
 func nftablesCounterSnapshot() map[int]trafficCounters {
-	counters, _ := nftablesCounterSnapshotWithDiagnostics()
+	counters, _, _ := nftablesCounterSnapshotWithDiagnostics()
 	return counters
 }
 
-func nftablesCounterSnapshotWithDiagnostics() (map[int]trafficCounters, map[int]bool) {
+func nftablesCounterSnapshotWithDiagnostics() (map[int]trafficCounters, map[int]bool, map[int]bool) {
 	out := map[int]trafficCounters{}
 	markers := map[int]bool{}
+	observed := map[int]uint8{}
+	complete := map[int]bool{}
 	raw, err := commandOutputWithTimeout(5*time.Second, "nft", "-a", "list", "table", "inet", "forwardx")
 	if err != nil {
-		return out, markers
+		return out, markers, complete
 	}
 	commentPattern := regexp.MustCompile(`fwx-rule-([0-9]+)(?::|-)(in|out)`)
 	chainPattern := regexp.MustCompile(`^chain\s+(in|out)_([0-9]+)\s+\{`)
@@ -3046,8 +3062,13 @@ func nftablesCounterSnapshotWithDiagnostics() (map[int]trafficCounters, map[int]
 			counters := out[ruleID]
 			if commentMatch[2] == "in" {
 				counters.In += bytesValue
+				observed[ruleID] |= 1
 			} else {
 				counters.Out += bytesValue
+				observed[ruleID] |= 2
+			}
+			if observed[ruleID] == 3 {
+				complete[ruleID] = true
 			}
 			out[ruleID] = counters
 			continue
@@ -3062,7 +3083,7 @@ func nftablesCounterSnapshotWithDiagnostics() (map[int]trafficCounters, map[int]
 			out[currentLegacyRuleID] = counters
 		}
 	}
-	return out, markers
+	return out, markers, complete
 }
 
 func nftProcessCounterSnapshotWithDiagnostics() (map[string]trafficCounters, map[string]bool) {

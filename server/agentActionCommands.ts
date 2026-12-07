@@ -89,7 +89,7 @@ function iptablesDeleteDnatRulesForPort(binary: IptablesBinary, port: number, pr
   const protos = forwardRuleProtocols(protocol, "both");
   const body = protos
     .map((proto) => {
-      const awk = `awk '/^-A PREROUTING / && / -p ${proto} / && /--dport ${port}( |$)/ && / -j DNAT / {sub(/^-A/, "-D"); print}'`;
+      const awk = `awk '/^-A PREROUTING / && / -p ${proto} / && /--dport ${port}( |$)/ && / -j DNAT / && !/fwx-port-rule-/ {sub(/^-A/, "-D"); print}'`;
       return `while rule=$(${binary} -t nat -S PREROUTING 2>/dev/null | ${awk} | head -n 1) && [ -n "$rule" ]; do ${binary} -t nat $rule 2>/dev/null || break; done`;
     })
     .join("; ");
@@ -240,7 +240,7 @@ function buildNftPortCleanupCmds(port: number, protocol?: string): string[] {
   if (!Number(port)) return [];
   const protos = forwardRuleProtocols(protocol, "both");
   return protos.map((proto) => {
-    const awk = `awk -v proto='${proto}' -v port='${port}' 'index($0, proto " dport " port) && index($0, " dnat ") {print $NF}'`;
+    const awk = `awk -v proto='${proto}' -v port='${port}' '$0 ~ (proto " dport " port "([[:space:]]|$)") && index($0, " dnat ") && !/fwx-rule-[0-9]+:[0-9]+:dnat/ {print $NF}'`;
     return `if nft list chain inet ${nftTable} prerouting >/dev/null 2>&1; then for h in $(nft -a list chain inet ${nftTable} prerouting 2>/dev/null | ${awk}); do nft delete rule inet ${nftTable} prerouting handle "$h" 2>/dev/null; true; done; fi; true`;
   });
 }
@@ -277,7 +277,7 @@ function buildNftPostroutingTargetCleanupCmds(rule: any): string[] {
   const protos = forwardRuleProtocols(rule.protocol);
   const family = nftAddressFamily(targetIp);
   return protos.map((proto) => {
-    const awk = `awk -v family='${family}' -v addr=${shellQuote(targetIp)} -v proto='${proto}' -v port='${targetPort}' 'index($0, family " daddr " addr) && index($0, proto " dport " port) && index($0, " masquerade") {print $NF}'`;
+    const awk = `awk -v family='${family}' -v addr=${shellQuote(targetIp)} -v proto='${proto}' -v port='${targetPort}' 'index($0, " comment ") == 0 && index($0, family " daddr " addr) && $0 ~ (proto " dport " port "([[:space:]]|$)") && index($0, " masquerade") {print $NF}'`;
     return `if nft list chain inet ${nftTable} postrouting >/dev/null 2>&1; then for h in $(nft -a list chain inet ${nftTable} postrouting 2>/dev/null | ${awk}); do nft delete rule inet ${nftTable} postrouting handle "$h" 2>/dev/null; true; done; fi; true`;
   });
 }
@@ -286,9 +286,107 @@ function nftDeleteCommentedRulesCmd(chain: string, comment: string) {
   return `if nft list table inet ${nftTable} >/dev/null 2>&1; then for h in $(nft -a list chain inet ${nftTable} ${chain} 2>/dev/null | awk -v exact='comment "${comment}"' -v colon='comment "${comment}:' -v dash='comment "${comment}-' 'index($0, exact) || index($0, colon) || index($0, dash) {print $NF}'); do nft delete rule inet ${nftTable} ${chain} handle "$h" 2>/dev/null; true; done; fi; true`;
 }
 
+export function isManagedIPv4PortRule(rule: { ipv4Only?: unknown }) {
+  return rule.ipv4Only === true || rule.ipv4Only === 1 || rule.ipv4Only === "1";
+}
+
+function managedIPv4Rule(rule: any) {
+  const id = Number(rule.id);
+  const listener = Number(rule.sourcePort);
+  const port = Number(rule.targetPort);
+  const address = cleanAddress(rule.targetIp);
+  if (!Number.isSafeInteger(id) || id < 1 || ![listener, port].every(value => Number.isInteger(value) && value >= 1 && value <= 65535) || isIP(address) !== 4) {
+    throw new Error("受管内核端口转发需要规则编号、有效端口和 IPv4 目标");
+  }
+  return { id, listener, port, address, protocols: forwardRuleProtocols(rule.protocol) };
+}
+
+const requireIPv4Forwarding = `test "$(sysctl -n net.ipv4.ip_forward)" = 1 || { echo "IPv4 forwarding is disabled: ask the host administrator to enable net.ipv4.ip_forward"; exit 1; }`;
+const readLocalIPv4 = `local_ipv4=$(ip -4 -o address show | awk '$3 == "inet" {split($4, fields, "/"); if (fields[1] ~ /^[0-9.]+$/ && fields[1] !~ /^127[.]/) print fields[1]}' | sort -u); [ -n "$local_ipv4" ] || { echo "No local IPv4 address available for port forwarding"; exit 1; }`;
+const managedNftChains = ["prerouting", "postrouting", "forward"] as const;
+
+function managedNftDeletes(id: number, port: number) {
+  return managedNftChains.map(chain => {
+    const filter = `awk -v prefix='comment "fwx-rule-${id}:${port}:' -v in_label='comment "fwx-rule-${id}-in:${port}"' -v out_label='comment "fwx-rule-${id}-out:${port}"' 'index($0, prefix) || index($0, in_label) || index($0, out_label) {print $NF}'`;
+    return `nft -a list chain inet ${nftTable} ${chain} 2>/dev/null | ${filter} | while read -r handle; do printf 'delete rule inet ${nftTable} ${chain} handle %s\\n' "$handle"; done`;
+  }).join("; ");
+}
+
+function buildManagedNftForwardCmds(rule: any): string[] {
+  const { id, listener, port, address, protocols } = managedIPv4Rule(rule);
+  const label = `fwx-rule-${id}`;
+  const rules = protocols.flatMap(proto => {
+    const connected = `meta nfproto ipv4 meta l4proto ${proto} ct status dnat ct original proto-dst ${listener}`;
+    const toTarget = `ip daddr ${address} ${proto} dport ${port}`;
+    const fromTarget = `ip saddr ${address} ${proto} sport ${port}`;
+    return [
+      `add rule inet ${nftTable} postrouting ${connected} ct direction original ${toTarget} masquerade comment "${label}:${listener}:masquerade"`,
+      `add rule inet ${nftTable} forward ${connected} ct direction original ${toTarget} counter accept comment "${label}-in:${listener}"`,
+      `add rule inet ${nftTable} forward ${connected} ct direction reply ${fromTarget} counter accept comment "${label}-out:${listener}"`,
+      `add rule inet ${nftTable} prerouting meta nfproto ipv4 ip daddr { @LOCAL_IPV4@ } ${proto} dport ${listener} dnat ip to ${address}:${port} comment "${label}:${listener}:dnat"`,
+    ];
+  });
+  return [
+    `command -v nft >/dev/null 2>&1`,
+    requireIPv4Forwarding,
+    `nft list table inet ${nftTable} >/dev/null 2>&1 || nft add table inet ${nftTable}`,
+    ...[
+      ["prerouting", "nat", "dstnat"],
+      ["postrouting", "nat", "srcnat"],
+      ["forward", "filter", "filter"],
+    ].map(([chain, type, priority]) => `nft list chain inet ${nftTable} ${chain} >/dev/null 2>&1 || nft add chain inet ${nftTable} ${chain} '{ type ${type} hook ${chain} priority ${priority}; policy accept; }'`),
+    `${readLocalIPv4}; addresses=$(printf '%s\\n' "$local_ipv4" | paste -sd,); { ${managedNftDeletes(id, listener)}; printf '%s\\n' ${rules.map(shellQuote).join(" ")} | sed "s/@LOCAL_IPV4@/$addresses/g"; } | nft -f -`,
+  ];
+}
+
+function managedIptablesDeletes(table: string, id: number, port: number) {
+  const marker = `fwx-port-rule-${id}-${port}`;
+  const filter = `awk -v marker='${marker}' '/^-A / {for (i=1; i<NF; i++) if ($i=="--comment") {gsub(/"/, "", $(i+1)); if ($(i+1)==marker) {sub(/^-A/, "-D"); print}; break}}'`;
+  return `iptables -w -t ${table} -S | ${filter}`;
+}
+
+function buildManagedIptablesCleanupCmds(id: number, port: number): string[] {
+  if (!Number.isSafeInteger(id) || id < 1 || !Number.isInteger(port) || port < 1 || port > 65535) return [];
+  return ["nat", "filter"].map(table =>
+    `if command -v iptables >/dev/null 2>&1; then (set -f; ${managedIptablesDeletes(table, id, port)} | while IFS= read -r rule; do iptables -w -t ${table} $rule || exit 1; done); fi`,
+  );
+}
+
+function buildManagedIptablesForwardCmds(rule: any): string[] {
+  const { id, listener, port, address, protocols } = managedIPv4Rule(rule);
+  const label = `-m comment --comment fwx-port-rule-${id}-${listener}`;
+  const filter: string[] = [];
+  const nat: string[] = [];
+  for (const proto of protocols) {
+    const connected = `-p ${proto} -m conntrack --ctstate DNAT --ctorigdstport ${listener}`;
+    const toTarget = `-d ${address} --dport ${port}`;
+    const fromTarget = `-s ${address} --sport ${port}`;
+    filter.push(
+      `-A FORWARD ${connected} --ctdir ORIGINAL ${toTarget} ${label} -j ACCEPT`,
+      `-A FORWARD ${connected} --ctdir REPLY ${fromTarget} ${label} -j ACCEPT`,
+    );
+    nat.push(
+      `-A POSTROUTING ${connected} --ctdir ORIGINAL ${toTarget} ${label} -j MASQUERADE`,
+      `-A PREROUTING -p ${proto} --dport ${listener} -d @LOCAL_IPV4@ ${label} -j DNAT --to-destination ${address}:${port}`,
+    );
+  }
+  const writeFilter = `printf '%s\\n' '*filter'; ${managedIptablesDeletes("filter", id, listener)}; printf '%s\\n' ${filter.map(shellQuote).join(" ")} COMMIT`;
+  const writeNat = `printf '%s\\n' '*nat'; ${managedIptablesDeletes("nat", id, listener)}; printf '%s\\n' ${nat.filter(row => !row.includes("@LOCAL_IPV4@")).map(shellQuote).join(" ")}; for addr in $local_ipv4; do printf '%s\\n' ${nat.filter(row => row.includes("@LOCAL_IPV4@")).map(shellQuote).join(" ")} | sed "s/@LOCAL_IPV4@/$addr/g"; done; printf '%s\\n' COMMIT`;
+  return [
+    `command -v iptables >/dev/null 2>&1 && command -v iptables-restore >/dev/null 2>&1`,
+    requireIPv4Forwarding,
+    `(${readLocalIPv4}; plan=$(mktemp) || exit 1; trap 'rm -f "$plan"' EXIT; { ${writeFilter}; ${writeNat}; } > "$plan" && iptables-restore -w --noflush --test < "$plan" && iptables-restore -w --noflush < "$plan")`,
+  ];
+}
+
 export function buildNftCleanupCmds(rule: any, options: { removeStateFiles?: boolean; cleanupConntrack?: boolean } = {}): string[] {
   const ruleId = Number(rule.id) || 0;
   const comment = nftComment(rule);
+  if (isManagedIPv4PortRule(rule)) {
+    const port = Number(rule.sourcePort);
+    if (ruleId < 1 || !Number.isSafeInteger(ruleId) || !Number.isInteger(port) || port < 1 || port > 65535) return [];
+    return [`if command -v nft >/dev/null 2>&1 && nft list table inet ${nftTable} >/dev/null 2>&1; then { ${managedNftDeletes(ruleId, port)}; } | nft -f -; fi`];
+  }
   const cmds = [
     ...buildNftPortCleanupCmds(Number(rule.sourcePort), rule.protocol),
     ...buildNftForwardTargetCleanupCmds(rule),
@@ -349,6 +447,7 @@ export function buildIptablesTransitionCleanupCmds(rule: any): string[] {
 }
 
 export function buildNftForwardCmds(rule: any): string[] {
+  if (isManagedIPv4PortRule(rule)) return buildManagedNftForwardCmds(rule);
   const protos = forwardRuleProtocols(rule.protocol);
   const ruleId = Number(rule.id) || 0;
   const comment = nftComment(rule);
@@ -407,7 +506,7 @@ export function buildNftForwardCmds(rule: any): string[] {
   return cmds;
 }
 
-export function buildManagedPortCleanupCmds(port: number, protocol?: string): string[] {
+export function buildManagedPortCleanupCmds(port: number, protocol?: string, rule?: { ipv4Only?: unknown }): string[] {
   const normalizedProtocol = normalizeForwardRuleProtocol(protocol, "both");
   const protocols = forwardRuleProtocols(protocol, "both");
   const legacyServiceCleanup = normalizedProtocol === "both"
@@ -418,8 +517,10 @@ export function buildManagedPortCleanupCmds(port: number, protocol?: string): st
       ]
     : [];
   return [
-    ...buildIptablesForwardPortCleanupCmds(port, protocol),
-    ...buildNftPortCleanupCmds(port, protocol),
+    ...(rule && isManagedIPv4PortRule(rule) ? [] : [
+      ...buildIptablesForwardPortCleanupCmds(port, protocol),
+      ...buildNftPortCleanupCmds(port, protocol),
+    ]),
     ...legacyServiceCleanup,
     ...protocols.map((proto) => removeManagedServiceCmd(`forwardx-socat-${proto}-${port}`)),
     removeManagedServiceCmd(`forwardx-realm-${normalizedProtocol}-${port}`),
@@ -430,6 +531,7 @@ export function buildManagedPortCleanupCmds(port: number, protocol?: string): st
 }
 
 export function buildIptablesForwardCleanupCmds(rule: any): string[] {
+  if (isManagedIPv4PortRule(rule)) return buildManagedIptablesCleanupCmds(Number(rule.id), Number(rule.sourcePort));
   const targetIp = cleanAddress(rule.targetIp);
   const binary = iptablesBinaryForTarget(targetIp);
   const protos = forwardRuleProtocols(rule.protocol);
@@ -444,6 +546,7 @@ export function buildIptablesForwardCleanupCmds(rule: any): string[] {
 }
 
 export function buildIptablesForwardCmds(rule: any): string[] {
+  if (isManagedIPv4PortRule(rule)) return buildManagedIptablesForwardCmds(rule);
   const targetIp = cleanAddress(rule.targetIp);
   const binary = iptablesBinaryForTarget(targetIp);
   const protos = forwardRuleProtocols(rule.protocol);

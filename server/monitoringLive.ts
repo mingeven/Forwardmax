@@ -17,6 +17,11 @@ const ruleSchema = z.object({
     retransmits: count.optional(),
   }).optional(),
 });
+const kernelRuleSchema = ruleSchema.pick({ id: true, rx: true, tx: true, epoch: true }).extend({
+  source: z.enum(["native-nft-v1", "iptables-v1", "process-nft-v1", "process-iptables-v1"]),
+});
+const kernelBatchSchema = z.object({ tick: count, rules: z.array(kernelRuleSchema).max(512) });
+const kernelFreshnessMs = 25_000;
 const payloadSchema = z.object({
   process: z.string().regex(/^[\w.:-]{1,192}$/),
   tick: count, startedAt: count, sampledAt: count,
@@ -24,6 +29,7 @@ const payloadSchema = z.object({
   defaultInterface: name.optional(),
   interfaces: z.array(nicSchema).max(32),
   rules: z.array(ruleSchema).max(512),
+  kernelRules: z.unknown().optional(),
   tcp: z.object({ current: count, retransmits: count, failed: count }).optional(),
 });
 
@@ -69,6 +75,8 @@ function setBounded<K, V>(map: Map<K, V>, key: K, value: V, limit: number) {
 export class MonitoringLive {
   private readonly hosts = new Map<number, Host>();
   private readonly rules = new Map<string, Series<z.infer<typeof ruleSchema>>>();
+  private readonly kernelRules = new Map<string, Series<z.infer<typeof kernelRuleSchema>>>();
+  private readonly kernelHosts = new Map<number, Host>();
   private readonly interfaces = new Map<string, Series<z.infer<typeof nicSchema>>>();
   private readonly networkHosts = new Map<number, Host>();
   private readonly networkInterfaces = new Map<string, Series<z.infer<typeof nicSchema>>>();
@@ -117,6 +125,21 @@ export class MonitoringLive {
       this.store(this.rules, key, row, `${report.process}:${row.source}:${row.epoch}`, host, 4096,
         (entry, previous, point) => this.detectRule(hostId, entry, previous, point, interfaceErrors));
     }
+    const kernel = kernelBatchSchema.safeParse(report.kernelRules);
+    if (kernel.success) {
+      const { tick, rules } = kernel.data;
+      const previous = this.kernelHosts.get(hostId);
+      if (tick <= report.tick && report.tick - tick <= kernelFreshnessMs
+        && (!previous || previous.process !== host.process || tick > previous.tick)
+        && new Set(rules.map(row => row.id)).size === rules.length) {
+        const observed = { ...host, tick, at: clockBase + tick, collectedAt: report.startedAt + tick };
+        setBounded(this.kernelHosts, hostId, observed, 1024);
+        for (const row of rules) {
+          this.store(this.kernelRules, `${hostId}:${row.id}`, row,
+            `${host.process}:${row.source}:${row.epoch}`, observed, 4096, undefined, 35, kernelFreshnessMs);
+        }
+      }
+    }
     for (const row of report.interfaces) this.store(this.interfaces, `${hostId}:${row.name}`, row, report.process, host, 4096);
     return true;
   }
@@ -151,11 +174,11 @@ export class MonitoringLive {
   }
 
   private store<T extends Counter>(map: Map<string, Series<T>>, key: string, row: T, epoch: string, host: Host, limit: number,
-    detect?: (entry: Series<T>, prior: Series<T>, point: Rate) => void, windowSize = 35) {
+    detect?: (entry: Series<T>, prior: Series<T>, point: Rate) => void, windowSize = 35, freshnessMs = monitoringFreshnessMs) {
     const prior = map.get(key);
     const intervalMs = host.tick - (prior?.tick ?? host.tick);
-    const contiguous = prior && prior.epoch === epoch && intervalMs >= 500 && intervalMs <= monitoringFreshnessMs
-      && host.at - prior.at <= monitoringFreshnessMs && row.rx >= prior.latest.rx && row.tx >= prior.latest.tx;
+    const contiguous = prior && prior.epoch === epoch && intervalMs >= 500 && intervalMs <= freshnessMs
+      && host.at - prior.at <= freshnessMs && row.rx >= prior.latest.rx && row.tx >= prior.latest.tx;
     const entry: Series<T> = { latest: row, epoch, tick: host.tick, at: host.at, points: contiguous ? prior.points : [] };
     if (contiguous) {
       const point = {
@@ -274,9 +297,9 @@ export class MonitoringLive {
     }
   }
 
-  private view<T extends Counter>(host: Host | undefined, entry: Series<T> | undefined) {
+  private view<T extends Counter>(host: Host | undefined, entry: Series<T> | undefined, freshnessMs = monitoringFreshnessMs) {
     const current = !!entry && !!host && entry.tick === host.tick && entry.at === host.at;
-    const stale = !!entry && this.now() - entry.at > monitoringFreshnessMs;
+    const stale = !!entry && this.now() - entry.at > freshnessMs;
     const status: MonitoringSampleStatus = stale ? "stale" : !current ? "missing" : entry.points.length ? "fresh" : "baseline";
     return {
       status, latest: entry?.latest ?? null, at: entry?.at ?? null,
@@ -287,6 +310,13 @@ export class MonitoringLive {
       congestion: status === "fresh" ? entry?.congestion ?? null : null,
       congestionWarning: status === "fresh" ? entry?.congestionWarning ?? null : null,
     };
+  }
+
+  kernelRule(hostId: number, ruleId: number) {
+    const host = this.kernelHosts.get(hostId);
+    const current = this.hosts.get(hostId);
+    return this.view(host?.process === current?.process ? host : undefined,
+      this.kernelRules.get(`${hostId}:${ruleId}`), kernelFreshnessMs);
   }
 
   rule(hostId: number, ruleId: number) {

@@ -205,3 +205,32 @@ test("physical samples use actual elapsed time, retain a burst and reject replay
   assert.equal(live.host(1).rate, null);
   assert.equal(record([snapshot(5000, 51, 71, "9")], 19_000), false);
 });
+
+test("batched kernel counters keep their own clock, expire and never overwrite native rule samples", () => {
+  let now = start;
+  const live = new MonitoringLive(() => now);
+  const report = (tick: number, observed: number, rx: number | null) => {
+    now = start + tick;
+    return live.record(1, {
+      ...sample(tick, tick * 1000, tick * 500),
+      kernelRules: { tick: observed, rules: rx === null ? [] : [
+        { id: 9, rx, tx: 0, source: "native-nft-v1", epoch },
+      ] },
+    });
+  };
+  assert.equal(report(1000, 500, 0), true);
+  assert.equal(live.kernelRule(1, 9).status, "baseline");
+  assert.equal(report(7000, 5500, 6_250_000), true);
+  assert.equal(live.kernelRule(1, 9).rate?.rx, 10);
+  assert.equal(live.kernelRule(1, 9).rate?.intervalMs, 5000);
+  assert.equal(report(8000, 5500, 99_000_000), true);
+  assert.equal(live.kernelRule(1, 9).rate?.rx, 10);
+  assert.equal(live.rule(1, 8).rate?.rx, 8);
+  assert.equal(report(9000, 8500, 17), true);
+  assert.equal(live.kernelRule(1, 9).status, "baseline");
+  assert.equal(live.kernelRule(1, 9).rate, null);
+  assert.equal(report(12_000, 11_000, null), true);
+  assert.equal(live.kernelRule(1, 9).status, "missing");
+  now += 25_000;
+  assert.equal(live.kernelRule(1, 9).status, "stale");
+});
