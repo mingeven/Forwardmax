@@ -72,9 +72,19 @@ sleep 0.3
 verify_client() {
   in_ns "$client" python3 "$source_dir/port-forward-engine-fixture.py" transfer "$2" | tee -a "$evidence/$1.jsonl"
 }
+run_plan() {
+  local plan=$1 command
+  # Agent executes individual commands, retaining explicit "optional" exits.
+  while IFS= read -r command; do
+    in_ns "$entry" sh -c "$command" || {
+      printf 'plan_failed=%s command=%s\n' "$(basename "$plan")" "$command" | tee -a "$evidence/results.txt" >&2
+      return 1
+    }
+  done < "$plan"
+}
 for tool in nftables iptables; do
   for id in 12 120; do
-    in_ns "$entry" sh -e "$fixture/$tool-$id-apply.sh"
+    run_plan "$fixture/$tool-$id-apply.sh"
   done
   verify_client "$tool" 18080
   verify_client "$tool" 18081
@@ -91,13 +101,13 @@ for tool in nftables iptables; do
       grep -E "^ *[1-9][0-9]* +[1-9][0-9]* .*fwx-stat-$port:out" "$evidence/iptables-before.txt" >/dev/null
     done
   fi
-  in_ns "$entry" sh -e "$fixture/$tool-12-remove.sh"
+  run_plan "$fixture/$tool-12-remove.sh"
   in_ns "$client" python3 "$source_dir/port-forward-engine-fixture.py" blocked 18080
   verify_client "$tool" 18081
-  in_ns "$entry" sh -e "$fixture/$tool-12-apply.sh"
+  run_plan "$fixture/$tool-12-apply.sh"
   verify_client "$tool" 18080
-  in_ns "$entry" sh -e "$fixture/$tool-12-remove.sh"
-  in_ns "$entry" sh -e "$fixture/$tool-120-remove.sh"
+  run_plan "$fixture/$tool-12-remove.sh"
+  run_plan "$fixture/$tool-120-remove.sh"
   printf '%s: TCP, UDP, counters, pause, reapply, sibling isolated\n' "$tool" | tee -a "$evidence/results.txt"
 done
 for tool in gost realm socat nginx; do

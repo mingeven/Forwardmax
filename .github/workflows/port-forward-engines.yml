@@ -60,9 +60,14 @@ jobs:
           evidence="$fixture/evidence"
           mkdir -p "$evidence"
           printf 'source=%s\n' "$GITHUB_SHA" > "$evidence/source.txt"
-          sudo systemd-run --scope --quiet --property=CPUQuota=200% --property=MemoryMax=1G --property=MemorySwapMax=0 \
+          if ! sudo systemd-run --scope --quiet --property=CPUQuota=200% --property=MemoryMax=1G --property=MemorySwapMax=0 \
             -- env FORWARDMAX_ENFORCE_ENGINE_LIMITS=1 GOST_BINARY="$fixture/forwardx-runtime-linux-amd64" REALM_BINARY="$fixture/realm" \
-            bash "$GITHUB_WORKSPACE/scripts/verify-port-forward-engines.sh" "$fixture" "$evidence"
+            bash "$GITHUB_WORKSPACE/scripts/verify-port-forward-engines.sh" "$fixture" "$evidence" > "$evidence/run.log" 2>&1; then
+            cat "$evidence/run.log"
+            message=$(tail -12 "$evidence/run.log" | tr '\n' ' ')
+            echo "::error::${message//%/%25}"
+            exit 1
+          fi
           (
             cd "$evidence"
             sha256sum ./* > SHA256SUMS.tmp
