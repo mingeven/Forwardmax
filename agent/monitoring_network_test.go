@@ -94,13 +94,15 @@ func TestMonitoringNetworkIperfCapture(t *testing.T) {
 		var output []byte
 		var err error
 		go func() { defer close(completed); output, err = client.Output() }()
+		timeout := time.NewTimer(time.Duration(duration+12) * time.Second)
+		defer timeout.Stop()
 		for running := true; running; {
 			select {
 			case <-hostInterfaceReady:
 				take()
 			case <-completed:
 				running = false
-			case <-time.After(time.Duration(duration+12) * time.Second):
+			case <-timeout.C:
 				if client.Process != nil {
 					_ = client.Process.Kill()
 				}
@@ -110,7 +112,17 @@ func TestMonitoringNetworkIperfCapture(t *testing.T) {
 		if err != nil || !json.Valid(output) {
 			t.Fatalf("%s: %v: %s", label, err, output)
 		}
-		runs = append(runs, capture{label, start, tick(), output})
+		var result struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(output, &result); err != nil || result.Error != "" {
+			t.Fatalf("%s: invalid iperf3 result: %v %s", label, err, result.Error)
+		}
+		end := tick()
+		if end-start < int64(duration)*1000-500 {
+			t.Fatalf("%s: iperf3 returned after only %d ms", label, end-start)
+		}
+		runs = append(runs, capture{label, start, end, output})
 	}
 	start := tick()
 	for tick()-start < 4500 {
@@ -122,10 +134,13 @@ func TestMonitoringNetworkIperfCapture(t *testing.T) {
 		}
 	}
 	runs = append(runs, capture{Name: "idle", Start: start, End: tick()})
+	// Reporting may slip to three seconds when a one-second ticker lands just
+	// short of the two-second boundary. Preserve two interior reference points.
+	const steadySeconds = 8
 	for _, rate := range []string{"5M", "10M", "20M", "40M", "50M"} {
-		captureTraffic(rate, 6, "-u", "-b", rate, "-l", "1200")
+		captureTraffic(rate, steadySeconds, "-u", "-b", rate, "-l", "1200")
 	}
-	captureTraffic("bidir", 6, "--bidir", "-b", "20M")
+	captureTraffic("bidir", steadySeconds, "--bidir", "-b", "20M")
 	waitForSamples := func(duration time.Duration) {
 		timer := time.NewTimer(duration)
 		defer timer.Stop()
@@ -141,7 +156,7 @@ func TestMonitoringNetworkIperfCapture(t *testing.T) {
 	waitForSamples(3 * time.Second)
 	captureTraffic("burst", 2, "-u", "-b", "50M", "-l", "1200")
 	waitForSamples(3 * time.Second)
-	captureTraffic("24-tcp-streams", 6, "-P", "24", "-b", "7M")
+	captureTraffic("24-tcp-streams", steadySeconds, "-P", "24", "-b", "7M")
 	file, err := os.Create(destination)
 	if err != nil {
 		t.Fatal(err)

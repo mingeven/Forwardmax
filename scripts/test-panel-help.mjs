@@ -124,8 +124,9 @@ try {
       return (await me.json())?.result?.data?.json?.role;
     })()`);
   }
-  async function screenshot(name) {
-    await evaluate("window.scrollTo(0,0); document.fonts.ready.then(() => true)");
+  async function screenshot(name, anchor) {
+    await evaluate(anchor ? `(${anchor}).scrollIntoView({block:'start'}); document.fonts.ready.then(() => true)`
+      : "window.scrollTo(0,0); document.fonts.ready.then(() => true)");
     await wait(400);
     const { data } = await send("Page.captureScreenshot", { format: "png", fromSurface: true });
     writeFileSync(join(evidence, name), Buffer.from(data, "base64"));
@@ -235,7 +236,7 @@ try {
     await click(button("复制全部地址", scoped));
     assert.equal(await evaluate("navigator.clipboard.readText()"), ["192.0.2.12", "192.0.2.10", "192.0.2.11", "ingress.example.test"]
       .map(address => address + ":" + sourcePort).join("\n"));
-    await screenshot("scoped-port-rules.png");
+    await screenshot("scoped-port-rules.png", scoped);
     await click(`${scoped}?.querySelector('button[aria-label="编辑"]')`);
     await eventually(`${dialog}?.innerText.includes('编辑规则')`);
     await eventually(`[...${dialog}.querySelectorAll('input')].some(el => el.value === ${JSON.stringify(String(sourcePort))})`);
@@ -270,7 +271,7 @@ try {
     await screenshot("help-https-proxy.png");
     await visit("/help#multi-ingress");
     await eventually(`!!document.querySelector('#multi-ingress') && document.body.innerText.includes('只读网络诊断')`);
-    await screenshot("help-iepl.png");
+    await screenshot("help-iepl.png", `document.querySelector('#multi-ingress')`);
     await visit("/help#monitoring");
     await eventually(`!!document.querySelector('#bandwidth-measurement')`);
     await visit("/settings");
