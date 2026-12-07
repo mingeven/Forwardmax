@@ -129,11 +129,16 @@ startAgent();
 const targetPort = 49192;
 const sourcePort = 49193;
 let received = 0;
+let backgroundAccepts = 0;
 const backgroundReceived = [];
 const backgroundSockets = [];
 const backgroundTarget = compareAtScale ? net.createServer(connection => {
-  const index = backgroundReceived.push(0) - 1;
-  connection.on("data", data => { backgroundReceived[index] += data.length; });
+  backgroundAccepts++;
+  let index;
+  connection.on("data", data => {
+    index ??= backgroundReceived.push(0) - 1;
+    backgroundReceived[index] += data.length;
+  });
   connection.on("error", () => {});
 }) : null;
 const target = net.createServer(socket => {
@@ -168,17 +173,32 @@ try {
   const backgroundPorts = [];
   if (backgroundTarget) {
     await serverListen(backgroundTarget, 49194);
-    for (let index = 0; index < 119; index++) {
-      const port = 28000 + index;
-      await post("rules.create", { hostId: host.id, name: `Load rule ${index + 2}`, forwardType: "gost", protocol: "tcp",
-        sourcePort: port, targetIp: "127.0.0.1", targetPort: 49194 });
-      if (index < 23) backgroundPorts.push(port);
+    // Apply the fixture inventory to both Agents in one synchronization,
+    // without interleaving 119 single-rule configuration refreshes with load.
+    process.kill(agent.pid, "SIGSTOP");
+    try {
+      for (let index = 0; index < 119; index++) {
+        const port = 28000 + index;
+        await post("rules.create", { hostId: host.id, name: `Load rule ${index + 2}`, forwardType: "gost", protocol: "tcp",
+          sourcePort: port, targetIp: "127.0.0.1", targetPort: 49194 });
+        if (index < 23) backgroundPorts.push(port);
+      }
+    } finally {
+      process.kill(agent.pid, "SIGCONT");
     }
   }
   // Wait for GOST to bring up the configured listener.
   await get("monitoring.snapshot", { view: "rules" });
   socket = await connect(sourcePort);
   for (const port of backgroundPorts) backgroundSockets.push(await connect(port));
+  if (compareAtScale) {
+    await retry(async () => {
+      const accepts = backgroundAccepts;
+      await wait(4_000);
+      assert.ok(backgroundAccepts - accepts <= 720, `${backgroundAccepts - accepts} connections in the configuration settling window`);
+    }, 5, 0);
+  }
+  const openingConnections = backgroundAccepts;
   const beforeFootprint = compareResources || process.env.FORWARDMAX_VERIFY_DISCONNECT === "1" ? fixtureFootprint() : null;
   // File notifications can be coalesced. Record them separately from file size
   // and do not use them as a count of SQL statements or commits.
@@ -318,11 +338,11 @@ try {
         const rtts = measurements.map(row => row.ingressRttMs).filter(Number.isFinite).sort((a, b) => a - b);
         // TCPing also connects to the shared target. Its empty connections do
         // not represent load streams and must not enter the throughput check.
-        const backgroundMbps = backgroundReceived.filter(bytes => bytes > 0).map(bytes => bytes * 8 / elapsed / 1_000);
+        const backgroundMbps = backgroundReceived.map(bytes => bytes * 8 / elapsed / 1_000);
         const interruptedTCP = [socket, ...backgroundSockets].filter(connection => connection.destroyed).length;
         assert.equal(interruptedTCP, 0, `the load fixture had ${interruptedTCP} interrupted TCP connections`);
         if (compareAtScale) {
-          assert.equal(backgroundMbps.length, 23, `expected 23 streams with application payload across ${backgroundReceived.length} accepted connections`);
+          assert.equal(backgroundMbps.length, 23, `expected 23 streams with application payload across ${backgroundAccepts} accepted connections`);
           assert.ok(backgroundMbps.every(mbps => mbps >= 6.3 && mbps <= 7.7), `load stream rates ${backgroundMbps}`);
         }
         console.log(JSON.stringify({
@@ -331,10 +351,13 @@ try {
           presenceBodyKbps: kbps("presenceBodyBytes"), monitoringBodyKbps: kbps("monitorBodyBytes"),
           sqliteBefore: beforeFootprint.sqliteBytes, sqliteAfter: after.sqliteBytes, sqliteChangeNotifications: sqliteChanges,
           transferMbps: received * 8 / elapsed / 1_000, backgroundTransferMbps: backgroundMbps.reduce((sum, value) => sum + value, 0),
-          backgroundProbeConnections: backgroundReceived.length - backgroundMbps.length,
+          backgroundProbeConnections: Math.max(0, backgroundAccepts - Math.max(openingConnections, backgroundMbps.length)),
+          backgroundConnectionsBeforeLoad: openingConnections,
           elapsedMs: elapsed, ingressRttSamples: rtts.length, ingressRttP95Ms: rtts.at(Math.ceil(rtts.length * .95) - 1) ?? null,
           interruptedTCP,
         }));
+        assert.ok(!compareAtScale || backgroundAccepts - openingConnections <= 1_440,
+          `observed ${backgroundAccepts - openingConnections} additional accepted connections during steady load`);
       }
       console.log(JSON.stringify({
         footprint: { before: beforeFootprint, after,
