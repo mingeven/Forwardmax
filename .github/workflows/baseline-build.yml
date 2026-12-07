@@ -227,9 +227,10 @@ jobs:
             trap 'docker rm -fv "$instance" >/dev/null 2>&1 || true' EXIT
             if ! timeout 3m docker exec -i -e FORWARDMAX_MONITORING_FAST=1 -e FORWARDMAX_REQUIRE_LIMITS=1 \
               -e FORWARDMAX_MONITORING_COMPARE=1 -e FORWARDMAX_MONITORING_COMPARE_SCALE=1 \
-              "$instance" node --input-type=module - < scripts/test-monitoring-live.mjs |
+              "$instance" node --input-type=module - < scripts/test-monitoring-live.mjs 2>"$evidence/$version.stderr.txt" |
               tee "$evidence/$version.jsonl"; then
-              echo "::error title=Monitoring footprint::$version did not pass the constrained load fixture"
+              detail="$(sed -n '/^AssertionError\|^Error:\|^TypeError:/p' "$evidence/$version.stderr.txt" | cut -c 1-240 | head -1)"
+              echo "::error title=Monitoring footprint::$version did not pass the constrained load fixture. ${detail:-See the captured fixture stderr.}"
               docker logs --tail 25 "$instance" >&2
               exit 1
             fi
