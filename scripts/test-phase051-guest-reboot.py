@@ -31,7 +31,8 @@ def record(stage, **data):
     with evidence.open("a") as f:
         f.write(line + "\n")
     print(line, flush=True)
-    if port_engine_guest and stage in {"guest-reboot", "guest-port-before-reboot", "guest-port-after-panel-reboot", "guest-port-after-reboot", "guest-port-reboot", "guest-result"}:
+    if port_engine_guest and stage in {"guest-reboot", "guest-port-before-reboot", "guest-port-after-panel-reboot",
+            "guest-port-after-reboot", "guest-port-reboot", "guest-port-fail", "guest-result"}:
         print("::notice title=Ubuntu guest qualification::" + line, flush=True)
 
 check_stage = "setup"
@@ -191,7 +192,7 @@ def startup(role, stack):
         "-nic", f"user,model=virtio-net-pci,ipv6=off,{forwards}"],
         role + "-serial", stack)
 
-def qualify_port_engine_boot(healthy):
+def qualify_port_engine_boot(admin):
     global check_stage
     check_stage = "install-disposable-guest-tools"
     try:
@@ -231,20 +232,48 @@ def qualify_port_engine_boot(healthy):
             "sourcePort": 20500 + i, "targetIp": "10.231.72.2", "targetPort": 31129})
         assert rule["id"] > 0
 
+    failures = []
+
+    def failed(tool, stage, error):
+        failures.append((tool, stage))
+        record("guest-port-fail", check=stage, tool=tool, error=type(error).__name__, message=str(error)[:180])
+
     def verify_rules(stage):
+        reachable = []
         for i, tool in enumerate(engine_names):
-            wait(lambda: connect(20500 + i).close(), 50)
-            record(stage, tool=tool, port=20500 + i, authenticatedHost=host["id"])
+            try:
+                wait(lambda: connect(20500 + i).close(), 50)
+                reachable.append(tool)
+                record(stage, tool=tool, port=20500 + i, authenticatedHost=host["id"])
+            except RuntimeError as error:
+                failed(tool, stage, error)
+        return reachable
 
     check_stage = "six-engine-initial-forwarding"
     verify_rules("guest-port-before-reboot")
     check_stage = "six-engine-panel-guest-reboot"
     with contextlib.ExitStack() as active:
-        streams = [active.enter_context(connect(20500 + i)) for i in range(len(engine_names))]
-        reboot("panel", healthy)
-        for stream in streams:
-            echo(stream)
-        record("guest-port-after-panel-reboot", activeStreams=len(streams))
+        streams = {}
+        for i, tool in enumerate(engine_names):
+            try:
+                streams[tool] = active.enter_context(connect(20500 + i))
+            except (OSError, AssertionError) as error:
+                failed(tool, "before-panel-reboot", error)
+
+        before = ready("panel")
+        remote("panel", "sudo systemctl reboot", check=False)
+        def panel_booted():
+            after = ready("panel")
+            assert before != after
+            return after
+        after = wait(panel_booted, 240)
+        for tool, stream in streams.items():
+            try:
+                echo(stream)
+                record("guest-port-after-panel-reboot", tool=tool, before=before, after=after)
+            except (OSError, AssertionError) as error:
+                failed(tool, "after-panel-reboot", error)
+
     check_stage = "six-engine-real-guest-reboot"
     before = boot_id("entry")
     remote("entry", "sudo systemctl reboot", check=False)
@@ -253,11 +282,12 @@ def qualify_port_engine_boot(healthy):
         assert before != after
         return after
     after = wait(new_boot, 240)
-    verify_rules("guest-port-after-reboot")
+    recovered = verify_rules("guest-port-after-reboot")
+    wait(lambda: rpc("setup.status"))
+    rpc("auth.login", admin)
     assert wait(registered, 30)["id"] == host["id"]
-    echo(healthy)
-    record("guest-port-reboot", before=before, after=after, identityPreserved=True, healthyFXP=True,
-           tools=engine_names)
+    record("guest-port-reboot", before=before, after=after, identityPreserved=True, tools=recovered)
+    assert not failures, f"Guest direct-port failures: {failures}"
 
 with contextlib.ExitStack() as stack:
     sink = stack.enter_context(socketserver.ThreadingTCPServer(("127.0.0.1", 31129), Echo))
@@ -293,7 +323,7 @@ with contextlib.ExitStack() as stack:
     rpc("setup.createAdmin", {"email": admin["username"], "password": admin["password"], "name": "Phase 05.1"})
     rpc("auth.login", admin)
     if port_engine_guest:
-        qualify_port_engine_boot(healthy)
+        qualify_port_engine_boot(admin)
     else:
         upstream = {"id":1, "name":"guest-test", "hosts":[3,4], "uploadMbps":900, "downloadMbps":900}
         rpc("smartBalancing.save", {"mode":"off", "capacity":{"upstreams":[upstream]}})
