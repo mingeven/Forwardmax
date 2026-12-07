@@ -95,6 +95,14 @@ SQLite 通知可能合并，只反映文件变更活动。稳定大小的 WAL �
 - 增加仅供隔离诊断启用的计数后，未修复 Agent 出现 39,392 轮强制 TCPing，其中 39,391 轮在规则动作待处理时启动，39,389 轮将结果丢弃并留下强制请求。累计 202,464 次 TCPing 拨号与 0 次自检拨号。普通规则从本地状态发现，调度入口原先只检查显式探测列表。列表为空时，采集仍能启动，随后因动作尚未完成丢弃结果。采集结束立即唤醒了同一强制请求，形成紧密重试。[调用路径及实测计数](https://github.com/mingeven/Forwardmax/actions/runs/47789001266/job/146526263717)
 - 修复后，规则动作排队时延后普通规则及拓扑拨号，独立服务探测继续按时检查。强制请求合并为一个待执行状态，队列清空后重新唤醒。现有周期、单轮探测参数及 GOST / FXP 工件沿用。回归用例在未修复代码上捕获错误启动，修复后通过。候选压测仍使用原来的空连接阈值并校验繁忙期间的强制轮数为零。
 
+## 候选提交的最后复测
+
+发布源码为 `cd289cff47e98c9b937b465e6a12f88c1bf1fabf`。同一实效 2 CPU、1 GiB、无 Swap 的隔离环境运行 120 条规则和 24 路真实 TCP。旧版与修复版业务总实收分别为 169.88 和 169.91 Mbps，业务 TCP 中断均为 0。旧版出现 245,895 条额外连接，Agent 使用单核 137.29%。修复版额外连接与动作繁忙期间的强制探测轮数均为 0，Agent 使用单核 1.23% 和结束 RSS 35.88 MiB，主控使用单核 2.12% 和结束 RSS 179.14 MiB。Presence 请求体 26.76 Kbps，监控字段 17.04 Kbps。SQLite 文件无增长，观察到 13 次文件变化通知。[发布提交 CI](https://github.com/mingeven/Forwardmax/actions/runs/47791732663) · [负载记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.330-stability-rc.cd289cff/candidate.jsonl)
+
+发布提交的 IPv4 veth 复测使用 8 秒稳态窗口，误差阈值保持 3%。10 Mbps 及以上稳态流量的同窗最大相对差约 0.046%，双向 TCP 分别测得包接口入向 20.32 与出向 20.31 Mbps。2 秒突发的业务实收约 49.97 Mbps，网卡峰值 51.76 Mbps。[最新 IPv4 同窗数据](https://github.com/mingeven/Forwardmax/releases/download/v2.3.330-stability-rc.cd289cff/bandwidth-accuracy.jsonl)
+
+`2.3.330` 主控与 `2.2.230` 发布版 Agent 在隔离环境实测完成 IPv4 注册、规则下发、GOST 业务和监控，持续约 7 Mbps 的阶段测得 6.94 Mbps。相同源码完成双架构、HTTPS 代理、IEPL 多地址同端口、FXP、原生 GOST、认证及 SQLite 至 MySQL/PostgreSQL 的迁移保护检查。[混合版本记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.330-stability-rc.cd289cff/mixed-agent.jsonl)
+
 ## 验收范围
 
 隔离网卡误差、短窗峰值、120 条运行时计量、主控及 Agent 暂停恢复及稳态短时性能均分别留存实测记录。真实运营商 IEPL 和 NY 同网卡、同方向、同窗对照及生产验证留给现场验收。长期秒级峰值和精确数据库写入次数仍无实测依据。
