@@ -1,0 +1,77 @@
+name: Recheck port engines with tested image
+
+on:
+  push:
+    branches: [test/port-engine-runtime-recheck]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  recheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47828168766
+          name: port-engines-panel
+          path: ${{ runner.temp }}/previous
+      - name: Recover compact evidence from the first recheck
+        run: |
+          jq -rc 'select(.stage == "engine-traffic") |
+            {tool, sent, received, counters,
+              samples: ([.readings[] | select(.status == "fresh") | {source,rx,tx,intervalMs,at}] | unique_by(.at))} |
+            "::notice title=Previous traffic evidence::" + tojson' "$RUNNER_TEMP/previous/port-engines-panel.jsonl"
+          jq -rc 'select(.stage == "pass" or .stage == "fail" or .stage == "offline-forwarding-and-ledger") |
+            "::notice title=Previous lifecycle evidence::" + tojson' "$RUNNER_TEMP/previous/port-engines-panel.jsonl"
+          jq -rc 'select(.stage == "agent-log-tail" and .name == "node-container-restart") |
+            ([.lines | split("\n")[] | select(test("failed|recovery|listen|restore"; "i"))] | .[-5:]) |
+            "::notice title=Previous recovery diagnostics::" + join(" | ")' "$RUNNER_TEMP/previous/port-engines-panel.jsonl"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47828168766
+          name: tested-image-amd64
+          path: ${{ runner.temp }}/reviewed-image
+      - name: Run the test fixture with the same tested product image
+        env:
+          FORWARDMAX_PHASE031_DISPOSABLE: "1"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source=795db1aec89ee2d0f3d58c7737bc5957128ed989
+          (cd "$RUNNER_TEMP/reviewed-image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          fixture="$(mktemp -d)"
+          trap 'rm -rf -- "$fixture"' EXIT
+          gh release download v2.9.4 -R zhboner/realm --dir "$fixture" -p realm-x86_64-unknown-linux-musl.tar.gz
+          (
+            cd "$fixture"
+            printf '%s  %s\n' a19b86c4ae4642d5864821b41d23633c0c91df279a88496c05834dc584169175 realm-x86_64-unknown-linux-musl.tar.gz | sha256sum -c -
+            tar -xzf realm-x86_64-unknown-linux-musl.tar.gz realm
+          )
+          docker build --tag forwardmax:port-engines-node --file - "$fixture" <<'DOCKER'
+          FROM forwardmax:ci
+          RUN apt-get -o Acquire::ForceIPv4=true update --error-on=any \
+            && apt-get install -y --no-install-recommends iproute2 procps iptables nftables sysvinit-utils socat nginx libnginx-mod-stream \
+            && rm -rf /var/lib/apt/lists/*
+          COPY --chmod=0755 realm /usr/local/bin/realm
+          DOCKER
+          evidence="$RUNNER_TEMP/port-engines-panel.jsonl"
+          if ! node scripts/test-port-engines-panel.mjs forwardmax:ci forwardmax:port-engines-node "$source" "$evidence"; then
+            if [ -s "$evidence" ]; then
+              jq -rc 'select(.stage == "fail") | "::error title=Six-engine recheck::" + .name + " " + .message' "$evidence"
+            fi
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: port-engine-runtime-recheck
+          path: ${{ runner.temp }}/port-engines-panel.jsonl
+          if-no-files-found: ignore
