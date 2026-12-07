@@ -96,6 +96,25 @@ function fixtureFootprint() {
   };
 }
 
+async function recordFixtureAgentStacks() {
+  process.kill(agent.pid, "SIGQUIT");
+  await wait(700);
+  const log = fs.readFileSync("/tmp/forwardmax-monitoring-agent.log", "utf8");
+  const groups = new Map();
+  for (const stack of log.split(/\n\n(?=goroutine \d+ )/)) {
+    if (!/goroutine \d+ \[(?:running|runnable|IO wait|syscall)/.test(stack)) continue;
+    const calls = stack.split("\n").flatMap(line => {
+      const match = /^((?:main|net|internal\/poll)\.[\w().*]+)\(/.exec(line);
+      return match ? [match[1]] : [];
+    }).slice(0, 8);
+    if (!calls.length) continue;
+    const key = calls.join(" ← ");
+    groups.set(key, (groups.get(key) ?? 0) + 1);
+  }
+  const stacks = [...groups].sort((a, b) => b[1] - a[1]).slice(0, 12);
+  console.log(JSON.stringify({ kind: "bandwidth-agent-stacks", stacks }));
+}
+
 await retry(() => get("setup.status"));
 const status = await get("setup.status");
 assert.equal(status.hasAdmin, false, "requires a disposable instance");
@@ -192,11 +211,16 @@ try {
   socket = await connect(sourcePort);
   for (const port of backgroundPorts) backgroundSockets.push(await connect(port));
   if (compareAtScale) {
-    await retry(async () => {
-      const accepts = backgroundAccepts;
-      await wait(4_000);
-      assert.ok(backgroundAccepts - accepts <= 720, `${backgroundAccepts - accepts} connections in the configuration settling window`);
-    }, 5, 0);
+    try {
+      await retry(async () => {
+        const accepts = backgroundAccepts;
+        await wait(4_000);
+        assert.ok(backgroundAccepts - accepts <= 720, `${backgroundAccepts - accepts} connections in the configuration settling window`);
+      }, 5, 0);
+    } catch (error) {
+      await recordFixtureAgentStacks();
+      throw error;
+    }
   }
   const openingConnections = backgroundAccepts;
   const beforeFootprint = compareResources || process.env.FORWARDMAX_VERIFY_DISCONNECT === "1" ? fixtureFootprint() : null;
