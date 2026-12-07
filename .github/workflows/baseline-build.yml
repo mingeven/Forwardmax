@@ -225,12 +225,16 @@ jobs:
             if [[ "$version" == baseline ]]; then image="$baseline"; else image=forwardmax:ci; fi
             instance="$(docker run -d --network none --memory 1g --memory-swap 1g --cpus 2 -e DATABASE_TYPE=sqlite "$image")"
             trap 'docker rm -fv "$instance" >/dev/null 2>&1 || true' EXIT
-            if ! docker exec -i -e FORWARDMAX_MONITORING_FAST=1 -e FORWARDMAX_REQUIRE_LIMITS=1 \
-              -e FORWARDMAX_MONITORING_COMPARE=1 "$instance" node --input-type=module - < scripts/test-monitoring-live.mjs |
+            if ! timeout 3m docker exec -i -e FORWARDMAX_MONITORING_FAST=1 -e FORWARDMAX_REQUIRE_LIMITS=1 \
+              -e FORWARDMAX_MONITORING_COMPARE=1 -e FORWARDMAX_MONITORING_COMPARE_SCALE=1 \
+              "$instance" node --input-type=module - < scripts/test-monitoring-live.mjs |
               tee "$evidence/$version.jsonl"; then
+              echo "::error title=Monitoring footprint::$version did not pass the constrained load fixture"
               docker logs --tail 25 "$instance" >&2
               exit 1
             fi
+            result="$(jq -ce 'select(.kind == "bandwidth-resources")' "$evidence/$version.jsonl")"
+            echo "::notice title=Monitoring footprint $version::$result"
             docker rm -fv "$instance" >/dev/null
             trap - EXIT
           done

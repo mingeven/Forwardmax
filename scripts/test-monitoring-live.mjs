@@ -9,6 +9,7 @@ import { setTimeout as wait } from "node:timers/promises";
 // and control plane stay on IPv4 loopback. No external targets are contacted.
 const base = "http://127.0.0.1:3000";
 const compareResources = process.env.FORWARDMAX_MONITORING_COMPARE === "1";
+const compareAtScale = compareResources && process.env.FORWARDMAX_MONITORING_COMPARE_SCALE === "1";
 const monitoringEvidenceFile = "/tmp/forwardmax-monitoring-evidence.json";
 const cpuClock = compareResources ? Number(execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).trim()) : 0;
 const arch = process.arch === "x64" ? "amd64" : "arm64";
@@ -46,6 +47,14 @@ async function retry(task, attempts = 30, delayMs = 500) {
 }
 function serverListen(server, port) {
   return new Promise((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
+}
+
+function connect(port) {
+  return retry(() => new Promise((resolve, reject) => {
+    const socket = net.createConnection({ host: "127.0.0.1", port });
+    socket.once("connect", () => resolve(socket));
+    socket.on("error", reject);
+  }));
 }
 
 function fixturePanelPid() {
@@ -120,6 +129,13 @@ startAgent();
 const targetPort = 49192;
 const sourcePort = 49193;
 let received = 0;
+const backgroundReceived = [];
+const backgroundSockets = [];
+const backgroundTarget = compareAtScale ? net.createServer(connection => {
+  const index = backgroundReceived.push(0) - 1;
+  connection.on("data", data => { backgroundReceived[index] += data.length; });
+  connection.on("error", () => {});
+}) : null;
 const target = net.createServer(socket => {
   socket.on("data", data => { received += data.length; });
   socket.on("error", () => {});
@@ -149,25 +165,46 @@ try {
   await post("monitoring.markBusiness", { businessId, type: "live_started" });
   if (process.env.FORWARDMAX_MONITORING_SCREENSHOT === "1")
     fs.writeFileSync("/tmp/forwardmax-monitoring-ui-ids", JSON.stringify({ hostId: host.id, ruleId, businessId }));
+  const backgroundPorts = [];
+  if (backgroundTarget) {
+    await serverListen(backgroundTarget, 49194);
+    for (let index = 0; index < 119; index++) {
+      const port = 28000 + index;
+      await post("rules.create", { hostId: host.id, name: `Load rule ${index + 2}`, forwardType: "gost", protocol: "tcp",
+        sourcePort: port, targetIp: "127.0.0.1", targetPort: 49194 });
+      if (index < 23) backgroundPorts.push(port);
+    }
+  }
   // Wait for GOST to bring up the configured listener.
   await get("monitoring.snapshot", { view: "rules" });
-  socket = await retry(() => new Promise((resolve, reject) => {
-    const connection = net.createConnection({ host: "127.0.0.1", port: sourcePort });
-    connection.once("connect", () => resolve(connection));
-    connection.once("error", reject);
-  }));
-  socket.on("error", () => {});
+  socket = await connect(sourcePort);
+  for (const port of backgroundPorts) backgroundSockets.push(await connect(port));
   const beforeFootprint = compareResources || process.env.FORWARDMAX_VERIFY_DISCONNECT === "1" ? fixtureFootprint() : null;
+  // File notifications can be coalesced. Record them separately from file size
+  // and do not use them as a count of SQL statements or commits.
+  let sqliteChanges = 0;
+  const sqliteWatch = compareResources ? fs.watch("/data", (_, name) => {
+    if (name === "forwardx.db" || name === "forwardx.db-wal") sqliteChanges++;
+  }) : null;
   const chunk = Buffer.alloc(8192, 65);
   let rateMbps = 7;
-  let expectedBytes = 0, sent = 0, last = performance.now();
+  let expectedBytes = 0, sent = 0, last = performance.now(), backgroundExpected = 0;
+  const backgroundSent = backgroundPorts.map(() => 0);
   const timer = setInterval(() => {
     const now = performance.now();
     expectedBytes += (now - last) * rateMbps * 125;
+    backgroundExpected += (now - last) * 7 * 125;
     last = now;
     for (let count = 0; !socket.destroyed && count < 12 && sent + chunk.length <= expectedBytes; count++) {
       sent += chunk.length;
       if (!socket.write(chunk)) break;
+    }
+    for (const [index, backgroundSocket] of backgroundSockets.entries()) {
+      for (let count = 0; !backgroundSocket.destroyed && !backgroundSocket.writableNeedDrain && count < 12 &&
+        backgroundSent[index] + chunk.length <= backgroundExpected; count++) {
+        backgroundSent[index] += chunk.length;
+        backgroundSocket.write(chunk);
+      }
     }
   }, 20);
   const measurements = [];
@@ -279,12 +316,21 @@ try {
         });
         const kbps = key => (after.monitorWire[key] - beforeFootprint.monitorWire[key]) * 8 / milliseconds;
         const rtts = measurements.map(row => row.ingressRttMs).filter(Number.isFinite).sort((a, b) => a - b);
+        const backgroundMbps = backgroundReceived.map(bytes => bytes * 8 / elapsed / 1_000);
+        const interruptedTCP = [socket, ...backgroundSockets].filter(connection => connection.destroyed).length;
+        assert.equal(interruptedTCP, 0);
+        if (compareAtScale) {
+          assert.equal(backgroundMbps.length, 23);
+          assert.ok(backgroundMbps.every(mbps => mbps >= 6.3 && mbps <= 7.7), `load stream rates ${backgroundMbps}`);
+        }
         console.log(JSON.stringify({
-          kind: "bandwidth-resources", panel: stats("panel"), agent: stats("agent"),
+          kind: "bandwidth-resources", rules: compareAtScale ? 120 : 1, streams: 1 + backgroundSockets.length,
+          panel: stats("panel"), agent: stats("agent"),
           presenceBodyKbps: kbps("presenceBodyBytes"), monitoringBodyKbps: kbps("monitorBodyBytes"),
-          sqliteBefore: beforeFootprint.sqliteBytes, sqliteAfter: after.sqliteBytes, transferMbps: received * 8 / elapsed / 1_000,
+          sqliteBefore: beforeFootprint.sqliteBytes, sqliteAfter: after.sqliteBytes, sqliteChangeNotifications: sqliteChanges,
+          transferMbps: received * 8 / elapsed / 1_000, backgroundTransferMbps: backgroundMbps.reduce((sum, value) => sum + value, 0),
           elapsedMs: elapsed, ingressRttSamples: rtts.length, ingressRttP95Ms: rtts.at(Math.ceil(rtts.length * .95) - 1) ?? null,
-          interruptedTCP: Number(socket.destroyed),
+          interruptedTCP,
         }));
       }
       console.log(JSON.stringify({
@@ -301,9 +347,14 @@ try {
         await wait(1200);
       }
     }
-  } finally { clearInterval(timer); }
+  } finally {
+    clearInterval(timer);
+    sqliteWatch?.close();
+  }
 } finally {
   socket?.destroy();
+  for (const connection of backgroundSockets) connection.destroy();
+  backgroundTarget?.close();
   target.close();
   agent?.kill("SIGTERM");
   fs.closeSync(logfile);
