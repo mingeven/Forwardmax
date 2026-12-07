@@ -380,8 +380,11 @@ try {
           elapsedMs: elapsed, ingressRttSamples: rtts.length, ingressRttP95Ms: rtts.at(Math.ceil(rtts.length * .95) - 1) ?? null,
           interruptedTCP,
         }));
-        assert.ok(!compareAtScale || backgroundAccepts - openingConnections <= 1_440,
-          `observed ${backgroundAccepts - openingConnections} additional accepted connections during steady load`);
+        if (compareAtScale && backgroundAccepts - openingConnections > 1_440) {
+          const unexpected = backgroundAccepts - openingConnections;
+          await recordFixtureAgentStacks();
+          assert.fail(`observed ${unexpected} additional accepted connections during steady load`);
+        }
       }
       console.log(JSON.stringify({
         footprint: { before: beforeFootprint, after,

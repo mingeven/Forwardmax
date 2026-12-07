@@ -221,6 +221,7 @@ jobs:
           mkdir "$evidence"
           baseline=ghcr.io/mingeven/forwardmax@sha256:58dcbdef6b34cc98cfff3ace02b6774ecec30376aaa114998000a11e63d36916
           docker pull "$baseline"
+          failed=0
           for version in baseline candidate; do
             if [[ "$version" == baseline ]]; then image="$baseline"; else image=forwardmax:ci; fi
             instance="$(docker run -d --network none --memory 1g --memory-swap 1g --cpus 2 -e DATABASE_TYPE=sqlite "$image")"
@@ -234,17 +235,18 @@ jobs:
               jq -c 'select(.kind == "bandwidth-agent-stacks")' "$evidence/$version.jsonl" |
                 while IFS= read -r summary; do echo "::notice title=Monitoring Agent stacks $version::$summary"; done
               docker logs --tail 25 "$instance" >&2
-              exit 1
+              failed=1
             fi
-            result="$(jq -ce 'select(.kind == "bandwidth-resources")' "$evidence/$version.jsonl")"
-            echo "::notice title=Monitoring footprint $version::$result"
+            jq -c 'select(.kind == "bandwidth-resources")' "$evidence/$version.jsonl" |
+              while IFS= read -r result; do echo "::notice title=Monitoring footprint $version::$result"; done
             docker rm -fv "$instance" >/dev/null
             trap - EXIT
           done
-          jq -s 'map(select(.kind == "bandwidth-resources")) | select(length == 2)' "$evidence/"{baseline,candidate}.jsonl > "$evidence/summary.json"
           printf '%s\n' "$GITHUB_SHA" > "$evidence/source.txt"
+          jq -s 'map(select(.kind == "bandwidth-resources"))' "$evidence/"{baseline,candidate}.jsonl > "$evidence/summary.json"
           printf 'Actual footprint changes (baseline, candidate)\n' >> "$GITHUB_STEP_SUMMARY"
           jq -c '.[]' "$evidence/summary.json" >> "$GITHUB_STEP_SUMMARY"
+          [[ "$failed" == 0 ]] && jq -e 'length == 2' "$evidence/summary.json" >/dev/null
 
       - uses: actions/upload-artifact@v4
         if: always() && github.ref_name == 'fix/stability-ux-330' && matrix.arch == 'amd64'
