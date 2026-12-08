@@ -1,0 +1,62 @@
+name: Diagnose counters with the tested port-engine image
+
+on:
+  push:
+    branches: [test/port-engine-maintenance-debug]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  recheck:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47974920349
+          name: tested-image-amd64
+          path: ${{ runner.temp }}/reviewed-image
+      - name: Run the test fixture with the same tested product image
+        env:
+          FORWARDMAX_PHASE031_DISPOSABLE: "1"
+          FORWARDMAX_PORT_TEST_MAINTENANCE_ONLY: "1"
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source=8e56e82683346f8474e3a4a3d4810fa77e0f9600
+          (cd "$RUNNER_TEMP/reviewed-image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          fixture="$(mktemp -d)"
+          trap 'rm -rf -- "$fixture"' EXIT
+          gh release download v2.9.4 -R zhboner/realm --dir "$fixture" -p realm-x86_64-unknown-linux-musl.tar.gz
+          (
+            cd "$fixture"
+            printf '%s  %s\n' a19b86c4ae4642d5864821b41d23633c0c91df279a88496c05834dc584169175 realm-x86_64-unknown-linux-musl.tar.gz | sha256sum -c -
+            tar -xzf realm-x86_64-unknown-linux-musl.tar.gz realm
+          )
+          docker build --tag forwardmax:port-engines-node --file - "$fixture" <<'DOCKER'
+          FROM forwardmax:ci
+          RUN apt-get -o Acquire::ForceIPv4=true update --error-on=any \
+            && apt-get install -y --no-install-recommends iproute2 procps iptables nftables sysvinit-utils socat nginx libnginx-mod-stream \
+            && rm -rf /var/lib/apt/lists/*
+          COPY --chmod=0755 realm /usr/local/bin/realm
+          DOCKER
+          evidence="$RUNNER_TEMP/port-engines-panel.jsonl"
+          if ! node scripts/test-port-engines-panel.mjs forwardmax:ci forwardmax:port-engines-node "$source" "$evidence"; then
+            if [ -s "$evidence" ]; then
+              jq -rc 'select(.stage == "fail") | "::error title=Six-engine recheck::" + .name + " " + .message' "$evidence"
+              jq -rc 'select(.stage == "port-tool-counter-checkpoint") | "::notice title=Port-engine counter::" + (tojson | gsub("%"; "%25"))' "$evidence"
+            fi
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: port-engine-runtime-recheck
+          path: ${{ runner.temp }}/port-engines-panel.jsonl
+          if-no-files-found: ignore
