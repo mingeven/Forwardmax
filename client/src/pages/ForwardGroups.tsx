@@ -842,6 +842,8 @@ export function ForwardGroupsContent({
   const pageGroups = (groupPageQuery.data?.items || []) as any[];
   const relatedPageGroups = (groupPageQuery.data?.relatedGroups || []) as any[];
   const groups = (fullGroupQuery.data || [...pageGroups, ...relatedPageGroups]) as any[];
+  const editingPortToolLocked = activeGroupMode === "port" && editingId !== null
+    && (pageGroups.find(group => group.id === editingId)?.templateRuleCount ?? 1) > 0;
   const isLoading = groupPageQuery.isLoading;
   const telegramSettingsLoaded = settings !== undefined;
   const notificationConfig = settings?.notificationChannel === "discord" ? settings.discord : settings?.telegram;
@@ -2405,7 +2407,7 @@ export function ForwardGroupsContent({
                     <Label>{translateText("转发工具")}</Label>
                     <Select
                       value={form.forwardType}
-                      disabled={!isPortMode && availableForwardTypes.length === 0}
+                      disabled={editingPortToolLocked || (!isPortMode && availableForwardTypes.length === 0)}
                       onValueChange={(value) => {
                         const forwardType = value as ForwardType;
                         const proxySupported = portForwardSupportsProxyProtocol(forwardType, form.protocol);
@@ -2432,6 +2434,9 @@ export function ForwardGroupsContent({
                         ))}
                       </SelectContent>
                     </Select>
+                    {editingPortToolLocked && (
+                      <p className="text-xs text-muted-foreground">{translateText("已有规则的资源不能直接换工具。请新建资源和规则，用独立端口测试。保留原端口时，在维护窗口停用旧规则，确认端口已释放，再启用新规则。")}</p>
+                    )}
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="forward-group-rate-limit">{translateText("资源限速")}</Label>

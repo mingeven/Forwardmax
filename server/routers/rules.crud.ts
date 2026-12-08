@@ -1455,8 +1455,11 @@ export const crudRulesRouter = router({
 
       if ((rule as any).isForwardGroupTemplate) {
         const groupId = Number((rule as any).forwardGroupId || 0);
+        const sourceIsPortGroup = input.forwardGroupId !== undefined && input.forwardGroupId !== groupId
+          && (await db.getForwardGroupById(groupId))?.groupMode === "port";
         if (input.forwardGroupId === null) {
           if (!groupId) throw new Error("Forward group does not exist");
+          if (sourceIsPortGroup) throw new Error("端口转发规则不能脱离原资源切换工具。请新建资源和规则，保留原规则供恢复。");
           const childRules = await db.getForwardGroupChildRulesForTemplate(input.id);
           const excludeRuleIds = [
             Number(rule.id),
@@ -1665,8 +1668,9 @@ export const crudRulesRouter = router({
         const groupRouteChanged = groupChanged
           || String(nextForwardType) !== String((rule as any).forwardType);
         if (groupRouteChanged) {
-          if (isPortGroup && String(nextForwardType) !== String((rule as any).forwardType)) {
-            throw new Error("不能直接为已有规则切换转发工具，请先在独立端口验证新工具。");
+          if ((sourceIsPortGroup && !isPortGroup)
+            || ((sourceIsPortGroup || isPortGroup) && String(nextForwardType) !== String((rule as any).forwardType))) {
+            throw new Error("不能为已有端口转发规则直接切换工具。请新建资源和规则，并使用独立端口测试。");
           }
           requireForwardTypeAllowedForActor(ctx.user, nextForwardType);
         }

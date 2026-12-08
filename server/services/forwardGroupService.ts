@@ -277,11 +277,16 @@ export async function updateForwardGroupFromInput(id: number, input: ForwardGrou
   const existing = await db.getForwardGroupById(id) as any;
   if (!existing) throw new Error("转发资源不存在");
   const requestedTool = input.forwardType ?? existing.forwardType;
-  if (existing.groupMode === "port" && requestedTool !== existing.forwardType
-    && (await db.getForwardGroupTemplateRules(id)).length > 0) {
-    throw new Error("该端口转发资源已有规则。请先在独立端口验证新工具，确认后安排迁移。原配置保持不变。");
-  }
-  const normalized = await normalizeForwardGroupInput({ ...input, forwardType: requestedTool }, Number(existing.userId), existing.forwardType);
+  const requestedMode = input.groupMode ?? existing.groupMode;
+  const changesPortRuntime = existing.groupMode === "port" &&
+    (requestedTool !== existing.forwardType || requestedMode !== "port");
+  const assertPortRuntimeChangeAllowed = async () => {
+    if (changesPortRuntime && (await db.getForwardGroupTemplateRules(id)).length > 0) {
+      throw new Error("该端口转发资源已有规则。请新建资源和规则，并用独立端口测试。保留原端口时，请在维护窗口停用旧规则并确认端口释放后再启用新规则。");
+    }
+  };
+  await assertPortRuntimeChangeAllowed();
+  const normalized = await normalizeForwardGroupInput({ ...input, groupMode: requestedMode, forwardType: requestedTool }, Number(existing.userId), existing.forwardType);
   const desiredEnabled = !!normalized.data.isEnabled;
   const enabledChanged = !!existing.isEnabled !== desiredEnabled;
   if (enabledChanged && !desiredEnabled && existing.groupMode === "port") {
@@ -319,7 +324,10 @@ export async function updateForwardGroupFromInput(id: number, input: ForwardGrou
   if ((normalized.data.groupMode === "chain" || normalized.data.groupMode === "port") && !enabledChanged) {
     await db.withForwardGroupSyncTransaction(
       id,
-      () => persistConfiguration({ deferRefresh: true, skipMemberSync: true }),
+      async () => {
+        await assertPortRuntimeChangeAllowed();
+        await persistConfiguration({ deferRefresh: true, skipMemberSync: true });
+      },
       { preserveRuntime: true },
     );
     if (normalized.data.groupMode === "port" && rateLimitChanged) {

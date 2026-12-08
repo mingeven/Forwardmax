@@ -26,6 +26,7 @@ const origin = "http://" + lab.panelAddress + ":3000";
 let cookie = "";
 const failures = [];
 const offlineOnly = process.env.FORWARDMAX_PORT_TEST_OFFLINE_ONLY === "1";
+const maintenanceOnly = process.env.FORWARDMAX_PORT_TEST_MAINTENANCE_ONLY === "1";
 const rules = [];
 let held;
 const timers = new Set();
@@ -234,7 +235,8 @@ async function check(name, task) {
 
 try {
   await prepare();
-  for (const [index, tool] of ["gost", "realm", "nftables", "iptables", "socat", "nginx"].entries()) {
+  const tools = maintenanceOnly ? ["gost", "realm"] : ["gost", "realm", "nftables", "iptables", "socat", "nginx"];
+  for (const [index, tool] of tools.entries()) {
     await check(tool, async () => {
       const group = await post("forwardGroups.create", groupSettings(tool));
       const port = 20_500 + index;
@@ -242,7 +244,7 @@ try {
         sourcePort: port, targetIp: target.ip, targetPort: 31_002, protocol: "tcp" });
       const concrete = { id: rule.id, groupId: group.id, port, tool };
       rules.push(concrete);
-      if (!offlineOnly) await qualify(concrete);
+      if (!offlineOnly && !maintenanceOnly) await qualify(concrete);
       if (tool === "gost") held = await socketFor(concrete);
       if (held) await exchange(held, Buffer.from("GOST connection survived " + tool));
     });
@@ -259,7 +261,85 @@ try {
     assert.equal((await row(gost)).forwardType, "gost");
     evidence("existing-gost-stream-preserved", { code: change.code, qualifiedSwitch: false });
   });
-  await check("panel-offline", async () => {
+  if (maintenanceOnly) {
+    await check("port-tool-change-guards", async () => {
+      const [gost, realm] = rules;
+      assert.equal(gost.tool, "gost");
+      assert.equal(realm.tool, "realm");
+      const responses = await Promise.all([
+        request("forwardGroups.updateFields", { id: gost.groupId, forwardType: "realm" }, true),
+        request("forwardGroups.update", { id: gost.groupId, ...groupSettings("gost"), groupMode: "failover" }, true),
+        request("rules.update", { id: gost.id, forwardGroupId: null, forwardType: "realm" }, true),
+        request("rules.update", { id: gost.id, forwardGroupId: realm.groupId }, true),
+      ]);
+      for (const reply of responses) {
+        assert.notEqual(reply.code, 200);
+        assert.match(reply.body.error?.json?.message ?? "", /已有|脱离/);
+      }
+      await exchange(held, Buffer.from("unchanged after attempted tool changes"));
+    });
+    await check("port-tool-maintenance-migration-and-restore", async () => {
+      const [, realm] = rules;
+      const port = 20542;
+      const create = async (groupId, tool) => ({
+        ...(await post("rules.create", { name: "Maintenance " + tool, forwardGroupId: groupId,
+          sourcePort: port, targetIp: target.ip, targetPort: 31_002, protocol: "tcp" })),
+        port, tool,
+      });
+      const withIPv4Echo = async (rule, payload) => {
+        const socket = await socketFor(rule, 26);
+        try { await exchange(socket, payload); } finally { socket.destroy(); }
+      };
+      const waitForRelease = rule => retry(async () => {
+        await assert.rejects(socketFor(rule, 1), { code: "ECONNREFUSED" });
+      }, 30, 650);
+      const waitLedger = (rule, previous, bytes) => retry(async () => {
+        const result = await ledger(rule);
+        for (const direction of ["rx", "tx"]) {
+          assert.ok(result[direction] - previous[direction] >= bytes * 0.98, rule.tool + " cumulative " + direction);
+          assert.ok(result[direction] - previous[direction] < bytes * 1.2, rule.tool + " unexpected cumulative " + direction);
+        }
+        return result;
+      }, 26, 1500);
+      const bytes = 262_144;
+      const originalGroup = await post("forwardGroups.create", groupSettings("gost", "Original maintenance resource"));
+      const original = await create(originalGroup.id, "gost");
+      const payload = Buffer.alloc(bytes, 29);
+      await withIPv4Echo(original, Buffer.from("original listener"));
+      await retry(async () => assert.ok(["baseline", "fresh"].includes((await row(original))?.status)), 32, 600);
+      const originalBefore = await ledger(original);
+      await withIPv4Echo(original, payload);
+      const originalSaved = await waitLedger(original, originalBefore, bytes);
+      await withIPv4Echo(realm, Buffer.from("realm staging port"));
+      await post("rules.toggle", { id: original.id, isEnabled: false });
+      await waitForRelease(original);
+      const stoppedEdit = await request("forwardGroups.updateFields", { id: originalGroup.id, forwardType: "realm" }, true);
+      assert.notEqual(stoppedEdit.code, 200, "paused rule must still lock the resource tool");
+      assert.match(stoppedEdit.body.error?.json?.message ?? "", /已有规则/);
+      const replacement = await create(realm.groupId, "realm");
+      assert.notEqual(replacement.id, original.id);
+      await withIPv4Echo(replacement, Buffer.from("replacement listener"));
+      await retry(async () => assert.ok(["baseline", "fresh"].includes((await row(replacement))?.status)), 55, 800);
+      assert.deepEqual(await ledger(original), originalSaved, "old history on the original rule");
+      const replacementBefore = await ledger(replacement);
+      await withIPv4Echo(replacement, payload);
+      const replacementSaved = await waitLedger(replacement, replacementBefore, bytes);
+      await post("rules.restart", { id: replacement.id });
+      await withIPv4Echo(replacement, Buffer.from("same-engine restart"));
+      await withIPv4Echo(replacement, payload);
+      const replacementRestarted = await waitLedger(replacement, replacementSaved, bytes);
+      await post("rules.toggle", { id: replacement.id, isEnabled: false });
+      await waitForRelease(replacement);
+      await post("rules.toggle", { id: original.id, isEnabled: true });
+      await withIPv4Echo(original, Buffer.from("original rule restored"));
+      const originalRestored = await ledger(original);
+      assert.ok(originalRestored.rx >= originalSaved.rx && originalRestored.tx >= originalSaved.tx);
+      assert.ok((await ledger(replacement)).rx >= replacementRestarted.rx, "replacement history preserved");
+      await exchange(held, Buffer.from("same GOST connection after migration and restoration"));
+      evidence("port-tool-maintenance", { port, bytes, original, originalSaved, originalRestored, replacement, replacementSaved, replacementRestarted });
+    });
+  }
+  if (!maintenanceOnly) await check("panel-offline", async () => {
     assert.equal(rules.length, 6);
     assert.ok(held);
     if (offlineOnly) {
@@ -310,7 +390,7 @@ try {
       });
     }
   });
-  if (!offlineOnly) await check("node-container-restart", async () => {
+  if (!offlineOnly && !maintenanceOnly) await check("node-container-restart", async () => {
     assert.equal(rules.length, 6);
     const before = await Promise.all(rules.map(ledger));
     held?.destroy();

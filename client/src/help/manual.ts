@@ -164,11 +164,27 @@ export const helpManual: Chapter[] = [
         menu: "主机管理 → 链路管理 → 端口转发 → 转发规则",
         steps: ["按第 02 章安装一台入口 Agent，等待主机上线。准备一个有权限使用的 IPv4 目标和端口。", "在「链路管理 → 端口转发」新增资源，选择这台入口。转发工具默认选择 GOST，也可选 Realm、nftables、iptables、socat 和 Nginx Stream。Nginx Stream 需先在「系统设置」启用 Nginx。限速 0 表示不限速，流量倍率默认 1。「高级设置」中的接收 PROXY 和发送 PROXY 默认都关闭。旧资源保留原工具和设置。已有业务的资源无法直接换工具。需要更换时，先新建资源并用独立端口验证，再安排迁移。", "在「转发规则」新增规则，选这项端口转发资源和可用协议。socat 新规则仅支持 TCP，其他工具提供 TCP、UDP 和 TCP + UDP。填写入口端口，或留空让系统随机分配，再填写目标 IPv4 和端口，保存并启用。用测试客户端连接入口的 IPv4 和规则端口。", "在「实时监控 → 转发监控」按规则名称查看入向、出向和历史。每位主播分别建一条规则，使用不同监听端口。"],
         check: "入口 TCP 端口能够收发业务，主机管理和转发监控分别显示真实的主机及规则 Mbps。",
-        troubleshoot: "如果入口缺工具，按表单提示在对应节点安装。已有规则换工具时，先用独立 IPv4 端口验证新工具的收发和监控。业务迁移请安排维护窗口，并保留原规则供恢复。新增 nftables 或 iptables 规则需要 Agent 2.2.232 及已启用的 IPv4 转发。PO0 等托管入口先向服务商核实防火墙策略、允许端口及出站源地址。PROXY 头仅在双方都支持的 GOST 或 Realm TCP 上启用。",
+        troubleshoot: "如果入口缺工具，按表单提示在对应节点安装。新增 nftables 或 iptables 规则需要 Agent 2.2.232 及已启用的 IPv4 转发。PO0 等托管入口先向服务商核实防火墙策略、允许端口及出站源地址。PROXY 头仅在双方都支持的 GOST 或 Realm TCP 上启用。",
         commands: [
           { label: "检查入口已有工具和 IPv4 转发", text: "sudo fwxm agent tools status\nsysctl -n net.ipv4.ip_forward" },
           { label: "安装所选工具（以 nftables 为例）", text: "sudo fwxm agent tools install nftables\nsudo fwxm agent tools status" },
           { label: "查看 IPv4 监听和连接", text: sockets },
+        ],
+      },
+      {
+        id: "port-tool-maintenance", title: "在维护窗口更换转发工具",
+        purpose: "用新规则接管一条业务，保留旧规则配置和历史数据。",
+        menu: "链路管理 → 端口转发，再到 转发规则",
+        steps: [
+          "新建端口转发资源，选择新工具。在独立 IPv4 端口创建测试规则，核对收发和实时 Mbps。",
+          "如果需要沿用原入口端口，安排维护窗口。停用旧规则并保留配置。在入口 Agent 确认该端口的转发已停止。GOST、Realm、socat、Nginx Stream 可检查 IPv4 监听。nftables 和 iptables 要检查旧的内核 DNAT 规则及实际转发。",
+          "用新资源在原入口端口新建规则并启用。该条业务会短暂中断，客户端需要重新连接。",
+        ],
+        check: "用客户端连接原端口并验证 IPv4 双向收发。在「实时监控 → 转发监控」核对新规则。新规则从自己的计数开始，旧规则的历史数据留在原规则。",
+        troubleshoot: "如需恢复，先停用新规则并确认端口释放，再启用原规则。验证原端口收发与计数恢复。",
+        commands: [
+          { label: "检查 IPv4 TCP 和 UDP 监听", text: "sudo ss -4 -lntup" },
+          { label: "查看 IPv4 内核转发配置", text: "sudo nft list ruleset\nsudo iptables -t nat -S" },
         ],
       },
       {
