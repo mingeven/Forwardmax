@@ -293,15 +293,46 @@ try {
       const waitForRelease = rule => retry(async () => {
         await assert.rejects(socketFor(rule, 1), { code: "ECONNREFUSED" });
       }, 30, 650);
-      const waitLedger = (rule, previous, bytes) => retry(async () => {
-        const result = await ledger(rule);
-        for (const direction of ["rx", "tx"]) {
-          assert.ok(result[direction] - previous[direction] >= bytes * 0.98, rule.tool + " cumulative " + direction);
-          assert.ok(result[direction] - previous[direction] < bytes * 1.2, rule.tool + " unexpected cumulative " + direction);
+      const counterCheckpoint = async (rule, phase) => {
+        const paths = [`port_${rule.port}.rule`, `traffic_${rule.port}.prev`];
+        const [owner, baseline] = await Promise.all(paths.map(path =>
+          docker("exec", entry.name, "cat", "/var/lib/forwardx-agent/" + path).catch(() => null)));
+        const nft = await docker("exec", entry.name, "nft", "list", "table", "inet", "forwardx_traffic").catch(() => "");
+        const details = { phase, tool: rule.tool, owner, baseline, ledger: await ledger(rule),
+          live: await row(rule), kernel: nft.split("\n").filter(line => line.includes(String(rule.port))) };
+        evidence("port-tool-counter-checkpoint", details);
+        return details;
+      };
+      const waitLedger = async (rule, previous, bytes, phase) => {
+        try {
+          return await retry(async () => {
+            const result = await ledger(rule);
+            for (const direction of ["rx", "tx"]) {
+              const difference = result[direction] - previous[direction];
+              assert.ok(difference >= bytes * 0.98 && difference < bytes * 1.2,
+                `${phase}: ${rule.tool} cumulative ${direction} measured ${difference} bytes for ${bytes} payload bytes`);
+            }
+            return result;
+          // retry takes seconds. The steady 30 s Agent window and release
+          // scheduling need time to publish the next sample and ledger batch.
+          }, 50, 1500);
+        } catch (error) {
+          await counterCheckpoint(rule, phase + "-failure");
+          throw error;
         }
-        return result;
-      }, 26, 1500);
+      };
       const bytes = 262_144;
+      const waitFreshKernelRate = (rule, baseline) => retry(async () => {
+        const sample = await row(rule);
+        assert.ok(sample?.status === "fresh" && sample.at > baseline.at, "missing post-transfer sample");
+        assert.ok(["process-nft-v1", "process-iptables-v1"].includes(sample.source));
+        for (const direction of ["rx", "tx"]) {
+          const intervalBytes = sample[direction] * sample.intervalMs * 1000 / 8;
+          assert.ok(intervalBytes >= bytes * 0.98 && intervalBytes < bytes * 1.2,
+            `unexpected ${direction} from ${sample.source}: ${intervalBytes} bytes`);
+        }
+        return { source: sample.source, intervalMs: sample.intervalMs, rx: sample.rx, tx: sample.tx };
+      }, 50, 500);
       const originalGroup = await post("forwardGroups.create", groupSettings("gost", "Original maintenance resource"));
       const original = await create(originalGroup.id, "gost");
       const payload = Buffer.alloc(bytes, 29);
@@ -309,7 +340,7 @@ try {
       await retry(async () => assert.ok(["baseline", "fresh"].includes((await row(original))?.status)), 32, 600);
       const originalBefore = await ledger(original);
       await withIPv4Echo(original, payload);
-      const originalSaved = await waitLedger(original, originalBefore, bytes);
+      const originalSaved = await waitLedger(original, originalBefore, bytes, "original");
       await withIPv4Echo(realm, Buffer.from("realm staging port"));
       await post("rules.toggle", { id: original.id, isEnabled: false });
       await waitForRelease(original);
@@ -321,13 +352,17 @@ try {
       await withIPv4Echo(replacement, Buffer.from("replacement listener"));
       await retry(async () => assert.ok(["baseline", "fresh"].includes((await row(replacement))?.status)), 55, 800);
       assert.deepEqual(await ledger(original), originalSaved, "old history on the original rule");
-      const replacementBefore = await ledger(replacement);
+      const initialReplacement = await counterCheckpoint(replacement, "replacement-before-payload");
       await withIPv4Echo(replacement, payload);
-      const replacementSaved = await waitLedger(replacement, replacementBefore, bytes);
+      const [replacementSaved, replacementRate] = await Promise.all([
+        waitLedger(replacement, initialReplacement.ledger, bytes, "replacement"),
+        waitFreshKernelRate(replacement, initialReplacement.live),
+      ]);
       await post("rules.restart", { id: replacement.id });
       await withIPv4Echo(replacement, Buffer.from("same-engine restart"));
+      await counterCheckpoint(replacement, "replacement-after-restart");
       await withIPv4Echo(replacement, payload);
-      const replacementRestarted = await waitLedger(replacement, replacementSaved, bytes);
+      const replacementRestarted = await waitLedger(replacement, replacementSaved, bytes, "replacement-restart");
       await post("rules.toggle", { id: replacement.id, isEnabled: false });
       await waitForRelease(replacement);
       await post("rules.toggle", { id: original.id, isEnabled: true });
@@ -336,7 +371,8 @@ try {
       assert.ok(originalRestored.rx >= originalSaved.rx && originalRestored.tx >= originalSaved.tx);
       assert.ok((await ledger(replacement)).rx >= replacementRestarted.rx, "replacement history preserved");
       await exchange(held, Buffer.from("same GOST connection after migration and restoration"));
-      evidence("port-tool-maintenance", { port, bytes, original, originalSaved, originalRestored, replacement, replacementSaved, replacementRestarted });
+      evidence("port-tool-maintenance", { port, bytes, original, originalSaved, originalRestored,
+        replacement, replacementSaved, replacementRate, replacementRestarted });
     });
   }
   if (!maintenanceOnly) await check("panel-offline", async () => {
