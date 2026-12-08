@@ -15,6 +15,7 @@ test("managed entry diagnostics accept only current authorized reports and prefl
       await runtime.connectDatabase({type:"sqlite",sqlite:{path:process.env.FORWARDX_TEST_DB}});
       await (await import("./server/dbSchema.ts")).ensureDatabaseSchema();
       const groups=await import("./server/repositories/forwardGroupRepository.ts");
+        const ruleRepository=await import("./server/repositories/forwardRuleRepository.ts");
       const service=await import("./server/services/forwardGroupService.ts");
       const {updateAgentToolInventory}=await import("./server/agentToolInventory.ts");
       const insert=async(table,data)=>runtime.executeRaw('INSERT INTO "'+table+'" ('+Object.keys(data).map(k=>'"'+k+'"').join(',')+') VALUES ('+Object.keys(data).map(()=>'?').join(',')+')',Object.values(data));
@@ -57,6 +58,12 @@ test("managed entry diagnostics accept only current authorized reports and prefl
         assert.equal((await report({isRunning:true,issuedAt:epoch+1})).status,200);
         assert.ok((await logger.getPanelLogs()).some(row=>row.message.includes("transition=recovered-or-started")));
         assert.equal((await report({isRunning:false,issuedAt:epoch,message:"old failure"})).body.stale,true);
+        const oldRule=await ruleRepository.getForwardRuleById(Number(child.id));
+        await runtime.executeRaw('UPDATE "forward_rules" SET "forwardType" = ?, "isRunning" = 0 WHERE "id" = ?',["realm",child.id]);
+        assert.equal(await ruleRepository.updateManagedPortRunningStatus(oldRule,true,null),false,"an acknowledgement racing a write must respect the new engine");
+        assert.equal((await report({isRunning:true,issuedAt:epoch+10})).body.stale,true,"a delayed GOST acknowledgement cannot mark Realm as running");
+        assert.equal((await runtime.queryRaw('SELECT "isRunning" FROM "forward_rules" WHERE "id"=?',[child.id]))[0].isRunning,0);
+        assert.equal((await report({forwardType:"realm",isRunning:true,issuedAt:epoch+2})).body.ignored,undefined,"a delayed old-engine report cannot advance ordering");
         resource=(await groups.getForwardGroups(undefined,{includeRuntime:true,ids:[portId]}))[0];
         assert.equal(resource.entryRuntime.runningHostCount,1);
         assert.equal(resource.entryRuntime.nodes[0].runtimeErrors.length,0);

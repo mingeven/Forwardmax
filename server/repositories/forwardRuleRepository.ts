@@ -1,6 +1,6 @@
 ﻿import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { forwardGroupMembers, forwardGroups, forwardRuleTunnelExits, forwardRules, InsertForwardRule, tunnels, ruleGroupMembers } from "../../drizzle/schema";
-import { afterDatabaseCommit, executeRaw, getDatabaseKind, getDb, insertAndGetId, nowDate, withDatabaseTransaction } from "../dbRuntime";
+import { afterDatabaseCommit, executeRaw, getDatabaseKind, getDb, insertAndGetId, nowDate, rawAffectedRows, withDatabaseTransaction } from "../dbRuntime";
 import { queryRaw } from "../dbRuntime";
 import { boolLiteral, boolValue, inList, quoteIdentifier } from "../dbCompat";
 import { describePortPolicy, isPortAllowedByPolicy, portPolicyFrom, portPolicyHasRestriction, type PortPolicySource } from "../portPolicy";
@@ -1407,6 +1407,27 @@ export async function updateRuleRunningStatus(id: number, isRunning: boolean, ru
     return;
   }
   await db.update(forwardRules).set({ isRunning, ...(runtimeDiagnostic !== undefined ? {runtimeDiagnostic} : {}), updatedAt: nowDate() }).where(eq(forwardRules.id, id));
+}
+
+// A direct Agent acknowledgement may race a rule edit between lookup and
+// write. Tie the write to the listener configuration checked by the caller.
+export async function updateManagedPortRunningStatus(
+  rule: Pick<typeof forwardRules.$inferSelect, "id" | "hostId" | "forwardType" | "sourcePort" |
+    "targetIp" | "targetPort" | "protocol" | "isEnabled" | "forwardGroupId" | "forwardGroupRuleId">,
+  isRunning: boolean,
+  diagnostic: string | null,
+) {
+  const q = quoteIdentifier;
+  const result = await executeRaw(
+    `UPDATE ${q("forward_rules")} SET ${q("isRunning")} = ?, ${q("runtimeDiagnostic")} = ?, ${q("updatedAt")} = ?
+      WHERE ${q("id")} = ? AND ${q("hostId")} = ? AND ${q("forwardType")} = ? AND ${q("sourcePort")} = ?
+        AND ${q("targetIp")} = ? AND ${q("targetPort")} = ? AND ${q("protocol")} = ?
+        AND ${q("isEnabled")} = ? AND ${q("forwardGroupId")} = ? AND ${q("forwardGroupRuleId")} = ?
+        AND COALESCE(${q("tunnelId")}, 0) = 0 AND ${q("pendingDelete")} = ?`,
+    [isRunning, diagnostic, nowDate(), rule.id, rule.hostId, rule.forwardType, rule.sourcePort,
+      rule.targetIp, rule.targetPort, rule.protocol, rule.isEnabled, rule.forwardGroupId, rule.forwardGroupRuleId, false],
+  );
+  return rawAffectedRows(result) > 0;
 }
 
 export async function markForwardRulesNotRunning(ids: number[]) {

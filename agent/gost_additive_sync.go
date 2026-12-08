@@ -412,6 +412,60 @@ func planGostRuleTargetReplacements(live, desired map[string]any) (map[string]an
 	return config, replacements
 }
 
+// Retire only direct IPv4 listeners owned by the previous managed config.
+// In particular a similar name in the live API does not establish ownership.
+func planGostRuleRetirements(live, previous, desired map[string]any) (map[string]any, []gostAddition, error) {
+	old, err := gostObjects(previous, "services")
+	if err != nil {
+		return live, nil, err
+	}
+	next, err := gostObjects(desired, "services")
+	if err != nil {
+		return live, nil, err
+	}
+	active, err := gostObjects(live, "services")
+	if err != nil {
+		return live, nil, err
+	}
+	services, _ := live["services"].([]any)
+	retired := make([]gostAddition, 0)
+	retiredNames := make(map[string]bool)
+	for name, service := range old {
+		parts := gostRuleServiceNamePattern.FindStringSubmatch(name)
+		if len(parts) == 0 || next[name] != nil || active[name] == nil {
+			continue
+		}
+		address, _ := service["addr"].(string)
+		host, port, err := net.SplitHostPort(address)
+		portNumber, portErr := strconv.Atoi(port)
+		handler, _ := service["handler"].(map[string]any)
+		if err != nil || portErr != nil || !validActionPort(portNumber) || host != "0.0.0.0" ||
+			handler["type"] != parts[1] || normalizedGostValue(handler["chain"]) != nil ||
+			normalizedGostValue(service["limiter"]) != nil {
+			continue
+		}
+		if !reflect.DeepEqual(normalizedGostValue(service), normalizedGostValue(active[name])) {
+			return live, nil, fmt.Errorf("GOST listener %s differs from the previous managed config", name)
+		}
+		retired = append(retired, gostAddition{"services", name, active[name]})
+		retiredNames[name] = true
+	}
+	if len(retired) == 0 {
+		return live, nil, nil
+	}
+	sort.Slice(retired, func(i, j int) bool { return retired[i].name < retired[j].name })
+	filtered := make([]any, 0, len(services)-len(retired))
+	for _, raw := range services {
+		name, _ := raw.(map[string]any)["name"].(string)
+		if !retiredNames[name] {
+			filtered = append(filtered, raw)
+		}
+	}
+	config := maps.Clone(live)
+	config["services"] = filtered
+	return config, retired, nil
+}
+
 func applyGostServiceReplacements(ctx context.Context, api gostAPIClient, replacements, additions []gostAddition, setRestore func(func() bool)) error {
 	var restoreAdditions func() bool
 	var removed []gostAddition
@@ -424,10 +478,14 @@ func applyGostServiceReplacements(ctx context.Context, api gostAPIClient, replac
 		defer cancel()
 		for _, service := range removed {
 			if _, err := api.request(rollbackCtx, http.MethodPost, "/services", service.object); err != nil {
-				if apiErr, yes := err.(*gostAPIError); !yes || apiErr.code != 40002 {
-					logf("gost listener restore failed service=%s error=%v", service.name, err)
-					ok = false
+				// A timeout during DELETE may leave the original listener in
+				// place. A duplicate name alone does not prove it is that one.
+				var apiErr *gostAPIError
+				if errors.As(err, &apiErr) && apiErr.code == 40002 && gostLiveServiceMatches(rollbackCtx, api, service) {
+					continue
 				}
+				logf("gost listener restore failed service=%s error=%v", service.name, err)
+				ok = false
 			}
 		}
 		return ok
@@ -440,6 +498,20 @@ func applyGostServiceReplacements(ctx context.Context, api gostAPIClient, replac
 		}
 	}
 	return applyGostAdditions(ctx, api, additions, func(fn func() bool) { restoreAdditions = fn })
+}
+
+func gostLiveServiceMatches(ctx context.Context, api gostAPIClient, service gostAddition) bool {
+	data, err := api.readLiveConfig(ctx)
+	if err != nil {
+		return false
+	}
+	var live map[string]any
+	if json.Unmarshal(data, &live) != nil {
+		return false
+	}
+	objects, err := gostObjects(live, "services")
+	return err == nil && objects[service.name] != nil &&
+		reflect.DeepEqual(normalizedGostValue(objects[service.name]), normalizedGostValue(service.object))
 }
 
 func applyGostAdditions(ctx context.Context, api gostAPIClient, additions []gostAddition, setRestore func(func() bool)) error {
@@ -571,13 +643,17 @@ func tryGostAdditiveSync(service, path string, tx *managedConfigTransaction) (ha
 	}
 	additiveLive, probes := planGostProbeReplacements(live, desired)
 	additiveLive, ruleTargets := planGostRuleTargetReplacements(additiveLive, desired)
+	additiveLive, retirements, err := planGostRuleRetirements(additiveLive, previous, desired)
+	if err != nil {
+		return true, err
+	}
 	additions, reason, err := planGostAdditions(additiveLive, desired)
 	if err != nil {
 		return true, err
 	}
 	if reason != "" {
-		if len(ruleTargets) > 0 {
-			return true, fmt.Errorf("GOST rule target update cannot isolate accompanying changes: %s", reason)
+		if len(ruleTargets) > 0 || len(retirements) > 0 {
+			return true, fmt.Errorf("GOST rule update cannot isolate accompanying changes: %s", reason)
 		}
 		// The on-disk hash can be unchanged despite drift in the live API
 		// state (e.g. an interrupted earlier sync). Ensure recovery really
@@ -589,15 +665,17 @@ func tryGostAdditiveSync(service, path string, tx *managedConfigTransaction) (ha
 		logf("gost runtime non-additive update requires restart service=%s reason=%s", service, reason)
 		return false, nil
 	}
-	if err := applyGostServiceReplacements(ctx, api, append(probes, ruleTargets...), additions, func(restore func() bool) { tx.setRuntimeRestore(path, restore) }); err != nil {
+	removed := append(probes, ruleTargets...)
+	removed = append(removed, retirements...)
+	if err := applyGostServiceReplacements(ctx, api, removed, additions, func(restore func() bool) { tx.setRuntimeRestore(path, restore) }); err != nil {
 		return true, err
 	}
 	hash := sha256.Sum256(data)
 	if err := writeManagedConfigAtomic(path+".sha256", []byte(fmt.Sprintf("sha256:%x", hash)), 0644); err != nil {
 		return true, err
 	}
-	if len(additions) > 0 {
-		logf("gost runtime scoped sync service=%s objectsApplied=%d probesReplaced=%d rulesReplaced=%d; unrelated listeners preserved", service, len(additions), len(probes), len(ruleTargets))
+	if len(additions) > 0 || len(retirements) > 0 {
+		logf("gost runtime scoped sync service=%s objectsApplied=%d probesReplaced=%d rulesReplaced=%d rulesRetired=%d; unrelated listeners preserved", service, len(additions), len(probes), len(ruleTargets), len(retirements))
 	}
 	return true, nil
 }

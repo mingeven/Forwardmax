@@ -14,6 +14,7 @@ import { mapWithConcurrency } from "./asyncPool";
 import { withKeyedTaskLock } from "./keyedTaskLock";
 import { agentStatusOrderGuard, agentStatusOrderingKey } from "./agentStatusOrdering";
 import { pruneMapEntries, setBoundedMapValue } from "./boundedCache";
+import { FORWARD_TYPES } from "../shared/forwardTypes";
 
 function isForwardXTunnel(tunnel: any) {
   return String(tunnel?.mode || "").toLowerCase() === "forwardx";
@@ -150,12 +151,15 @@ async function applyAgentRuleStatus(host: any, payload: any): Promise<AgentStatu
   const logMessage = safeStatusLogText(message, 300);
   const hostLogText = `host=${host.id} name=${safeStatusLogText(host.name)}`;
   const statusOrderKey = agentStatusOrderingKey(host.id, payload || {});
-  if (!agentStatusOrderGuard.accept(statusOrderKey, payload?.issuedAt)) {
+  const acceptStatusOrder = () => {
+    if (agentStatusOrderGuard.accept(statusOrderKey, payload?.issuedAt)) return true;
     if (shouldLogStatus(`${statusOrderKey}:stale-epoch`, `issuedAt=${Number(payload?.issuedAt || 0)}`)) {
       appendPanelLog("info", `[AgentStatus] ignored stale result ${hostLogText} key=${statusOrderKey} issuedAt=${Number(payload?.issuedAt || 0)}`);
     }
-    return { status: 200, body: { success: true, ignored: true, stale: true } };
-  }
+    return false;
+  };
+  const staleStatus = { status: 200, body: { success: true, ignored: true, stale: true } };
+  if ((statusType === "runtime" || statusType === "tunnel") && !acceptStatusOrder()) return staleStatus;
   if (statusType === "runtime") {
     const runtimeType = String(payload?.forwardType || "runtime").trim() || "runtime";
     // Error details can contain dynamic errno/addresses. Use the runtime state
@@ -330,6 +334,17 @@ async function applyAgentRuleStatus(host: any, payload: any): Promise<AgentStatu
     return { status: 200, body: { success: true, ignored: true, stale: true } };
   }
 
+  // Direct tools report their configured engine. A guarded rule reports
+  // "guard" and tunnel rules can use a different runtime from the stored tool.
+  // Discard a previous engine's report before it can advance status ordering.
+  const reportedForwardType = String(payload?.forwardType || "").trim();
+  const reportsDirectTool = !currentRuleTunnelId && Number(rule.forwardGroupRuleId) > 0
+    && (FORWARD_TYPES as readonly string[]).includes(reportedForwardType);
+  if (reportsDirectTool && reportedForwardType !== rule.forwardType) {
+    return staleStatus;
+  }
+  if (!acceptStatusOrder()) return staleStatus;
+
   const wasRunning = !!(rule as any).isRunning;
   // Persist diagnostics only for managed direct-forwarding children. Apply existing
   // host/topology/staleness checks above before accepting any error details.
@@ -347,7 +362,11 @@ async function applyAgentRuleStatus(host: any, payload: any): Promise<AgentStatu
       retryNotBefore,
     });
   }
-  await db.updateRuleRunningStatus(ruleId, !!isRunning, runtimeDiagnostic);
+  if (reportsDirectTool && !rule.pendingDelete && Number(rule.forwardGroupId) > 0) {
+    if (!await db.updateManagedPortRunningStatus(rule, !!isRunning, runtimeDiagnostic ?? null)) return staleStatus;
+  } else {
+    await db.updateRuleRunningStatus(ruleId, !!isRunning, runtimeDiagnostic);
+  }
   if (
     (wasRunning || !!message)
     && !isRunning

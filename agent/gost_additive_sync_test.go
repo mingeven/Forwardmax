@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -111,6 +110,58 @@ func TestGostAdditionPlanNormalizesTypedDurationsButNotMetadata(t *testing.T) {
 	plan, reason, err := planGostAdditions(live, desired)
 	if err != nil || reason != "" || len(plan) != 1 {
 		t.Fatalf("plan=%v reason=%s err=%v", plan, reason, err)
+	}
+}
+
+func TestGostRuleRetirementRequiresMatchingManagedDirectIPv4Listener(t *testing.T) {
+	previous := gostTestConfig(t, `{"services":[{"name":"fwx-1-tcp","addr":"0.0.0.0:11001","handler":{"type":"tcp"}},{"name":"fwx-2-tcp","addr":":11002","handler":{"type":"tcp","chain":"tunnel"}}]}`)
+	live := gostTestConfig(t, `{"services":[{"name":"fwx-1-tcp","addr":"0.0.0.0:11001","handler":{"type":"tcp"},"status":{"state":"running"}},{"name":"fwx-2-tcp","addr":":11002","handler":{"type":"tcp","chain":"tunnel"}},{"name":"fwx-3-tcp","addr":"0.0.0.0:11003","handler":{"type":"tcp"}}]}`)
+	filtered, retired, err := planGostRuleRetirements(live, previous, map[string]any{})
+	if err != nil || len(retired) != 1 || retired[0].name != "fwx-1-tcp" || retired[0].object["status"] != nil {
+		t.Fatalf("incorrect retirements: %v, %v", retired, err)
+	}
+	if got := len(filtered["services"].([]any)); got != 2 {
+		t.Fatalf("filtered config has %d services, want 2", got)
+	}
+	drift := live["services"].([]any)[0].(map[string]any)
+	drift["addr"] = "0.0.0.0:11004"
+	if _, _, err := planGostRuleRetirements(live, previous, map[string]any{}); err == nil {
+		t.Fatal("retirement accepted a listener with unexpected live configuration")
+	}
+}
+
+func TestGostRetirementRollbackChecksExistingListenerAfterLostReply(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		addr  string
+		match bool
+	}{
+		{"previous listener", "0.0.0.0:11001", true},
+		{"different listener", "0.0.0.0:11002", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method {
+				case http.MethodDelete:
+					w.WriteHeader(http.StatusGatewayTimeout)
+				case http.MethodPost:
+					w.WriteHeader(http.StatusConflict)
+					_, _ = io.WriteString(w, `{"code":40002}`)
+				case http.MethodGet:
+					_ = json.NewEncoder(w).Encode(map[string]any{
+						"services": []any{map[string]any{"name": "fwx-1-tcp", "addr": tc.addr}},
+					})
+				}
+			}))
+			defer server.Close()
+			api := gostAPIClient{client: server.Client(), baseURL: server.URL}
+			removed := gostAddition{"services", "fwx-1-tcp", map[string]any{"name": "fwx-1-tcp", "addr": "0.0.0.0:11001"}}
+			var restore func() bool
+			err := applyGostServiceReplacements(context.Background(), api, []gostAddition{removed}, nil, func(fn func() bool) { restore = fn })
+			if err == nil || restore == nil || restore() != tc.match {
+				t.Fatalf("rollback should confirm original address, want %v, delete error %v", tc.match, err)
+			}
+		})
 	}
 }
 
@@ -270,11 +321,13 @@ func TestGostRealRuntimeAddAndPortConflictPreserveEstablishedConnections(t *test
 	udpService := map[string]any{"name": "fwx-udp", "addr": udpAddr, "handler": map[string]any{"type": "udp"}, "listener": map[string]any{"type": "udp"}, "forwarder": map[string]any{"nodes": []any{map[string]any{"name": "udp-target", "addr": udpEcho.LocalAddr().String(), "connector": map[string]any{"type": "udp"}, "dialer": map[string]any{"type": "udp"}}}}}
 	udpService["name"] = "fwx-42-udp"
 	udpService["metadata"] = map[string]any{"enableStats": true, "observer.resetTraffic": false}
-	addr1, addr2 := freeAddress(), freeAddress()
+	_, managedPort, _ := net.SplitHostPort(freeAddress())
+	addr1, addr2 := "127.0.0.1:"+managedPort, freeAddress()
+	managedListenerAddr := "0.0.0.0:" + managedPort
 	probeAddr := freeAddress()
 	probe := service("fwx-tunnel-probe-77", probeAddr)
 	probe["forwarder"] = map[string]any{"nodes": []any{map[string]any{"name": "probe-target", "addr": "127.0.0.1:9", "connector": map[string]any{"type": "tcp"}, "dialer": map[string]any{"type": "tcp"}}}}
-	config := map[string]any{"services": []any{service("fwx-41-tcp", addr1), service("fwx-2", addr2), udpService, probe}, "api": map[string]any{"addr": "unix://" + socket}}
+	config := map[string]any{"services": []any{service("fwx-41-tcp", managedListenerAddr), service("fwx-43-tcp", addr2), udpService, probe}, "api": map[string]any{"addr": "unix://" + socket}}
 	path := filepath.Join(dir, "gost.json")
 	raw, _ := json.Marshal(config)
 	if err := os.WriteFile(path, raw, 0600); err != nil {
@@ -477,6 +530,35 @@ func TestGostRealRuntimeAddAndPortConflictPreserveEstablishedConnections(t *test
 	check(c2)
 	check(c3)
 	checkUDP()
+	// Remove the managed listener while a conflicting addition is attempted.
+	// The actual local API must restore only the removed listener.
+	liveData, err = api.readLiveConfig(ctx)
+	if err != nil || json.Unmarshal(liveData, &live) != nil {
+		t.Fatalf("reading live managed listener: %v", err)
+	}
+	_, heldPort, _ := net.SplitHostPort(addr2)
+	heldState := []localRuleState{{RuleID: 43, Port: heldPort, Protocol: "tcp", ForwardType: "gost"}}
+	heldBefore, err := parseGostTrafficSnapshot(liveData, heldState, "test-runtime")
+	if err != nil || len(heldBefore) != 1 {
+		t.Fatalf("reading sibling counter before rollback: %v", err)
+	}
+	desired := map[string]any{"services": config["services"].([]any)[1:], "api": config["api"]}
+	filtered, retired, err := planGostRuleRetirements(live, config, desired)
+	if err != nil || len(retired) != 1 || retired[0].name != "fwx-41-tcp" {
+		t.Fatalf("actual managed retirement: %v, %v", retired, err)
+	}
+	var restore func() bool
+	err = applyGostServiceReplacements(ctx, api, retired, []gostAddition{conflict}, func(fn func() bool) { restore = fn })
+	if err == nil || restore == nil || !restore() {
+		t.Fatalf("failed addition did not restore retired listener: %v", err)
+	}
+	reconnected := connect(addr1)
+	check(reconnected)
+	reconnected.Close()
+	check(c2)
+	check(c3)
+	checkUDP()
+
 	newTarget, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -492,7 +574,7 @@ func TestGostRealRuntimeAddAndPortConflictPreserveEstablishedConnections(t *test
 	if err != nil || json.Unmarshal(liveData, &live) != nil {
 		t.Fatalf("reading configured listeners: %v", err)
 	}
-	changed := service("fwx-41-tcp", addr1)
+	changed := service("fwx-41-tcp", managedListenerAddr)
 	changed["forwarder"] = map[string]any{"nodes": []any{map[string]any{"name": "fwx-41-tcp-target", "addr": newTarget.Addr().String()}}}
 	config["services"].([]any)[0] = changed
 	filtered, replacements := planGostRuleTargetReplacements(live, config)
@@ -513,5 +595,42 @@ func TestGostRealRuntimeAddAndPortConflictPreserveEstablishedConnections(t *test
 	check(c2)
 	check(c3)
 	checkUDP()
-	t.Log(fmt.Sprintf("GOST PID %d retained unrelated established connections after add, conflict and rule target change", cmd.Process.Pid))
+	liveData, err = api.readLiveConfig(ctx)
+	if err != nil || json.Unmarshal(liveData, &live) != nil {
+		t.Fatalf("reading live managed listener after retarget: %v", err)
+	}
+	filtered, retired, err = planGostRuleRetirements(live, config, desired)
+	if err != nil || len(retired) != 1 {
+		t.Fatalf("planning removal of managed listener: %v, %v", retired, err)
+	}
+	plan, reason, err = planGostAdditions(filtered, desired)
+	if err != nil || reason != "" || len(plan) != 0 {
+		t.Fatalf("retirement needs unexpected changes: %v, %q, %v", plan, reason, err)
+	}
+	if err := applyGostServiceReplacements(ctx, api, retired, plan, func(func() bool) {}); err != nil {
+		t.Fatal(err)
+	}
+	if conn, err := net.DialTimeout("tcp4", addr1, time.Second); err == nil {
+		conn.Close()
+		t.Fatal("retired listener still accepts new connections")
+	}
+	check(c2)
+	check(c3)
+	checkUDP()
+	afterRetirement, err := api.readLiveConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	heldAfter, err := parseGostTrafficSnapshot(afterRetirement, heldState, "test-runtime")
+	if err != nil || len(heldAfter) != 1 {
+		t.Fatalf("reading sibling counter after retirement: %v", err)
+	}
+	before, finalSample := heldBefore[heldPort], heldAfter[heldPort]
+	// Three successful exchanges on the same TCP connection since the snapshot.
+	if before.epoch != finalSample.epoch || finalSample.counters.In != before.counters.In+45 ||
+		finalSample.counters.Out != before.counters.Out+45 || finalSample.counters.Connections != 1 {
+		t.Fatalf("sibling accounting changed across retirement and rollback: before=%+v after=%+v", before, finalSample)
+	}
+	t.Logf("Unchanged listener epoch, one TCP connection, exact deltas rx=%d tx=%d", finalSample.counters.In-before.counters.In, finalSample.counters.Out-before.counters.Out)
+	t.Logf("GOST PID %d retained unrelated established connections after add, conflict, rule target change, retirement and rollback", cmd.Process.Pid)
 }
