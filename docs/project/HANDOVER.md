@@ -73,3 +73,7 @@ Phase 06 交付分支基于 Phase 05.1 的 `597578f`，提供主控和出口节�
 ### v2.3.330 体验与带宽复核
 
 已发布测试候选 `v2.3.330-stability-rc.cd289cff`。确认并修复规则同步期间反复启动强制 TCPing 的问题，保留 Agent 2.2.230 接入和原有 GOST、FXP 版本。实际运营商 IEPL 与 NY 同窗对照待现场验收。[体验改动和编号](STABILITY_UX_330.md) · [带宽专项](BANDWIDTH_ACCURACY_330.md) · [候选升级和回滚](STABILITY_UX_330_DEPLOYMENT.md)
+
+### v2.3.331 六种端口转发工具候选
+
+`v2.3.331-port-engines-rc.23cc5339` 已发布。保留已引用资源的引擎锁定，验证维护窗口内原端口复用、恢复及独立计量。真实 PO0 与 IEPL 留待现场验收。[验收和能力表](PORT_FORWARD_ENGINES.md) · [候选升级、备份及回滚](PORT_FORWARD_ENGINES_DEPLOYMENT.md)

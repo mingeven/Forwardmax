@@ -86,7 +86,7 @@ sysctl -n net.ipv4.ip_forward
 
 候选发布门槛仍未达到。已有规则的在线跨引擎切换仍被前置保护拒绝，未到达目标引擎启用后失败并自动恢复原运行时的验收步骤。GOST 后续诊断复测已通过，前一轮连接重置的触发原因仍未确认。此轮主控产品源码对应 `795db1a`，补充脚本和报告不改变已测试镜像。真实 PO0、运营商 IEPL、现场全链路及生产节点的验收单独留待获授权的环境完成。
 
-现行已发布版本仍为 `v2.3.330-stability-rc.cd289cff`。可执行的一键升级、Agent 升级、备份及回滚命令使用该版本的[维护手册](STABILITY_UX_330_DEPLOYMENT.md)。
+当时已发布版本为 `v2.3.330-stability-rc.cd289cff`。[该版维护手册](STABILITY_UX_330_DEPLOYMENT.md)
 
 
 ### GOST 长连接诊断复测
@@ -128,3 +128,17 @@ sysctl -n net.ipv4.ip_forward
 旧版六引擎基础证据、Ubuntu 来宾机重启、主控断连、GOST 局部回滚及 91 项专项结果继续有效。候选 CI 使用精确源码新建的 AMD64 环境验证人工切换保护、停用后端口复用、独立历史、同引擎重启、恢复旧规则，以及同一条无关 GOST TCP 连接持续收发。该 CI 的 `port-engines-panel.jsonl` 随候选工件保存。此前偶发的 GOST 连接重置未再复现，原始记录保留。
 
 真实 PO0、运营商 IEPL 和生产现场兼容性留待现场验收。当前 PO0 入口没有独立的每规则 SNAT 源地址设置。
+
+### 已发布候选的验收结果
+
+`v2.3.331-port-engines-rc.23cc5339` 对应源码 `23cc533979b34e03520d973e27650e8aa6a51acd`。17 个相关构建、兼容性及发布作业成功。AMD64 和 ARM64 均为原生构建。Ubuntu 20.04、22.04、24.04 及 Debian 11、12、13 的兼容性结果来自双架构隔离用户态环境，另有 Ubuntu 22.04 托管主机预检。候选工件包含双架构镜像、Agent、GOST Runtime、FXP、SPDX SBOM、源码、校验清单和此次测试原始记录。已核对 Git 标签、OCI 索引的两个平台、发布清单及 29 个文件的摘要。[候选发布](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.331-port-engines-rc.23cc5339) · [最终 CI](https://github.com/mingeven/Forwardmax/actions/runs/47976942283) · [主控与 Agent 升级、备份及回滚](PORT_FORWARD_ENGINES_DEPLOYMENT.md)
+
+| 隔离验收 | 实测结果 |
+| --- | --- |
+| 工具更换保护 | 拒绝修改已有引用资源的工具、变更资源类型、脱离原资源，以及直接改用异引擎资源。停用旧规则后仍拒绝修改其资源工具。 |
+| 暂停、端口复用及恢复 | 原 GOST 规则暂停后，实测原 IPv4 端口拒绝新连接。Realm 规则以独立 ID 接管原端口，收发正常。停用 Realm 后，原 GOST 规则恢复收发，另一条原有 GOST TCP 连接全程可用。 |
+| 旧规则账本 | GOST 旧规则两向各保留 262,144 字节。 |
+| 新规则实时带宽及账本 | Realm 双向有效载荷各 262,144 字节，内核计数和累计账本两向各为 263,608 字节。35 秒采样窗口内显示双向均为 0.06025 Mbps。该数字是窗口平均值。 |
+| 同引擎重启 | Realm 重启请求后再次双向传输各 262,144 字节有效载荷。入向、出向累计分别为 527,555、527,451 字节，包含 IPv4/TCP 开销。 |
+
+首轮 fixture 误把重试函数的秒数当作次数，26 秒的账本等待早于 Agent 稳态上报窗口。复测同一镜像确认节点入向计数从 392 增至 264,104 字节，面板仍显示上一轮样本。最终用例要求新采样时间、实测速率、实际有效载荷及累计账本同时符合预期。保留原有 Agent 采样、上报及计量路径。[首轮 CI](https://github.com/mingeven/Forwardmax/actions/runs/47974920349) · [同镜像计数复查](https://github.com/mingeven/Forwardmax/actions/runs/47976360183) · [最终原始记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.331-port-engines-rc.23cc5339/port-engines-panel.jsonl)
