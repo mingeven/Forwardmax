@@ -1,0 +1,24 @@
+name: Read port-engine maintenance acceptance evidence
+
+on:
+  push:
+    branches: [test/port-engine-maintenance-evidence]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  read:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 47974920349
+          name: port-engines-panel
+          path: ${{ runner.temp }}/port-engine-evidence
+      - name: Record failure context
+        run: |
+          jq -rc 'select(.stage == "pass" or .stage == "fail" or .stage == "agent-log-tail") | "::notice title=Port-engine evidence::" + (tojson | gsub("%"; "%25"))' "$RUNNER_TEMP/port-engine-evidence/port-engines-panel.jsonl"
