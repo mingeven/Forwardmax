@@ -1,0 +1,36 @@
+name: Forwardmax operations recovery evidence
+on:
+  push:
+    branches: [test/operations-332-control-evidence]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recovery-evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          repository: mingeven/Forwardmax
+          run-id: 49568255263
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/image
+      - name: Read native image and run recovery
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          GITHUB_SHA=6e013666cf57e79e5368ebede2d8b9a63aed4be7 node scripts/operations-footprint.mjs forwardmax:ci 6e013666cf57e79e5368ebede2d8b9a63aed4be7 "$RUNNER_TEMP/operations-footprint.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: operations-recovery-diagnostic
+          path: ${{ runner.temp }}/operations-footprint.jsonl
+          if-no-files-found: ignore
