@@ -1,8 +1,8 @@
 // GitHub-hosted AMD64 runner only. Keep one isolated volume across the actual 331 -> 332 upgrade.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync, appendFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -14,13 +14,25 @@ const baseline = "ghcr.io/mingeven/forwardmax@sha256:68fa36b2c3f17ff8b281d708b2f
 const proxy = readFileSync("deploy/lab-panel.compose.yml", "utf8").match(/image: (docker.io\/library\/caddy@sha256:[a-f0-9]{64})/)[1];
 const tmp = mkdtempSync(join(tmpdir(), "ops332-"));
 const id = "ops" + randomBytes(6).toString("hex");
-const vol = id + "-data";
+const oldVol = id + "-old-data";
+const newVol = id + "-new-data";
 const password = randomBytes(24).toString("hex");
 const username = "ops@fixture.invalid";
 const containers = [];
+const volumes = [];
+let stage = "start";
 const file = name => join(tmp, name);
 const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 }).trim();
 const docker = (...args) => run("docker", ...args);
+const safe = value => String(value ?? "").replaceAll("%","%25").replace(/[\r\n]+/g," ").slice(0,420);
+const logFailure = error => {
+  const stderr = error.stderr && Buffer.from(error.stderr).toString().trim();
+  console.error("::error title=Operations staging::" + safe(stage + " · " + (stderr || error.message)));
+  for (const c of containers) {
+    try { console.error("Container state", inspect(c,"{{.Config.Image}} {{.State.Status}} {{.State.ExitCode}}")); }
+    catch {}
+  }
+};
 const inspect = (name, template) => docker("inspect", "--format", template, name);
 const networkIP = name => inspect(name, "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}");
 function launch(role, ...args) {
@@ -39,7 +51,9 @@ function sample(c) {
   const group = readFileSync("/proc/" + pid + "/cgroup", "utf8").trim().split("0::")[1];
   const cpu = Number(readFileSync("/sys/fs/cgroup" + group + "/cpu.stat", "utf8").match(/usage_usec (\d+)/)[1]);
   const rss = docker("top", c, "-eo", "rss").split("\n").slice(1).reduce((sum, line) => sum + Number(line), 0);
-  const dev = run("sudo", "-n", "cat", "/proc/" + pid + "/net/dev").split("\n").find(line => line.includes("eth0:")).trim().split(/\s+/);
+  const devices = run("sudo", "-n", "cat", "/proc/" + pid + "/net/dev").split("\n");
+  const dev = devices.find(line => /eth[0-9]+:/.test(line))?.trim().split(/\s+/);
+  assert.ok(dev, "could not find the container interface");
   return { rssKiB: rss, cpu, bytes: Number(dev[1]) + Number(dev[9]), t: performance.now() };
 }
 function compare(start, end) {
@@ -48,10 +62,11 @@ function compare(start, end) {
     rxTxBytes: end.bytes - start.bytes, rssKiB: end.rssKiB, initialRssKiB: start.rssKiB };
 }
 async function measure(ref, previous) {
+  stage = (previous ? "331" : "332") + " inspect image and start panel";
   const identity = JSON.parse(docker("image","inspect",ref))[0];
   const revision = identity.Config.Labels["org.opencontainers.image.revision"];
   assert.equal(revision, previous ? "23cc533979b34e03520d973e27650e8aa6a51acd" : sha);
-  const panel = launch("panel", "-v", vol + ":/data", "-e", "DATABASE_TYPE=sqlite", ref);
+  const panel = launch("panel", "-v", (previous ? oldVol : newVol) + ":/data", "-e", "DATABASE_TYPE=sqlite", ref);
   const origin = "http://" + networkIP(panel) + ":3000";
   let cookie;
   async function rpc(route, data) {
@@ -62,12 +77,14 @@ async function measure(ref, previous) {
     cookie = response.headers.get("set-cookie")?.split(";",1)[0] ?? cookie;
     return (await response.json()).result.data.json;
   }
+  stage = (previous ? "331" : "332") + " check SQLite and original account";
   const setup = await retry(() => rpc("setup.status"), 45, 500);
   assert.equal(setup.hasAdmin, !previous);
-  if (!setup.databaseConfigured) await rpc("setup.saveDatabase", {type:"sqlite", sqlite:{path:"/data/forwardx.db"}});
+  if (previous || !setup.databaseConfigured) await rpc("setup.saveDatabase", {type:"sqlite", sqlite:{path:"/data/forwardx.db"}});
   if (previous) await rpc("setup.createAdmin", {email:username, password, name:"Ops fixture"});
   await rpc("auth.login",{username,password});
   if (previous) {
+    stage = "331 Agent registration";
     const {key} = await rpc("agentTokens.configureDiscovery",{enabled:true});
     const discover = await fetch(origin + "/api/agent/discover", {method:"POST",
       headers:{"content-type":"application/json", authorization:"Bearer " + key},
@@ -79,7 +96,9 @@ async function measure(ref, previous) {
     await rpc("agentTokens.configureDiscovery",{enabled:false});
   }
   // A private CA and internal Docker bridge exercise actual TLS without public ACME or public DNS.
-  writeFileSync(file("Caddyfile"), `{
+  stage = (previous ? "331" : "332") + " create private Caddy TLS site";
+  const caddyfile = file("Caddyfile");
+  writeFileSync(caddyfile, `{
   default_bind 0.0.0.0
   servers {
     protocols h1 h2
@@ -96,12 +115,14 @@ ops.fixture.test {
 `);
   const caddy = launch("ops.fixture.test", "-v", file("Caddyfile") + ":/etc/caddy/Caddyfile:ro", proxy);
   const address = networkIP(caddy);
+  stage = (previous ? "331" : "332") + " verify certificate and HTTPS health";
   await retry(async () => {
     docker("cp", caddy + ":/data/caddy/pki/authorities/local/root.crt",file("ca.crt"));
     const health = run("curl","-q","--noproxy","*","-4fsS","--max-time","4","--cacert",file("ca.crt"),
       "--resolve","ops.fixture.test:443:"+address,"https://ops.fixture.test/api/database-health");
     assert.equal(JSON.parse(health).state,"healthy");
   }, 20, 500);
+  stage = (previous ? "331" : "332") + " Agent heartbeat";
   const agent = launch("agent","--add-host","ops.fixture.test:"+address,
     "-v",file("ca.crt")+":/tmp/root.crt:ro","-v",file("agent.json")+":/tmp/agent.json:ro",
     "-e","SSL_CERT_FILE=/tmp/root.crt", "--entrypoint","/app/dist/agent/forwardx-agent-linux-amd64",
@@ -115,6 +136,7 @@ ops.fixture.test {
   }, 35, 750);
   await sleep(7000);
   const requests = () => Number(docker("exec", caddy,"wc","-l","/tmp/requests.log").split(/\s+/)[0]);
+  stage = (previous ? "331" : "332") + " resource sampling";
   const count = requests();
   const start = [panel,agent,caddy].map(sample);
   await sleep(30000);
@@ -132,18 +154,52 @@ ops.fixture.test {
     backgroundRequests, panel:panelCost, agent:agentCost, caddy:caddyCost };
   appendFileSync(evidence,JSON.stringify(record)+"\n");
   console.log(record);
+  if (previous) {
+    stage = "stop 331 and seal a SQLite snapshot";
+    docker("stop",agent,panel);
+    const old = file("sealed");
+    const data = file("snapshot");
+    const restored = file("restore");
+    mkdirSync(old,{mode:0o700});
+    mkdirSync(data,{mode:0o700});
+    mkdirSync(restored,{mode:0o700});
+    docker("cp",panel + ":/data",data);
+    run("tar","-C",data,"-cf",join(old,"data.tar"),"data");
+    writeFileSync(join(old,"image"),baseline + "\n");
+    writeFileSync(join(old,"lab.env"),"PANEL_IMAGE=" + baseline + "\n");
+    const sha = name => createHash("sha256").update(readFileSync(join(old,name))).digest("hex");
+    const files = ["image","lab.env","data.tar"];
+    files.forEach(name => chmodSync(join(old,name),0o600));
+    writeFileSync(join(old,"SHA256SUMS"), files.map(name=>sha(name)+"  "+name).join("\n")+"\n",{mode:0o600});
+    stage = "install snapshot in an independent target volume";
+    run("python3","-I","scripts/lib/forwardmax-recovery.py","extract",old,restored,sha("SHA256SUMS"),image,JSON.stringify(
+      JSON.parse(docker("image","inspect",image))[0].Config.Labels));
+    const loader = docker("create","--network","none","-v",newVol+":/data","--entrypoint","/bin/true",image);
+    containers.push(loader);
+    docker("cp",join(restored,"data")+"/.",loader+":/data");
+  }
   close();
 }
 try {
+  stage = "pull the fixed 331 OCI image";
   docker("pull",baseline);
+  stage = "pull the fixed Caddy OCI image";
   docker("pull",proxy);
+  stage = "prepare an isolated IPv4 lab";
   docker("network","create","--internal",id);
-  docker("volume","create",vol);
+  for (const volume of [oldVol,newVol]) {
+    docker("volume","create",volume);
+    volumes.push(volume);
+  }
   await measure(baseline,true);
   await measure(image,false);
+} catch (error) {
+  logFailure(error);
+  process.exitCode = 1;
 } finally {
-  close();
-  docker("volume","rm",vol);
-  docker("network","rm",id);
+  try { close(); } catch {}
+  for (const volume of volumes) try { docker("volume","rm",volume); } catch {}
+  try { docker("network","rm",id); } catch {}
+
   rmSync(tmp,{recursive:true,force:true});
 }

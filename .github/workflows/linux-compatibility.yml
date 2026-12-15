@@ -39,7 +39,14 @@ jobs:
           test "$ID" = ubuntu
           test "$VERSION_ID" = 22.04
           test "$RUNNER_ARCH" = X64
-          sudo -n bash scripts/install-forwardmax-lab.sh preflight
+          if ! sudo -n bash scripts/install-forwardmax-lab.sh preflight > "$RUNNER_TEMP/forwardmax-preflight.log" 2>&1; then
+            cat "$RUNNER_TEMP/forwardmax-preflight.log"
+            while IFS= read -r line; do
+              printf '::error title=Ubuntu 22.04 preflight::%s\n' "${line//%/%25}"
+            done < <(tail -20 "$RUNNER_TEMP/forwardmax-preflight.log")
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/forwardmax-preflight.log"
           printf 'Verified read-only preflight on the Ubuntu 22.04 amd64 GitHub-hosted VM.\n' >> "$GITHUB_STEP_SUMMARY"
 
   fixtures:
