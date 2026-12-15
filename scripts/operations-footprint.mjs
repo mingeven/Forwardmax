@@ -21,6 +21,7 @@ const username = "ops@fixture.invalid";
 const containers = [];
 const volumes = [];
 let echo;
+let expectedHostId;
 let stage = "start";
 const file = name => join(tmp, name);
 const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 }).trim();
@@ -137,11 +138,22 @@ ops.fixture.test {
     "ln -sf /app/dist/agent/forwardx-runtime-linux-amd64 /usr/local/bin/forwardx-runtime; exec /app/dist/agent/forwardx-agent-linux-amd64 -config /tmp/agent.json");
   const query = sql => JSON.parse(docker("exec",panel,"node","-e",
     'console.log(JSON.stringify(require("better-sqlite3")("/data/forwardx.db",{readonly:true}).prepare(process.argv[1]).all()))',sql));
-  await retry(async () => {
-    const [host] = query("SELECT id,lastHeartbeat FROM hosts");
-    assert.ok(host?.id && Number(host.lastHeartbeat) > 0 && inspect(agent,"{{.State.Running}}") === "true");
-    assert.ok(Number(docker("exec", caddy,"wc","-l","/tmp/requests.log").split(/\s+/)[0]) >= 2);
+  const agentIP = networkIP(agent);
+  const controlRequests = () => docker("exec", caddy, "cat", "/tmp/requests.log")
+    .split("\n").filter(Boolean).map(line => JSON.parse(line)).filter(event =>
+      event.status === 200 && event.request?.remote_ip === agentIP &&
+      /^\/api\/agent\/(heartbeat|presence)(?:\?|$)/.test(event.request.uri)).length;
+  const currentHost = await retry(async () => {
+    const rows = query('SELECT id,"lastHeartbeat","agentVersion" FROM hosts WHERE "lastHeartbeat" IS NOT NULL');
+    assert.equal(rows.length, 1);
+    const [host] = rows;
+    assert.equal(host.agentVersion, "2.2.232");
+    assert.ok(Number(host.lastHeartbeat) > 0 && inspect(agent,"{{.State.Running}}") === "true");
+    assert.ok(controlRequests() >= 1, "Agent must complete an authenticated request through TLS");
+    return host;
   }, 35, 750);
+  if (previous) expectedHostId = currentHost.id;
+  assert.equal(currentHost.id, expectedHostId, "the restored Agent must keep the host identity");
   stage = (previous ? "331" : "332") + " verify a real IPv4 TCP rule";
   const forwards = () => query("SELECT id, name, \"sourcePort\" FROM forward_rules");
   if (previous) {
@@ -152,7 +164,6 @@ ops.fixture.test {
   const persisted = forwards();
   assert.equal(persisted.length,1);
   assert.equal(persisted[0].name,"migration echo fixture");
-  const agentIP = networkIP(agent);
   await retry(() => docker("exec",panel,"node","-e",`
     const net = require("node:net");
     const socket = net.createConnection({ family: 4, host: process.argv[1], port: 19888 });
@@ -170,20 +181,27 @@ ops.fixture.test {
   const requests = () => Number(docker("exec", caddy,"wc","-l","/tmp/requests.log").split(/\s+/)[0]);
   stage = (previous ? "331" : "332") + " resource sampling";
   const count = requests();
+  const controlStart = controlRequests();
   const start = [panel,agent,caddy].map(sample);
   await sleep(30000);
   const [panelCost, agentCost, caddyCost] = [panel,agent,caddy].map((c,i) => compare(start[i],sample(c)));
   const backgroundRequests = requests() - count;
   assert.ok(backgroundRequests > 0 && agentCost.rxTxBytes > 0, "expected control traffic via Caddy");
-  const [host] = query("SELECT id,lastHeartbeat FROM hosts");
-  assert.ok(host.id === 1 && host.lastHeartbeat >= Date.now()/1000 - 30);
+  // The panel persists liveness on its own schedule. Prove actual ongoing
+  // authenticated control traffic and the retained identity independently.
+  const controlDuringSample = controlRequests() - controlStart;
+  assert.ok(controlDuringSample > 0, "no accepted Agent heartbeat or presence during the measurement");
+  const [host] = query('SELECT id,"lastHeartbeat" FROM hosts WHERE id=' + Number(expectedHostId));
+  const heartbeat = Number(host?.lastHeartbeat);
+  assert.ok(heartbeat > 0 && host.id === expectedHostId, "the original host identity disappeared");
+  const heartbeatAgeSeconds = Math.max(0, (Date.now() - (heartbeat > 1e12 ? heartbeat : heartbeat * 1000)) / 1000);
   const sizes = JSON.parse(docker("exec",panel,"node","-e",`
     const fs=require("node:fs"),files=fs.readdirSync("/data",{recursive:true}).map(x=>"/data/"+x).map(f=>fs.statSync(f));
     console.log(JSON.stringify({dbBytes:fs.statSync("/data/forwardx.db").size,dataBytes:files.reduce((s,f)=>s+(f.isFile()?f.size:0),0)}))
   `));
   const record = { revision, version:identity.Config.Labels["org.opencontainers.image.version"],
     tls:true, originalAdmin:true, originalAgent:"2.2.232", actualTcp:true, cgroups:{cpu:2,memory:1073741824,swap:0}, imageBytes:identity.Size, ...sizes,
-    backgroundRequests, panel:panelCost, agent:agentCost, caddy:caddyCost };
+    backgroundRequests, controlDuringSample, heartbeatAgeSeconds, panel:panelCost, agent:agentCost, caddy:caddyCost };
   appendFileSync(evidence,JSON.stringify(record)+"\n");
   console.log(record);
   if (previous) {
