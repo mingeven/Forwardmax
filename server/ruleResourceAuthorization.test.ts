@@ -40,7 +40,7 @@ test("revoked resource grants stop owned rules without hiding or deleting them",
     });
     const state = async (id) => {
       const [row] = await runtime.queryRaw(
-        'SELECT "name", "hostId", "tunnelId", "forwardGroupId", "isEnabled", "isRunning", "pendingDelete", "protocolBlockReason" FROM "forward_rules" WHERE "id" = ?',
+        'SELECT "name", "hostId", "tunnelId", "forwardGroupId", "forwardType", "isEnabled", "isRunning", "pendingDelete", "protocolBlockReason" FROM "forward_rules" WHERE "id" = ?',
         [id],
       );
       return row;
@@ -258,8 +258,11 @@ test("revoked resource grants stop owned rules without hiding or deleting them",
       const restrictedMemberRules = rulesRouter.createCaller(context({ ...member, allowedForwardTypes: "gost" }));
       await assert.rejects(
         () => restrictedMemberRules.update({ id: 102, forwardGroupId: null, hostId: 3, forwardType: "iptables", tunnelId: null, isEnabled: true }),
-        /没有使用 iptables 转发方式的权限/,
+        /端口转发规则不能脱离原资源切换工具/,
       );
+      const detached = await state(102);
+      assert.ok(Number(detached.forwardGroupId) > 0, "the rejected request cannot detach the protected resource");
+      assert.equal(detached.forwardType, "iptables", "the rejected request cannot switch its engine");
       await restrictedMemberRules.update({
         id: 100,
         name: "manual-host-rule-renamed",
@@ -275,7 +278,7 @@ test("revoked resource grants stop owned rules without hiding or deleting them",
       );
       await assert.rejects(
         () => restrictedMemberRules.update({ id: 100, forwardGroupId: 21, forwardType: "iptables", isEnabled: true }),
-        /没有使用 iptables 转发方式的权限/,
+        /旧规则的转发工具或内核规则归属需要保留/,
       );
       await assert.rejects(
         () => restrictedMemberRules.create({
@@ -291,7 +294,7 @@ test("revoked resource grants stop owned rules without hiding or deleting them",
       );
       await assert.rejects(
         () => memberRules.update({ id: 102, forwardGroupId: null, hostId: 2, forwardType: "iptables", tunnelId: null, isEnabled: true }),
-        /普通端口转发请先创建转发组或转发链/,
+        /端口转发规则不能脱离原资源切换工具/,
       );
       await assert.rejects(
         () => restrictedMemberRules.update({ id: 102, forwardGroupId: 21, forwardType: "iptables", isEnabled: true }),

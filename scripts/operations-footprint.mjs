@@ -20,6 +20,7 @@ const password = randomBytes(24).toString("hex");
 const username = "ops@fixture.invalid";
 const containers = [];
 const volumes = [];
+let echo;
 let stage = "start";
 const file = name => join(tmp, name);
 const run = (cmd, ...args) => execFileSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 90_000 }).trim();
@@ -50,7 +51,14 @@ function sample(c) {
   const pid = inspect(c, "{{.State.Pid}}");
   const group = readFileSync("/proc/" + pid + "/cgroup", "utf8").trim().split("0::")[1];
   const cpu = Number(readFileSync("/sys/fs/cgroup" + group + "/cpu.stat", "utf8").match(/usage_usec (\d+)/)[1]);
-  const rss = docker("top", c, "-eo", "rss").split("\n").slice(1).reduce((sum, line) => sum + Number(line), 0);
+  const path = "/sys/fs/cgroup" + group;
+  const [quota, period] = readFileSync(path + "/cpu.max","utf8").trim().split(/\s+/).map(Number);
+  assert.equal(quota / period, 2);
+  assert.equal(readFileSync(path + "/memory.max","utf8").trim(), "1073741824");
+  assert.equal(readFileSync(path + "/memory.swap.max","utf8").trim(), "0");
+  const rss = docker("top", c, "-eo", "pid,rss").split("\n").slice(1)
+    .reduce((sum, line) => sum + Number(line.trim().split(/\s+/)[1]), 0);
+  assert.ok(rss > 0,"could not sample process RSS");
   const devices = run("sudo", "-n", "cat", "/proc/" + pid + "/net/dev").split("\n");
   const dev = devices.find(line => /eth[0-9]+:/.test(line))?.trim().split(/\s+/);
   assert.ok(dev, "could not find the container interface");
@@ -125,8 +133,8 @@ ops.fixture.test {
   stage = (previous ? "331" : "332") + " Agent heartbeat";
   const agent = launch("agent","--add-host","ops.fixture.test:"+address,
     "-v",file("ca.crt")+":/tmp/root.crt:ro","-v",file("agent.json")+":/tmp/agent.json:ro",
-    "-e","SSL_CERT_FILE=/tmp/root.crt", "--entrypoint","/app/dist/agent/forwardx-agent-linux-amd64",
-    baseline, "-config", "/tmp/agent.json");
+    "-e","SSL_CERT_FILE=/tmp/root.crt", "--entrypoint","/bin/sh",baseline,"-ec",
+    "ln -sf /app/dist/agent/forwardx-runtime-linux-amd64 /usr/local/bin/forwardx-runtime; exec /app/dist/agent/forwardx-agent-linux-amd64 -config /tmp/agent.json");
   const query = sql => JSON.parse(docker("exec",panel,"node","-e",
     'console.log(JSON.stringify(require("better-sqlite3")("/data/forwardx.db",{readonly:true}).prepare(process.argv[1]).all()))',sql));
   await retry(async () => {
@@ -134,6 +142,30 @@ ops.fixture.test {
     assert.ok(host?.id && Number(host.lastHeartbeat) > 0 && inspect(agent,"{{.State.Running}}") === "true");
     assert.ok(Number(docker("exec", caddy,"wc","-l","/tmp/requests.log").split(/\s+/)[0]) >= 2);
   }, 35, 750);
+  stage = (previous ? "331" : "332") + " verify a real IPv4 TCP rule";
+  const forwards = () => query("SELECT id, name, \"sourcePort\" FROM forward_rules");
+  if (previous) {
+    const [host] = query("SELECT id FROM hosts");
+    await rpc("rules.create",{hostId:host.id,name:"migration echo fixture",protocol:"tcp",forwardType:"gost",sourcePort:19888,
+      targetIp:networkIP(echo),targetPort:19889});
+  }
+  const persisted = forwards();
+  assert.equal(persisted.length,1);
+  assert.equal(persisted[0].name,"migration echo fixture");
+  const agentIP = networkIP(agent);
+  await retry(() => docker("exec",panel,"node","-e",`
+    const net = require("node:net");
+    const socket = net.createConnection({ family: 4, host: process.argv[1], port: 19888 });
+    const expected = Buffer.from("ForwardMax recovery TCP evidence");
+    let output = Buffer.alloc(0);
+    socket.setTimeout(1500, () => socket.destroy(new Error("echo timeout")));
+    socket.on("connect", () => socket.write(expected));
+    socket.on("data", chunk => {
+      output = Buffer.concat([output,chunk]);
+      if (output.length >= expected.length) { socket.end(); if (!output.equals(expected)) process.exitCode = 2; }
+    });
+    socket.on("close", () => { if (!output.equals(expected)) process.exitCode = 1; });
+  `,agentIP), 25, 700);
   await sleep(7000);
   const requests = () => Number(docker("exec", caddy,"wc","-l","/tmp/requests.log").split(/\s+/)[0]);
   stage = (previous ? "331" : "332") + " resource sampling";
@@ -150,7 +182,7 @@ ops.fixture.test {
     console.log(JSON.stringify({dbBytes:fs.statSync("/data/forwardx.db").size,dataBytes:files.reduce((s,f)=>s+(f.isFile()?f.size:0),0)}))
   `));
   const record = { revision, version:identity.Config.Labels["org.opencontainers.image.version"],
-    tls:true, originalAdmin:true, originalAgent:"2.2.232", imageBytes:identity.Size, ...sizes,
+    tls:true, originalAdmin:true, originalAgent:"2.2.232", actualTcp:true, cgroups:{cpu:2,memory:1073741824,swap:0}, imageBytes:identity.Size, ...sizes,
     backgroundRequests, panel:panelCost, agent:agentCost, caddy:caddyCost };
   appendFileSync(evidence,JSON.stringify(record)+"\n");
   console.log(record);
@@ -187,6 +219,8 @@ try {
   docker("pull",proxy);
   stage = "prepare an isolated IPv4 lab";
   docker("network","create","--internal",id);
+  echo = docker("run","-d","--network",id,"--entrypoint","node",image,"-e",
+    'require("node:net").createServer(socket => socket.pipe(socket)).listen(19889,"0.0.0.0")');
   for (const volume of [oldVol,newVol]) {
     docker("volume","create",volume);
     volumes.push(volume);
@@ -198,6 +232,7 @@ try {
   process.exitCode = 1;
 } finally {
   try { close(); } catch {}
+  if (echo) try { docker("rm","-fv",echo); } catch {}
   for (const volume of volumes) try { docker("volume","rm",volume); } catch {}
   try { docker("network","rm",id); } catch {}
 

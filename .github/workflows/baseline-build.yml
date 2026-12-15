@@ -221,18 +221,6 @@ jobs:
           path: ${{ runner.temp }}/monitoring-live-${{ matrix.arch }}.jsonl
           if-no-files-found: ignore
 
-      - name: Measure SQLite upgrade and light load with a matching Caddy configuration
-        if: github.ref_name == 'feature/operations-332' && matrix.arch == 'amd64'
-        run: |
-          node scripts/operations-footprint.mjs forwardmax:ci "$GITHUB_SHA" "$RUNNER_TEMP/operations-footprint.jsonl"
-
-      - uses: actions/upload-artifact@v4
-        if: always() && github.ref_name == 'feature/operations-332' && matrix.arch == 'amd64'
-        with:
-          name: operations-footprint
-          path: ${{ runner.temp }}/operations-footprint.jsonl
-          if-no-files-found: ignore
-
       - name: Verify port-engine maintenance through the real panel and Agent
         if: (github.ref_name == 'feature/restore-port-forward-engines' || github.ref_name == 'feature/operations-332') && matrix.arch == 'amd64'
         timeout-minutes: 14
@@ -975,6 +963,34 @@ jobs:
     if: github.ref_name == 'fix/stability-ux-330' && github.event_name == 'workflow_dispatch' && inputs.publish
     uses: ./.github/workflows/bandwidth-accuracy.yml
 
+  operations-runtime:
+    if: github.ref_name == 'feature/operations-332' && github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/download-artifact@v4
+        with:
+          name: tested-image-amd64
+          path: ${{ runner.temp }}/operations-image
+      - name: Verify restored SQLite, Agent, TLS and actual TCP within resource limits
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/operations-image" && sha256sum -c amd64.sha256 && docker load --input amd64.tar)
+          node scripts/operations-footprint.mjs forwardmax:ci "$GITHUB_SHA" "$RUNNER_TEMP/operations-footprint.jsonl"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: operations-footprint
+          path: ${{ runner.temp }}/operations-footprint.jsonl
+          if-no-files-found: ignore
+
   operations-332:
     if: github.ref_name == 'feature/operations-332'
     runs-on: ubuntu-24.04
@@ -1018,12 +1034,12 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == 'fix/stability-ux-330' && needs.database-stability.result == 'success' && needs.bandwidth-stability.result == 'success') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == 'feature/restore-port-forward-engines') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == 'feature/operations-332' &&
-      needs.operations-332.result == 'success' && needs.database-stability.result == 'success' && needs.https-proxy-phase01.result == 'success') ||
+      needs.operations-332.result == 'success' && needs.operations-runtime.result == 'success' && needs.database-stability.result == 'success' && needs.https-proxy-phase01.result == 'success') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name != 'feature/operations-332' && github.ref_name != 'fix/targeted-rollback-stability'  && github.ref_name != 'fix/stability-ux-330' && github.ref_name != 'feature/restore-port-forward-engines' && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization') ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))
-    needs: [operations-332, container, compatibility, phase031, phase06-checks, phase06-artifacts, phase06-l3, production-exit-checks, panel-help, simplified-operations, https-proxy-phase01, database-stability, bandwidth-stability]
+    needs: [operations-332, operations-runtime, container, compatibility, phase031, phase06-checks, phase06-artifacts, phase06-l3, production-exit-checks, panel-help, simplified-operations, https-proxy-phase01, database-stability, bandwidth-stability]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -1216,7 +1232,7 @@ jobs:
           evidence="$RUNNER_TEMP/operations-evidence"
           grep -Fx '# fail 0' "$evidence/operations-332.tap"
           jq -es --arg source "$GITHUB_SHA" 'length == 2 and .[0].version == "2.3.331" and .[1].revision == $source and
-            all(.[]; .originalAdmin and .tls and .originalAgent == "2.2.232")' "$evidence/operations-footprint.jsonl"
+            all(.[]; .originalAdmin and .tls and .actualTcp and .originalAgent == "2.2.232")' "$evidence/operations-footprint.jsonl"
           jq -es --arg source "$GITHUB_SHA" 'all(.[]; .source == $source and .stage != "fail")
             and any(.[]; .stage == "pass" and .name == "port-tool-maintenance-migration-and-restore")' "$evidence/port-engines-panel.jsonl"
 
