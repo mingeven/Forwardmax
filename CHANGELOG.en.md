@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.332] - 2026-12-15
+
+- Improve host location, client entry display and DNS consent. Add independent host quota alerts, manual exit replacement and deployment and recovery checks.
+- Agent 2.2.232. ForwardX FXP runtime `v2.2.125`.
+
 ## [2.3.331] - 2026-12-07
 
 - Restore the port-forward tool selector, scope new IPv4 kernel rules, and reuse batched counters for rule bandwidth.
