@@ -66,7 +66,7 @@ PYTHON
       while (( $# )); do
         case "$1" in
           --mode|--port) (( $# >= 2 )) || fail "Missing value for $1"; options+=("$1" "$2"); shift 2 ;;
-          --accept-test-risk) options+=("$1"); shift ;;
+          --accept-test-risk|--prepare-restore) options+=("$1"); shift ;;
           *) fail "Unsupported install option: $1" ;;
         esac
       done
@@ -76,7 +76,7 @@ PYTHON
       bash "$installer" status
     fi
     ;;
-  preflight|status|logs|restart|open|backup|restore|rollback|uninstall)
+  preflight|status|logs|restart|open|backup|restore|activate|rollback|uninstall)
     exec bash "$installer" "$@"
     ;;
   *)

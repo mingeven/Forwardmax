@@ -6,13 +6,14 @@ umask 077
 fail() { printf 'ForwardMax ‒ %s\n' "$*" >&2; exit 1; }
 usage() {
   cat <<'USAGE'
-sudo forwardmax install [--version TAG] [--checksum SHA256] DOMAIN BIND_IPV4 ADMIN_IPV4 [--mode shared --port 9810]
+sudo forwardmax install [--version TAG] [--checksum SHA256] DOMAIN BIND_IPV4 ADMIN_IPV4 [--mode shared --port 9810] [--prepare-restore]
 sudo forwardmax upgrade [--version TAG] [--checksum SHA256]
 forwardmax check [--version TAG] [--checksum SHA256]
 sudo forwardmax preflight [DOMAIN BIND_IPV4 ADMIN_IPV4] [--mode shared --port 9810]
 sudo forwardmax status | logs | restart | open | help
 sudo forwardmax backup [--handover]
 sudo forwardmax restore BACKUP_ID SHA256_OF_SHA256SUMS --source-offline
+sudo forwardmax activate
 sudo forwardmax rollback BACKUP_ID
 sudo forwardmax cleanup [--apply]
 sudo forwardmax uninstall [--proxy-detached]
@@ -29,7 +30,7 @@ action=${1:-help}
 case "$action" in
   help|-h|--help) usage; exit 0 ;;
   check) ;;
-  install|upgrade|status|preflight|logs|restart|open|backup|restore|rollback|cleanup|uninstall)
+  install|upgrade|status|preflight|logs|restart|open|backup|restore|activate|rollback|cleanup|uninstall)
     (( EUID == 0 )) || fail '请使用 sudo。' ;;
   *) usage >&2; exit 2 ;;
 esac

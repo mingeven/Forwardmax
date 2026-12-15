@@ -104,3 +104,27 @@ wait_ingress() { return 0; }
 update_agent_ingress_template
 grep -Fxq 'updated proxy' "$lab/$template"
 printf 'Verified failed upgrades restore the previous proxy configuration.\n'
+
+# A staged restore must neither require ACME nor start ingress before cutover.
+action=restore
+admin=192.0.2.7
+allowed="$admin"
+printf 'PANEL_IMAGE=%s\n' "$old_image" > "$lab/lab.env"
+image="$old_image"
+# The earlier backup was deliberately damaged. Build a new verified snapshot.
+staged="$(backup_stopped)"
+staged_pin="$(cat "$lab/backup-seals/${staged##*/}")"
+touch "$lab/.awaiting-cutover"
+compose_fixture() {
+  printf '%s\n' "$*" >> "$lab/stage-actions"
+  [[ "$*" != *https* ]]
+}
+compose=(compose_fixture)
+check_image() { [[ "$1" == "$old_image" ]]; }
+wait_panel() { [[ "$1" == "initialized" ]]; }
+wait_ingress() { return 1; }
+restore_panel "${staged##*/}" "$staged_pin" --source-offline
+grep -Fxq 'up -d --no-deps --force-recreate panel' "$lab/stage-actions"
+if grep -q https "$lab/stage-actions"; then exit 1; fi
+test -f "$lab/.awaiting-cutover"
+printf 'Verified staged restore with the public ingress stopped.\n'

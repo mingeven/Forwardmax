@@ -41,7 +41,8 @@ usage() {
 Forwardmax isolated Ubuntu/Debian lab
 
   preflight [DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4] [--mode standalone|shared] [--port PORT] [--accept-test-risk]
-  install DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 [IMAGE@sha256:DIGEST|sha256:LOCAL_IMAGE_ID] [--mode standalone|shared] [--port PORT] [--accept-test-risk]
+  install DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 [IMAGE@sha256:DIGEST|sha256:LOCAL_IMAGE_ID] [--mode standalone|shared] [--port PORT] [--accept-test-risk] [--prepare-restore]
+  activate
   open
   restart
   status
@@ -100,6 +101,7 @@ parse_deploy_args() {
   requested_mode=standalone
   requested_port=9810
   accept_test_risk=no
+  prepare_restore=no
   local port_set=no
   deploy_args=()
   while (( $# )); do
@@ -107,6 +109,7 @@ parse_deploy_args() {
       --mode) (( $# >= 2 )) || fail "Missing mode."; requested_mode="$2"; shift 2 ;;
       --port) (( $# >= 2 )) || fail "Missing internal port."; requested_port="$2"; port_set=yes; shift 2 ;;
       --accept-test-risk) accept_test_risk=yes; shift ;;
+      --prepare-restore) [[ "$action" == install ]] || fail "Only installation can prepare a migration."; prepare_restore=yes; shift ;;
       --*) fail "Unsupported option $1." ;;
       *) deploy_args+=("$1"); shift ;;
     esac
@@ -132,6 +135,8 @@ engine_ready() {
 check_network() {
   local records ipv6 expected="${FORWARDMAX_PUBLIC_IPV4:-$bind}"
   [[ -n "$(ip -4 -o address show to "$bind/32")" ]] || fail "$bind is not an IPv4 address assigned to this server."
+  ip -4 route get 1.1.1.1 >/dev/null || fail "The server has no IPv4 egress route."
+  [[ "${1:-}" != staging ]] || return 0
   records="$(dig -4 +time=3 +tries=2 +short A "$domain.")"
   ipv6="$(dig -4 +time=3 +tries=2 +short AAAA "$domain.")"
   grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' <<< "$records" ||
@@ -142,7 +147,6 @@ check_network() {
   if grep -q ':' <<< "$ipv6"; then
     fail "Remove the lab DNS AAAA record before installing the IPv4-only listener."
   fi
-  ip -4 route get 1.1.1.1 >/dev/null || fail "The server has no IPv4 egress route."
   printf 'DNS A records for %s: %s\n' "$domain" "$records"
 }
 
@@ -437,7 +441,9 @@ restore_abort() {
   fi
   if [[ -f "$scratch/previous-env" ]]; then
     mv -fT -- "$scratch/previous-env" "$lab/lab.env" || return 1
-    "${compose[@]}" up -d panel https && wait_panel ready || return 1
+    local services=(panel)
+    [[ ! -f "$lab/.awaiting-cutover" ]] && services+=(https)
+    "${compose[@]}" up -d "${services[@]}" && wait_panel ready || return 1
     printf '[NOTICE] 恢复失败，已回到操作前的数据、配置和镜像。\n' >&2
   fi
   rm -rf -- "$scratch"
@@ -475,16 +481,20 @@ restore_panel() (
   mv -T -- "$scratch/pending-env" "$scratch/previous-env"
   allowed="$admin"
   write_state
-  "${compose[@]}" up -d https
+  if [[ ! -f "$lab/.awaiting-cutover" ]]; then "${compose[@]}" up -d https; fi
   "${compose[@]}" stop panel
   touch "$scratch/data/.forwardmax-lab-managed"
   exchange_data "$scratch" "$restored_image"
   "${compose[@]}" up -d --no-deps --force-recreate panel
   wait_panel initialized
-  wait_ingress
+  if [[ ! -f "$lab/.awaiting-cutover" ]]; then wait_ingress; fi
   trap - EXIT
   printf 'Previous data retained at %s\n' "$scratch/previous-data"
-  printf '已恢复到本机管理 IPv4 限制下。检查原管理员登录、规则、HTTPS 和 Agent 重连后再决定是否开放。\n'
+  if [[ -f "$lab/.awaiting-cutover" ]]; then
+    printf '已恢复 SQLite。入口保持停用。切换域名 A 记录后运行 sudo forwardmax activate。\n'
+  else
+    printf '已恢复到本机管理 IPv4 限制下。检查原管理员登录、规则、HTTPS 和 Agent 重连后再决定是否开放。\n'
+  fi
 )
 
 install_lab() {
@@ -496,6 +506,9 @@ install_lab() {
     valid_image "$requested_image" || fail "Use a reviewed registry digest or a verified local Docker image ID."
   fi
   if [[ -f "$lab/lab.env" ]]; then
+    if [[ "$prepare_restore" == yes && ! -f "$lab/.awaiting-cutover" ]]; then
+      fail '恢复预备模式仅用于新实例。'
+    fi
     [[ "$domain" == "$requested_domain" && "$bind" == "$requested_bind" && "$admin" == "$requested_admin" ]] ||
       fail "Existing lab uses a different endpoint or setup source. Existing settings were retained."
     [[ "$mode" == "$requested_mode" && "$internal_port" == "$requested_port" ]] ||
@@ -521,7 +534,7 @@ install_lab() {
     admin="$requested_admin"
     allowed="$admin"
     image="${requested_image:-$default_image}"
-    check_network
+    if [[ "$prepare_restore" == yes ]]; then check_network staging; else check_network; fi
     check_ports
     if [[ -n "$("${docker_cli[@]}" ps -aq --filter label=com.docker.compose.project=forwardmax-lab)" ||
           -n "$("${docker_cli[@]}" network ls -q --filter label=com.docker.compose.project=forwardmax-lab)" ||
@@ -540,6 +553,7 @@ install_lab() {
     else
       install -m 600 "$source_dir/lab-panel.compose.yml" "$source_dir/lab-panel.Caddyfile" "$lab/"
     fi
+    if [[ "$prepare_restore" == yes ]]; then touch "$lab/.awaiting-cutover"; fi
     write_state
   else
     check_release_image "$image" || fail "Panel image failed platform validation."
@@ -548,6 +562,13 @@ install_lab() {
   mkdir -p "$lab/data" "$lab/backups"
   touch "$lab/data/.forwardmax-lab-managed"
   "${compose[@]}" config --quiet
+  if [[ -f "$lab/.awaiting-cutover" ]]; then
+    "${compose[@]}" up -d panel
+    wait_panel ready
+    check_running_panel
+    printf '恢复预备完成。公网入口尚未启动。复制备份后执行 sudo forwardmax restore。\n'
+    return
+  fi
   "${compose[@]}" up -d
   wait_panel ready
   check_running_panel || fail '面板容器未运行或与目标镜像不一致。'
@@ -587,7 +608,7 @@ case "$action" in
   uninstall) (( $# == 1 )) || { [[ $# == 2 && "$2" == --proxy-detached ]] || { usage >&2; exit 2; }; } ;;
   backup) (( $# == 1 )) || [[ $# == 2 && "$2" == --handover ]] || { usage >&2; exit 2; } ;;
   restore) (( $# == 4 )) || { usage >&2; exit 2; } ;;
-  open|restart|status|logs) (( $# == 1 )) || { usage >&2; exit 2; } ;;
+  activate|open|restart|status|logs) (( $# == 1 )) || { usage >&2; exit 2; } ;;
   *) usage >&2; exit 2 ;;
 esac
 mode="${requested_mode:-standalone}"
@@ -648,7 +669,21 @@ unset COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_REMOVE_ORPHANS
 
 case "$action" in
   install) install_lab "$2" "$3" "$4" "${5:-}" ;;
+  activate)
+    [[ -f "$lab/.awaiting-cutover" ]] || fail '没有等待切换的恢复实例。'
+    probe_panel initialized || fail '先恢复数据库和管理员。'
+    check_network
+    if [[ "$mode" == shared ]]; then printf '请确认已接入 %s 的独立共享代理站点。\n' "$lab"; fi
+    if ! "${compose[@]}" up -d --no-deps https ||
+       ! FORWARDMAX_VERIFY_PUBLIC_HTTPS=1 wait_ingress; then
+      "${compose[@]}" stop https
+      fail 'HTTPS 尚未通过。入口已停用，恢复数据仍在，可修正 DNS 或证书后重试。'
+    fi
+    rm -f -- "$lab/.awaiting-cutover"
+    FORWARDMAX_VERIFY_PUBLIC_HTTPS=1 report_installation
+    ;;
   open)
+    [[ ! -f "$lab/.awaiting-cutover" ]] || fail '先完成恢复切换并执行 activate。'
     probe_panel initialized || fail "Complete the administrator wizard with SQLite at /data/forwardx.db. If SQLite was just selected, run restart first."
     previous_access="$allowed"
     allowed=0.0.0.0/0
@@ -664,7 +699,7 @@ case "$action" in
   restart)
     "${compose[@]}" restart panel
     wait_panel ready
-    wait_ingress
+    if [[ ! -f "$lab/.awaiting-cutover" ]]; then wait_ingress; fi
     ;;
   status)
     printf 'Panel: https://%s/\nImage: %s\nAllowed IPv4: %s\nDeployment mode: %s\n' "$domain" "$image" "$allowed" "$mode"
@@ -672,12 +707,17 @@ case "$action" in
     "${compose[@]}" ps
     check_running_panel || fail '面板容器未运行或与配置镜像不一致。'
     probe_panel ready
-    wait_ingress
-    report_installation
+    if [[ -f "$lab/.awaiting-cutover" ]]; then
+      printf '恢复预备模式。公网入口尚未启用。\n'
+    else
+      wait_ingress
+      report_installation
+    fi
     ;;
   logs) "${compose[@]}" logs --tail=120 ;;
   backup) backup_panel "${2:-}" ;;
   upgrade)
+    [[ ! -f "$lab/.awaiting-cutover" ]] || fail '先完成恢复切换并执行 activate。'
     requested="$2"
     probe_panel initialized || fail "Complete the panel setup before upgrading."
     if [[ -n "${FORWARDMAX_EXPECT_VERSION:-}" ]]; then
