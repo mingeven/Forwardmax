@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 
 lab=/opt/forwardmax-lab
-default_image=ghcr.io/mingeven/forwardmax@sha256:9b7898deec1af3fac98dd30211cc403fad92f78d904cb7fa0058ad6dbabafede
+default_image=ghcr.io/mingeven/forwardmax@sha256:55b84a82ebd6e31f47497e0cbc8b6cdb197e7ec7a3bcf5993feaf7e8ae15cdbd
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source_dir="$(cd -- "$script_dir/../deploy" && pwd)"
 source "$script_dir/lib/forwardmax-lab-host.sh"
@@ -46,12 +46,13 @@ Forwardmax isolated Ubuntu/Debian lab
   restart
   status
   logs
-  backup
+  backup [--handover]
+  restore BACKUP_ID SHA256_OF_SHA256SUMS --source-offline
   upgrade IMAGE@sha256:DIGEST
   rollback BACKUP_ID
   uninstall [--proxy-detached]
 
-Install defaults to a fixed Forwardmax test image digest and limits initial
+Install defaults to a fixed Forwardmax stable digest and limits initial
 HTTPS access to ADMIN_SOURCE_IPV4. Complete the SQLite and administrator
 wizard in your browser. Updated images admit authenticated Agent traffic
 from other IPv4 addresses after setup. The open action also opens the panel.
@@ -129,12 +130,15 @@ engine_ready() {
 }
 
 check_network() {
-  local records ipv6
+  local records ipv6 expected="${FORWARDMAX_PUBLIC_IPV4:-$bind}"
   [[ -n "$(ip -4 -o address show to "$bind/32")" ]] || fail "$bind is not an IPv4 address assigned to this server."
   records="$(dig -4 +time=3 +tries=2 +short A "$domain.")"
   ipv6="$(dig -4 +time=3 +tries=2 +short AAAA "$domain.")"
   grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' <<< "$records" ||
     fail "Configure a direct public DNS A record for $domain."
+  valid_ipv4 "$expected" &&
+    [[ "$(grep -E '^[0-9]+(\.[0-9]+){3}$' <<< "$records" | sort -u)" == "$expected" ]] ||
+    fail "DNS A must point directly to $expected. For NAT supply FORWARDMAX_PUBLIC_IPV4 explicitly."
   if grep -q ':' <<< "$ipv6"; then
     fail "Remove the lab DNS AAAA record before installing the IPv4-only listener."
   fi
@@ -152,8 +156,8 @@ report_proxy_environment() {
   local proxy installed active port detected container_info listeners
   published_ports="$("${docker_cli[@]}" ps --format '{{.Ports}}' 2>/dev/null || true)"
   container_info="$("${docker_cli[@]}" ps --format '{{.Image}} {{.Names}}' 2>/dev/null || true)"
-  listeners="$(ss -H -ltnp '( sport = :80 or sport = :443 )' 2>/dev/null || true)"
-  for proxy in caddy nginx; do
+  listeners="$(ss -H -ltnp 2>/dev/null || true)"
+  for proxy in caddy nginx x-ui xray; do
     installed=not-found active=not-detected detected=not-detected
     if command -v "$proxy" >/dev/null; then installed=found; fi
     if systemctl is-active --quiet "$proxy.service" 2>/dev/null || grep -Fq "\"$proxy\"" <<< "$listeners"; then active=found; fi
@@ -207,9 +211,30 @@ check_image() {
   esac
   if ! "${docker_cli[@]}" image inspect "$image_ref" >/dev/null 2>&1; then
     [[ "$image_ref" != sha256:* ]] || fail "Load the verified local image before installing it."
-    "${docker_cli[@]}" pull --platform "linux/$arch" "$image_ref" || return 1
+    "${docker_cli[@]}" pull --platform "linux/$arch" "$image_ref" || {
+      printf '[ERROR] 镜像不存在或无法下载 %s，检查发布清单及 GHCR 网络。未改用其他版本。\n' "$image_ref" >&2
+      return 1
+    }
   fi
   [[ "$("${docker_cli[@]}" image inspect "$image_ref" --format '{{.Os}}/{{.Architecture}}')" == "linux/$arch" ]]
+}
+
+check_release_image() {
+  local ref=$1 labels
+  check_image "$ref" || return 1
+  if [[ -n "${FORWARDMAX_EXPECT_VERSION:-}" || -n "${FORWARDMAX_EXPECT_REVISION:-}" ]]; then
+    labels=$("${docker_cli[@]}" image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.opencontainers.image.version"}}' "$ref") || return 1
+    [[ "$labels" == "$FORWARDMAX_EXPECT_REVISION $FORWARDMAX_EXPECT_VERSION" ]] || fail '镜像版本或源码提交与发布清单不一致。'
+  fi
+}
+
+check_running_panel() {
+  local cid expected running
+  cid=$("${compose[@]}" ps --quiet panel) || return 1
+  [[ "$cid" =~ ^[0-9a-f]{12,64}$ ]] || return 1
+  expected=$("${docker_cli[@]}" image inspect --format '{{.Id}}' "$image") || return 1
+  running=$("${docker_cli[@]}" inspect --format '{{.State.Running}} {{.Image}}' "$cid") || return 1
+  [[ "$expected" =~ ^sha256:[0-9a-f]{64}$ && "$running" == "true $expected" ]]
 }
 
 probe_panel() {
@@ -233,6 +258,8 @@ probe_panel() {
         if (config.type !== "sqlite" || config.sqlite?.path !== "/data/forwardx.db") process.exit(1);
       }
       console.log("Database: " + health.state + ", administrator initialized: " + initialized);
+      if (!initialized) console.log("等待管理员初始化。请在浏览器中设置 SQLite 并创建管理员。");
+      else console.log("系统初始化完成。");
     })().catch(() => process.exit(1));
   ' "$1"
 }
@@ -248,13 +275,26 @@ wait_panel() {
 }
 
 wait_https() {
-  local attempt code=""
+  local attempt code="" result body
+  local -a opts=(-q -4 --noproxy '*' -sS --max-time 4 --max-filesize 65536)
   for ((attempt=0; attempt<30; attempt++)); do
-    if code="$(curl -4 --noproxy '*' --resolve "$domain:443:$bind" -sS -o /dev/null \
-      -w '%{http_code}' --max-time 4 "https://$domain/api/database-health" 2>/dev/null)" &&
-      [[ "$code" == 200 || ( "$code" == 403 && "$allowed" != 0.0.0.0/0 ) ]]; then
-      printf 'Verified HTTPS and certificate: https://%s/\n' "$domain"
-      return 0
+    # Check both published ports on our own site, including the Caddy redirect.
+    if [[ "$mode" == standalone ]] && ! curl "${opts[@]}" --resolve "$domain:80:$bind" \
+        -o /dev/null -w '%{http_code} %{redirect_url}' "http://$domain/" 2>/dev/null |
+        grep -Fxq "308 https://$domain/"; then
+      sleep 1
+      continue
+    fi
+    if result=$(curl "${opts[@]}" --resolve "$domain:443:$bind" -w $'\n%{http_code}' \
+        "https://$domain/api/database-health" 2>/dev/null); then
+      code="${result##*$'\n'}"
+      body="${result%$'\n'*}"
+      # A generic 403, 200 landing page or the wrong virtual host is never a pass.
+      if [[ "$code" == 403 && "$allowed" != 0.0.0.0/0 && "$body" == 'Forwardmax lab setup is restricted' ]] ||
+         { [[ "$code" == 200 ]] && python3 -I -c 'import json,sys; sys.exit(json.load(sys.stdin).get("state") not in ("healthy","not_configured"))' <<< "$body" 2>/dev/null; }; then
+        printf 'Verified HTTPS and certificate: https://%s/\n' "$domain"
+        return 0
+      fi
     fi
     sleep 1
   done
@@ -271,10 +311,10 @@ wait_ingress() {
   local attempt code
   local url="http://127.0.0.1:$internal_port/api/database-health"
   for ((attempt=0; attempt<30; attempt++)); do
-    if code="$(curl -4 --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 4 "$url" 2>/dev/null)" &&
+    if code="$(curl -q -4 --noproxy '*' -sS -o /dev/null -w '%{http_code}' --max-time 4 "$url" 2>/dev/null)" &&
       [[ "$code" == 403 ]] &&
       code="$(printf 'X-Forwardmax-Proxy-Token: %s\nX-Forwarded-For: %s\n' "$proxy_token" "$admin" |
-        curl -4 --noproxy '*' -H @- -sS -o /dev/null -w '%{http_code}' --max-time 4 "$url" 2>/dev/null)" &&
+        curl -q -4 --noproxy '*' -H @- -sS -o /dev/null -w '%{http_code}' --max-time 4 "$url" 2>/dev/null)" &&
       [[ "$code" == 200 ]]; then
       printf 'Verified protected IPv4 upstream: 127.0.0.1:%s\n' "$internal_port"
       if [[ "${FORWARDMAX_VERIFY_PUBLIC_HTTPS:-0}" == 1 ]]; then
@@ -290,10 +330,14 @@ wait_ingress() {
 }
 
 backup_stopped() (
-  local path old_id config committed
-  local -a files=(data.tar image lab.env) ingress=()
+  local path old_id config committed labels pin
+  local -a files=(data.tar image lab.env release.json) ingress=()
+  [[ -d "$lab/backups" && ! -L "$lab/backups" && ! -L "$lab/backup-seals" ]] || return 1
+  mkdir -p "$lab/backup-seals" || return 1
   path="$(mktemp -d "$lab/backups/.partial-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")" || return 1
   trap 'rm -rf -- "$path"' EXIT
+  labels="$("${docker_cli[@]}" image inspect --format '{{json .Config.Labels}}' "$image")" || return 1
+  python3 -I "$script_dir/lib/forwardmax-recovery.py" metadata "$lab" "$image" "$labels" > "$path/release.json" || return 1
   if ! tar -C "$lab" -cf "$path/data.tar" data ||
      ! printf '%s\n' "$image" > "$path/image" ||
      ! cp -- "$lab/lab.env" "$path/lab.env"; then
@@ -316,50 +360,132 @@ backup_stopped() (
   fi
   (cd "$path" && sha256sum "${files[@]}" > SHA256SUMS) || return 1
   committed="$lab/backups/${path##*/.partial-}"
+  pin="$lab/backup-seals/${committed##*/}"
+  [[ ! -e "$pin" && ! -e "$committed" ]] || return 1
+  sha256sum "$path/SHA256SUMS" | cut -d' ' -f1 > "$pin" || return 1
   mv -T -- "$path" "$committed" || return 1
   trap - EXIT
   printf '%s\n' "$committed"
 )
 
-verify_backup() {
-  local path="$1" file
-  local -a required=(data.tar image lab.env)
-  [[ -d "$path" && -f "$path/SHA256SUMS" ]] || return 1
-  if [[ -e "$path/image-id" || -e "$path/previous-image.tar.gz" ]]; then
-    required+=(image-id previous-image.tar.gz)
+backup_panel() (
+  local path
+  probe_panel initialized || fail "A complete SQLite setup is required for a lab backup."
+  trap 'exit 1' HUP INT TERM
+  trap '"${compose[@]}" up -d panel || printf "[ERROR] 检查面板状态并恢复运行。\n" >&2' EXIT
+  "${compose[@]}" stop panel
+  path="$(backup_stopped)" || fail "Backup failed. Check disk space and database integrity."
+  printf 'Backup ID: %s\nSHA256SUMS SHA256: %s\n' "${path##*/}" "$(<"$lab/backup-seals/${path##*/}")"
+  if [[ "${1:-}" == --handover ]]; then
+    trap - EXIT
+    printf '旧主控已停止。新主控运行期间请保持旧主控停机，避免重复下发。\n'
+  else
+    "${compose[@]}" up -d panel
+    trap - EXIT
+    wait_panel initialized
   fi
-  if [[ -e "$path/ingress.tar" ]]; then required+=(ingress.tar); fi
-  for file in "${required[@]}"; do
-    [[ -f "$path/$file" ]] &&
-      awk -v file="$file" 'NF == 2 && $2 == file && length($1) == 64 && $1 ~ /^[a-f0-9]+$/ { n++ } END { exit(n != 1) }' "$path/SHA256SUMS" ||
-      return 1
-  done
-  (cd "$path" && sha256sum --check --strict --status SHA256SUMS)
+)
+
+local_backup_pin() {
+  local path="$1" pin="$lab/backup-seals/${1##*/}"
+  if [[ -f "$pin" && ! -L "$pin" ]]; then
+    grep -Ex '[0-9a-f]{64}' "$pin"
+  elif [[ ! -e "$path/release.json" ]]; then
+    printf '[NOTICE] 仅在本机使用可信的旧版备份。跨服务器恢复请使用 restore。\n' >&2
+  else
+    return 1
+  fi
+}
+
+verify_backup() {
+  local pin
+  pin="$(local_backup_pin "$1")" || return 1
+  python3 -I "$script_dir/lib/forwardmax-recovery.py" verify "$1" "$pin"
+}
+
+# The installer writes the target host's own endpoint, access policy and
+# proxy token. Never source lab.env or deploy Compose files from the archive.
+exchange_data() {
+  local scratch="$1" previous_image="$image"
+  mv -T -- "$lab/data" "$scratch/previous-data" || return 1
+  image="$2"
+  if ! mv -T -- "$scratch/data" "$lab/data" || ! write_state; then
+    image="$previous_image"
+    if [[ -d "$lab/data" ]]; then mv -T -- "$lab/data" "$scratch/data" || return 1; fi
+    mv -T -- "$scratch/previous-data" "$lab/data" || return 1
+    return 1
+  fi
 }
 
 restore_stopped() {
-  local path="$1" scratch original previous_image="$image"
-  local restored_image="${2:-$(<"$path/image")}"
+  local path="$1" scratch pin
+  pin="$(local_backup_pin "$path")" || return 1
   scratch="$(mktemp -d "$lab/.restore.XXXXXX")" || return 1
-  original="$scratch/previous-data"
-  if ! tar -xf "$path/data.tar" -C "$scratch" || [[ ! -d "$scratch/data" ]]; then
-    printf '[ERROR] Cannot extract verified backup into %s\n' "$scratch" >&2
+  if ! python3 -I "$script_dir/lib/forwardmax-recovery.py" extract "$path" "$scratch" "$pin"; then
+    rm -rf -- "$scratch"
     return 1
   fi
-  mv -T -- "$lab/data" "$original" || return 1
-  if ! mv -T -- "$scratch/data" "$lab/data"; then
-    mv -T -- "$original" "$lab/data"
-    return 1
-  fi
-  image="$restored_image"
-  if ! write_state; then
-    mv -T -- "$lab/data" "$scratch/data"
-    mv -T -- "$original" "$lab/data"
-    image="$previous_image"
-    return 1
-  fi
-  printf 'Previous data retained at %s\n' "$original"
+  exchange_data "$scratch" "$(<"$path/image")" || return 1
+  printf 'Previous data retained at %s\n' "$scratch/previous-data"
 }
+
+restore_abort() {
+  if [[ -d "$scratch/previous-data" ]]; then
+    "${compose[@]}" stop panel || return 1
+    if [[ -d "$lab/data" ]]; then mv -T -- "$lab/data" "$scratch/failed-data" || return 1; fi
+    mv -T -- "$scratch/previous-data" "$lab/data" || return 1
+  fi
+  if [[ -f "$scratch/previous-env" ]]; then
+    mv -fT -- "$scratch/previous-env" "$lab/lab.env" || return 1
+    "${compose[@]}" up -d panel https && wait_panel ready || return 1
+    printf '[NOTICE] 恢复失败，已回到操作前的数据、配置和镜像。\n' >&2
+  fi
+  rm -rf -- "$scratch"
+}
+
+restore_panel() (
+  local path="$lab/backups/$1" scratch pin restored_image labels
+  local -a target=()
+  [[ "$1" =~ ^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9]{6}$ ]] || fail "Use the backup ID reported by backup or upgrade."
+  if [[ "$action" == restore ]]; then
+    [[ "${2:-}" =~ ^[0-9a-f]{64}$ && "${3:-}" == --source-offline ]] || fail "请确认原主控已停机，填写独立保存的 SHA256SUMS 摘要和 --source-offline。"
+    pin="$2"
+    restored_image="$image"
+    labels="$("${docker_cli[@]}" image inspect --format '{{json .Config.Labels}}' "$image")"
+    target=("$image" "$labels")
+  else
+    pin="$(local_backup_pin "$path")" || fail "找不到本机备份校验记录。迁移请使用 restore。"
+  fi
+  scratch="$(mktemp -d "$lab/.restore.XXXXXX")"
+  trap 'exit 1' HUP INT TERM
+  trap 'restore_abort || printf "[ERROR] 自动恢复未完成，保留 %s 及当前数据供人工检查。\n" "$scratch" >&2' EXIT
+  python3 -I "$script_dir/lib/forwardmax-recovery.py" extract "$path" "$scratch" "$pin" "${target[@]}" ||
+    fail "Backup verification failed. Destination untouched."
+  if [[ "$action" == rollback ]]; then
+    restored_image="$(<"$path/image")"
+    if [[ -f "$path/previous-image.tar.gz" ]] &&
+       ! "${docker_cli[@]}" image inspect "$restored_image" >/dev/null 2>&1; then
+      "${docker_cli[@]}" image load --input "$path/previous-image.tar.gz"
+      restored_image="$(<"$path/image-id")"
+    fi
+  fi
+  check_image "$restored_image" || fail "Backup image failed platform validation."
+  # Only begin the outage once extraction, SQLite and image checks have passed.
+  cp -- "$lab/lab.env" "$scratch/pending-env"
+  mv -T -- "$scratch/pending-env" "$scratch/previous-env"
+  allowed="$admin"
+  write_state
+  "${compose[@]}" up -d https
+  "${compose[@]}" stop panel
+  touch "$scratch/data/.forwardmax-lab-managed"
+  exchange_data "$scratch" "$restored_image"
+  "${compose[@]}" up -d --no-deps --force-recreate panel
+  wait_panel initialized
+  wait_ingress
+  trap - EXIT
+  printf 'Previous data retained at %s\n' "$scratch/previous-data"
+  printf '已恢复到本机管理 IPv4 限制下。检查原管理员登录、规则、HTTPS 和 Agent 重连后再决定是否开放。\n'
+)
 
 install_lab() {
   local requested_domain="${1,,}" requested_bind="$2" requested_admin="$3" requested_image="${4:-}" docker_root docker_free
@@ -380,6 +506,10 @@ install_lab() {
     fail "Existing data has no lab metadata. Inspect it before installing."
   fi
   lab_host_report || fail "The host did not meet lab readiness requirements. See the checks above."
+  if [[ ! -f "$lab/lab.env" ]] && command -v ss >/dev/null; then
+    report_proxy_environment
+    check_ports
+  fi
   lab_install_dependencies
   docker_root="$("${docker_cli[@]}" info --format '{{.DockerRootDir}}')"
   docker_free="$(df -Pk "$docker_root" | awk 'NR==2 {print $4}')"
@@ -401,6 +531,7 @@ install_lab() {
       "${docker_cli[@]}" volume inspect forwardmax-lab_caddy-config >/dev/null 2>&1; then
       fail "Docker resources for forwardmax-lab already exist without installer metadata."
     fi
+    check_release_image "$image" || fail "Panel image failed platform validation."
     if [[ "$mode" == shared ]]; then
       proxy_token="$(od -An -N32 -tx1 /dev/urandom | tr -d '[:space:]')"
       [[ "$proxy_token" =~ ^[a-f0-9]{64}$ ]] || fail "Cannot generate a shared proxy token."
@@ -410,23 +541,34 @@ install_lab() {
       install -m 600 "$source_dir/lab-panel.compose.yml" "$source_dir/lab-panel.Caddyfile" "$lab/"
     fi
     write_state
+  else
+    check_release_image "$image" || fail "Panel image failed platform validation."
   fi
   configure_compose
   mkdir -p "$lab/data" "$lab/backups"
   touch "$lab/data/.forwardmax-lab-managed"
   "${compose[@]}" config --quiet
-  check_image "$image" || fail "Panel image failed platform validation."
   "${compose[@]}" up -d
   wait_panel ready
+  check_running_panel || fail '面板容器未运行或与目标镜像不一致。'
   printf 'Image: %s\n' "$image"
   if [[ "$mode" == shared ]]; then
     printf 'Shared proxy: apply the dedicated Caddy or Nginx snippet in %s. Verify https://%s/ after applying it.\n' "$lab" "$domain"
   fi
-  if [[ "$allowed" != 0.0.0.0/0 ]]; then
-    printf 'Open https://%s/ from %s and complete SQLite and administrator setup.\n' "$domain" "$admin"
-    printf 'After setup, updated images automatically admit Agent traffic. Panel access remains source-restricted.\n'
+  wait_ingress || fail '部署尚未完成。请确认域名、证书、端口及独立站点配置，再执行 sudo forwardmax status。'
+  report_installation
+}
+
+report_installation() {
+  if [[ "$mode" == shared && "${FORWARDMAX_VERIFY_PUBLIC_HTTPS:-0}" != 1 ]]; then
+    printf '共享模式仅验证了本机上游。等待反向代理接入和 HTTPS 检查。\n'
+    return
   fi
-  wait_ingress
+  printf '程序部署成功。正式业务尚未验收。请访问 https://%s/\n' "$domain"
+  if [[ "$allowed" != 0.0.0.0/0 ]]; then
+    printf '登录页仅允许 %s。初始化完成后建议按需解除临时限制。无需解除时保持现状。\n' "$admin"
+    printf '确认登录安全后可执行 sudo forwardmax open，将向公网 IPv4 开放登录入口。\n'
+  fi
 }
 
 action="${1:-help}"
@@ -443,7 +585,9 @@ case "$action" in
     ;;
   upgrade|rollback) (( $# == 2 )) || { usage >&2; exit 2; } ;;
   uninstall) (( $# == 1 )) || { [[ $# == 2 && "$2" == --proxy-detached ]] || { usage >&2; exit 2; }; } ;;
-  open|restart|status|logs|backup) (( $# == 1 )) || { usage >&2; exit 2; } ;;
+  backup) (( $# == 1 )) || [[ $# == 2 && "$2" == --handover ]] || { usage >&2; exit 2; } ;;
+  restore) (( $# == 4 )) || { usage >&2; exit 2; } ;;
+  open|restart|status|logs) (( $# == 1 )) || { usage >&2; exit 2; } ;;
   *) usage >&2; exit 2 ;;
 esac
 mode="${requested_mode:-standalone}"
@@ -506,10 +650,16 @@ case "$action" in
   install) install_lab "$2" "$3" "$4" "${5:-}" ;;
   open)
     probe_panel initialized || fail "Complete the administrator wizard with SQLite at /data/forwardx.db. If SQLite was just selected, run restart first."
+    previous_access="$allowed"
     allowed=0.0.0.0/0
+    printf '即将向公网 IPv4 开放登录页。HTTPS 和账号认证继续生效。\n'
     write_state
-    "${compose[@]}" up -d https
-    wait_ingress
+    if ! "${compose[@]}" up -d https || ! wait_ingress; then
+      allowed="$previous_access"
+      write_state
+      "${compose[@]}" up -d https
+      fail 'HTTPS 校验失败，已恢复原访问限制。'
+    fi
     ;;
   restart)
     "${compose[@]}" restart panel
@@ -520,86 +670,84 @@ case "$action" in
     printf 'Panel: https://%s/\nImage: %s\nAllowed IPv4: %s\nDeployment mode: %s\n' "$domain" "$image" "$allowed" "$mode"
     if [[ "$mode" == shared ]]; then printf 'Shared upstream: 127.0.0.1:%s\n' "$internal_port"; fi
     "${compose[@]}" ps
+    check_running_panel || fail '面板容器未运行或与配置镜像不一致。'
     probe_panel ready
+    wait_ingress
+    report_installation
     ;;
   logs) "${compose[@]}" logs --tail=120 ;;
-  backup)
-    probe_panel initialized || fail "A complete SQLite setup is required for a lab backup."
-    "${compose[@]}" stop panel
-    path="$(backup_stopped)" || {
-      "${compose[@]}" up -d panel
-      fail "Backup failed."
-    }
-    printf 'Backup ID: %s\n' "${path##*/}"
-    "${compose[@]}" up -d panel
-    wait_panel ready
-    ;;
+  backup) backup_panel "${2:-}" ;;
   upgrade)
     requested="$2"
     probe_panel initialized || fail "Complete the panel setup before upgrading."
-    check_image "$requested" || fail "Upgrade image failed platform validation."
+    if [[ -n "${FORWARDMAX_EXPECT_VERSION:-}" ]]; then
+      current=$("${docker_cli[@]}" image inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$image")
+      [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ &&
+         "$(printf '%s\n' "$current" "$FORWARDMAX_EXPECT_VERSION" | sort -V | head -n1)" == "$current" ]] ||
+        fail '当前版本未知或高于目标版本，已拒绝降级。请指定新版标签，回滚请使用备份。'
+    fi
+    check_release_image "$requested" || fail "Upgrade image failed platform validation."
     [[ "$requested" != "$image" ]] || { printf 'Already on %s\n' "$image"; exit 0; }
     if [[ -f "$lab/production-exit.override.yml" ]]; then
       printf '%s\n' 'A legacy production-exit authorization is mounted. Its policy will continue; review the static fallback before removing it.' >&2
     fi
     previous_access="$allowed"
+    previous_image="$image"
+    upgrade_scratch="$(mktemp -d "$lab/.upgrade.XXXXXX")"
+    template=lab-panel.Caddyfile
+    [[ "$mode" != shared ]] || template=lab-panel.shared.Caddyfile
+    cp -- "$lab/lab.env" "$upgrade_scratch/previous-env"
+    cp -- "$lab/$template" "$upgrade_scratch/previous-template"
+    path=""
+    upgrade_done=0
+    recover_upgrade() {
+      local status=$?
+      trap - EXIT
+      trap '' HUP INT TERM
+      if (( upgrade_done )); then
+        rm -rf -- "$upgrade_scratch"
+        return 0
+      fi
+      if [[ -n "$path" ]] && { ! "${compose[@]}" stop panel || ! restore_stopped "$path"; }; then
+        printf '[ERROR] 自动恢复数据失败，保留备份 %s 和配置 %s。\n' "$path" "$upgrade_scratch" >&2
+        exit 1
+      fi
+      cp -- "$upgrade_scratch/previous-env" "$lab/lab.env" &&
+        cp -- "$upgrade_scratch/previous-template" "$lab/$template" &&
+        "${compose[@]}" up -d --no-deps --force-recreate https &&
+        "${compose[@]}" up -d --no-deps panel &&
+        wait_panel initialized || {
+          printf '[ERROR] 旧服务恢复失败，请先保留配置和备份再检查日志。\n' >&2
+          exit 1
+        }
+      image="$previous_image"
+      allowed="$previous_access"
+      rm -rf -- "$upgrade_scratch"
+      printf '升级失败，已恢复操作前的镜像、数据和访问设置。\n' >&2
+      exit "$(( status ? status : 1 ))"
+    }
+    trap recover_upgrade EXIT
+    trap 'exit 130' HUP INT TERM
     allowed="$admin"
     write_state
     "${compose[@]}" up -d https
     "${compose[@]}" stop panel
-    path="$(backup_stopped)" || {
-      allowed="$previous_access"
-      write_state
-      "${compose[@]}" up -d panel https
-      fail "Pre-upgrade backup failed."
-    }
+    path="$(backup_stopped)" || fail "Pre-upgrade backup failed."
     printf 'Pre-upgrade backup ID: %s\n' "${path##*/}"
     image="$requested"
     touch "$lab/data/.forwardmax-lab-managed"
     write_state
-    if "${compose[@]}" up -d panel && wait_panel initialized && update_agent_ingress_template; then
-      allowed="$previous_access"
-      if write_state && "${compose[@]}" up -d https && wait_ingress; then
-        exit 0
-      fi
-    fi
-    allowed="$admin"
-    write_state
-    "${compose[@]}" up -d https
-    "${compose[@]}" stop panel
-    verify_backup "$path" && restore_stopped "$path" || fail "Automatic restore failed. Preserve the lab data and inspect logs."
     "${compose[@]}" up -d panel
     wait_panel initialized
+    check_running_panel
+    update_agent_ingress_template
     allowed="$previous_access"
     write_state
     "${compose[@]}" up -d https
-    fail "Upgrade failed and previous image and data were restored."
+    wait_ingress
+    upgrade_done=1
     ;;
-  rollback)
-    [[ "$2" =~ ^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9]{6}$ ]] || fail "Use the backup ID reported by backup or upgrade."
-    path="$lab/backups/$2"
-    verify_backup "$path" || fail "Backup checksum check failed."
-    restored_image="$(<"$path/image")"
-    if [[ -f "$path/previous-image.tar.gz" ]] &&
-       ! "${docker_cli[@]}" image inspect "$restored_image" >/dev/null 2>&1; then
-      "${docker_cli[@]}" image load --input "$path/previous-image.tar.gz"
-      if [[ -f "$path/image-id" ]]; then
-        (cd "$path" && grep -Eq '^[a-f0-9]{64}  image-id$' SHA256SUMS) || fail "Backup image ID has no verified checksum."
-        restored_image="$(<"$path/image-id")"
-        [[ "$restored_image" =~ ^sha256:[a-f0-9]{64}$ ]] || fail "Backup image ID is invalid."
-      fi
-    fi
-    check_image "$restored_image" || fail "Backup image failed platform validation."
-    # A backup can contain a fresh database. Restore under the setup allowlist.
-    allowed="$admin"
-    write_state
-    "${compose[@]}" up -d https
-    "${compose[@]}" stop panel
-    restore_stopped "$path" "$restored_image"
-    "${compose[@]}" up -d panel
-    wait_panel ready
-    printf 'Restored under the administrator IPv4 restriction. Verify HTTPS, data and Agent reconnection.\n'
-    ;;
+  restore|rollback) restore_panel "${@:2}" ;;
   uninstall)
     if [[ "$mode" == shared && "${2:-}" != --proxy-detached ]]; then
       fail "Remove the Forwardmax site from the shared proxy, then run uninstall --proxy-detached."

@@ -3,6 +3,7 @@ set -euo pipefail
 umask 077
 
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+script_dir="$repo/scripts"
 lab="$(mktemp -d)"
 trap 'rm -rf -- "$lab"' EXIT
 sed -n '/^backup_stopped()/,/^install_lab() {/p' "$repo/scripts/install-forwardmax-lab.sh" |
@@ -14,8 +15,14 @@ if [[ "${FORWARDMAX_TEST_SQLITE:-0}" == 1 ]]; then
   cd "$repo"
   node -e 'const db=require("better-sqlite3")(process.argv[1]);db.pragma("journal_mode=WAL");db.exec("CREATE TABLE fixture (value TEXT)");db.prepare("INSERT INTO fixture VALUES (?)").run("original admin database");db.close()' "$lab/data/forwardx.db"
 else
-  printf 'original admin database\n' > "$lab/data/forwardx.db"
+  python3 - "$lab/data/forwardx.db" <<'PYTHON'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("CREATE TABLE fixture (value TEXT)")
+    db.execute("INSERT INTO fixture VALUES (?)", ("original admin database",))
+PYTHON
 fi
+printf '%s\n' '{"type":"sqlite","sqlite":{"path":"/data/forwardx.db"}}' > "$lab/data/database.json"
 printf 'original panel configuration\n' > "$lab/lab.env"
 printf 'forwardmax-only proxy fixture\n' > "$lab/lab-panel.host.Caddyfile"
 old_image="sha256:$(printf '%064d' 1)"
@@ -25,7 +32,9 @@ export FORWARDMAX_SAVE_ROLLBACK_IMAGE=1
 
 docker_fixture() {
   case "$1/$2" in
-    image/inspect) printf '%s\n' "$old_image" ;;
+    image/inspect)
+      if [[ "$4" == '{{json .Config.Labels}}' ]]; then printf '{}\n'; else printf '%s\n' "$old_image"; fi
+      ;;
     image/save) [[ "$3" == "$old_image" ]] && printf 'image archive %s\n' "$3" ;;
     *) return 1 ;;
   esac
@@ -40,13 +49,13 @@ backup="$(backup_stopped)"
 verify_backup "$backup"
 [[ "${backup##*/}" =~ ^[0-9]{8}T[0-9]{6}Z-[A-Za-z0-9]{6}$ ]]
 tar -xOf "$backup/ingress.tar" lab-panel.host.Caddyfile | grep -Fxq "forwardmax-only proxy fixture"
-cp "$backup/SHA256SUMS" "$backup/sums.saved"
+cp "$backup/SHA256SUMS" "$lab/sums.saved"
 sed -i '/  data.tar$/d' "$backup/SHA256SUMS"
 if verify_backup "$backup"; then
   printf '%s\n' 'A backup with unverified database data was accepted.' >&2
   exit 1
 fi
-mv "$backup/sums.saved" "$backup/SHA256SUMS"
+mv "$lab/sums.saved" "$backup/SHA256SUMS"
 if (docker_cli=(false); backup_stopped) >/dev/null; then
   printf '%s\n' 'An incomplete backup was accepted.' >&2
   exit 1
@@ -61,7 +70,11 @@ restore_stopped "$backup"
 if [[ "${FORWARDMAX_TEST_SQLITE:-0}" == 1 ]]; then
   node -e 'const db=require("better-sqlite3")(process.argv[1],{readonly:true});const assert=require("node:assert/strict");assert.equal(db.pragma("quick_check",{simple:true}),"ok");assert.equal(db.prepare("SELECT value FROM fixture").pluck().get(),"original admin database")' "$lab/data/forwardx.db"
 else
-  grep -Fxq 'original admin database' "$lab/data/forwardx.db"
+  python3 - "$lab/data/forwardx.db" <<'PYTHON'
+import sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    assert db.execute("SELECT value FROM fixture").fetchone() == ("original admin database",)
+PYTHON
 fi
 grep -Fxq "PANEL_IMAGE=$old_image" "$lab/lab.env"
 test "$image" = "$old_image"

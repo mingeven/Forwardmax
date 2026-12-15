@@ -173,8 +173,12 @@ lab_host_report() {
   fi
   if command -v curl >/dev/null 2>&1; then
     local registry_code
-    registry_code="$(curl --ipv4 --noproxy '*' --connect-timeout 3 --max-time 5 --silent \
+    registry_code="$(curl -q --ipv4 --noproxy '*' --connect-timeout 3 --max-time 5 --silent \
       --output /dev/null --write-out '%{http_code}' https://ghcr.io/v2/ || true)"
+    local github_code
+    github_code="$(curl -q -4s --connect-timeout 3 --max-time 5 --output /dev/null --write-out '%{http_code}' \
+      https://github.com/mingeven/Forwardmax/releases || true)"
+    printf 'IPv4 HTTPS to GitHub releases: HTTP %s\n' "${github_code:-unreachable}"
     case "$registry_code" in
       200|401) printf 'IPv4 HTTPS to GHCR: TLS verified, HTTP %s\n' "$registry_code" ;;
       *) printf 'IPv4 HTTPS to GHCR: direct HTTPS check did not succeed (%s). Docker may use its configured proxy.\n' "${registry_code:-unreachable}" ;;
@@ -245,9 +249,10 @@ lab_install_dependencies() {
       ip|ss) [[ " ${dependencies[*]} " == *" iproute2 "* ]] || dependencies+=(iproute2) ;;
     esac
   done
+  if ! python3 -I -c 'import sqlite3' >/dev/null 2>&1; then dependencies+=(python3); fi
   if [[ "$requires_engine" == yes || ${#dependencies[@]} -ne 0 ]]; then
     lab_apt_has_insecure_settings && fail "Enable APT signature and HTTPS verification before installing packages."
-    apt-get update
+    apt-get -o Acquire::ForceIPv4=true update
     if [[ "$requires_engine" == yes ]]; then
       lab_version_at_least "$(lab_apt_candidate docker.io)" "$lab_min_engine" ||
         fail "Existing APT sources lack Docker Engine >=$lab_min_engine. Install a maintained Docker/Compose using your approved source."
@@ -261,9 +266,10 @@ lab_install_dependencies() {
         fail "Installing lab utilities would change the existing container engine packages. Resolve those changes separately."
       fi
     fi
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove "${dependencies[@]}"
+    DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::ForceIPv4=true install -y --no-remove "${dependencies[@]}"
   fi
 
+  python3 -I -c 'import sqlite3' || fail "Python 3 with SQLite support is required for safe backups."
   # Starting or enabling a system unit is confined to the explicit install command.
   if ! engine_ready || ! systemctl is-enabled --quiet docker.service; then
     systemctl enable --now docker.service

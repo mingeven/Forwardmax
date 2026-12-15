@@ -16,7 +16,7 @@ case "${1:-}" in
     shift 3
     [[ "$checksum" =~ ^[a-f0-9]{64}$ && -d "$bundle" ]] || fail 'Use the SHA-256 of the reviewed SHA256SUMS and its release directory.'
     if [[ "$action" != install && $# != 0 ]]; then fail 'Unexpected extra arguments.'; fi
-    command -v jq >/dev/null || fail 'Install jq from your configured signed distribution repository.'
+    python3 -I -c 'import json' || fail 'Install python3 from your configured signed distribution repository.'
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
     cp -- "$bundle/SHA256SUMS" "$work/SHA256SUMS"
@@ -36,11 +36,18 @@ case "${1:-}" in
     }
     verify_asset forwardmax-release.json
     manifest="$work/forwardmax-release.json"
-    [[ $(jq -er '.channel' "$manifest") == "$channel" ]] ||
-      fail 'Release channel mismatch. Use --candidate explicitly for a reviewed candidate deployment.'
-    version=$(jq -er '.panel_version' "$manifest")
-    revision=$(jq -er '.source_sha' "$manifest")
-    image=$(jq -er '.image' "$manifest")
+    read -r version revision image < <(python3 -I - "$manifest" "$channel" <<'PYTHON'
+import json, sys
+with open(sys.argv[1]) as stream:
+    manifest = json.load(stream)
+if manifest["channel"] != sys.argv[2]:
+    sys.exit("Release channel mismatch. Use --candidate explicitly for a reviewed candidate deployment.")
+fields = [manifest[k] for k in ("panel_version", "source_sha", "image")]
+if not all(isinstance(s, str) and s.isascii() and s.isprintable() and " " not in s for s in fields):
+    sys.exit("Invalid release manifest.")
+print(*fields)
+PYTHON
+    ) || fail 'Invalid manifest or release channel.'
     [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$revision" =~ ^[a-f0-9]{40}$ &&
        "$image" =~ ^ghcr\.io/mingeven/forwardmax@sha256:[a-f0-9]{64}$ ]] ||
       fail 'Invalid release version, repository digest or source revision.'
@@ -48,17 +55,9 @@ case "${1:-}" in
     printf 'Verified Forwardmax %s source %s image %s\n' "$version" "$revision" "$image"
     [[ "$action" != check ]] || exit 0
     (( EUID == 0 )) || fail 'Run deployment with sudo.'
-    case "$(uname -m)" in
-      x86_64) arch=amd64 ;;
-      aarch64) arch=arm64 ;;
-      *) fail 'Unsupported CPU architecture.' ;;
-    esac
-    docker_cli=(docker --host unix:///var/run/docker.sock)
-    if ! "${docker_cli[@]}" image inspect "$image" >/dev/null 2>&1; then
-      "${docker_cli[@]}" pull --platform "linux/$arch" "$image"
-    fi
-    labels=$("${docker_cli[@]}" image inspect --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{index .Config.Labels "org.opencontainers.image.version"}}' "$image")
-    [[ "$labels" == "linux/$arch $revision $version" ]] || fail 'Image version, source or architecture does not match the release manifest.'
+    # The installer checks these labels *after* host validation and Docker provisioning.
+    export FORWARDMAX_EXPECT_VERSION="$version" FORWARDMAX_EXPECT_REVISION="$revision"
+    export FORWARDMAX_VERIFY_PUBLIC_HTTPS=1
     if [[ "$action" == install ]]; then
       (( $# >= 3 )) || fail 'Supply DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 followed by installer options.'
       options=()
@@ -77,12 +76,12 @@ case "${1:-}" in
       bash "$installer" status
     fi
     ;;
-  preflight|status|logs|open|backup|rollback|uninstall)
+  preflight|status|logs|restart|open|backup|restore|rollback|uninstall)
     exec bash "$installer" "$@"
     ;;
   *)
     printf '%s\n' 'Usage: forwardmax-delivery.sh [--candidate] {check|install|upgrade} BUNDLE_DIR REVIEWED_SHA256SUMS [DOMAIN BIND_IPV4 ADMIN_SOURCE_IPV4 [--mode MODE] [--port PORT]]' \
-      '       forwardmax-delivery.sh {preflight|status|logs|open|backup|rollback|uninstall} [installer arguments]' >&2
+      '       forwardmax-delivery.sh {preflight|status|logs|restart|open|backup|restore|rollback|uninstall} [installer arguments]' >&2
     exit 2
     ;;
 esac
