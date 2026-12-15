@@ -9,11 +9,11 @@ import { scheduleHostDdnsUpdate } from "./hostDdns";
 await runtime.connectDatabase({ type: "sqlite", sqlite: { path: process.env.FORWARDX_TEST_DB! } });
 const originalFetch = globalThis.fetch;
 const requests: Array<{ recordType: string; values: string[]; action: string }> = [];
-let rejectV6 = false;
+let rejectA = false;
 globalThis.fetch = async (input, init) => {
   assert.equal(String(input), "https://ddns.invalid/replace", "no real provider calls are allowed");
   const body = JSON.parse(String(init?.body)); requests.push(body);
-  return new Response(rejectV6 && body.recordType === "AAAA" ? "simulated AAAA failure" : "ok", { status: rejectV6 && body.recordType === "AAAA" ? 503 : 200 });
+  return new Response(rejectA ? "simulated DNS failure" : "ok", { status: rejectA ? 503 : 200 });
 };
 async function settled(predicate: (host: any) => boolean) {
   for (let attempt = 0; attempt < 250; attempt++) {
@@ -50,41 +50,47 @@ try {
   await db.updateHost(1, mergeAgentReportedAddress({ ipv4: "1.1.1.1", ipv4Addresses: ["8.8.8.8", "1.1.1.1"], ipv6Addresses: ["2606:4700:4700::1001", "2606:4700:4700::1111"] }, host));
   assert.equal((await db.getHostById(1))!.ipv4, "8.8.8.8");
   await db.setSettings({ ddnsEnabled: "true", ddnsProvider: "webhook", ddnsWebhookUrl: "https://ddns.invalid/replace", ddnsWebhookMethod: "POST" });
-  await admin.update({ id: 1, ddnsEnabled: true, ddnsDomain: "dual.example.com", ddnsIpVersion: "both", ddnsAddressMode: "all" });
+  await assert.rejects(admin.update({ id: 1, ddnsEnabled: true, ddnsDomain: "dual.example.com", ddnsIpVersion: "both", ddnsAddressMode: "all" }), /IPv4 A/);
+  assert.equal(requests.length, 0);
+  await admin.update({ id: 1, ddnsEnabled: true, ddnsDomain: "dual.example.com", ddnsIpVersion: "ipv4", ddnsAddressMode: "all" });
   host = await settled(item => !!item.lastDdnsAt && !item.lastDdnsError);
-  assert.equal(host.ddnsRecordType, "BOTH");
-  assert.deepEqual(requests.map(item => [item.recordType, item.values]), [["A", ["1.1.1.1", "8.8.8.8"]], ["AAAA", ["2606:4700:4700::1001", "2606:4700:4700::1111"]]]);
+  assert.equal(host.ddnsRecordType, "A");
+  assert.deepEqual(requests.map(item => [item.recordType, item.values]), [["A", ["1.1.1.1", "8.8.8.8"]]]);
   requests.length = 0;
   // Shrinking the inventory replaces the complete set, not just one record.
   await db.updateHost(1, mergeAgentReportedAddress({ ipv4: "1.1.1.1", ipv4Addresses: ["1.1.1.1"], ipv6: "2606:4700:4700::1111", ipv6Addresses: ["2606:4700:4700::1111"] }, host));
   await synchronize();
-  assert.deepEqual(requests.map(item => item.values), [["1.1.1.1"], ["2606:4700:4700::1111"]]);
+  assert.deepEqual(requests.map(item => item.values), [["1.1.1.1"]]);
   // Restore aliases, then change to primary-only: stale alias records go away.
   host = (await db.getHostById(1))!;
   await db.updateHost(1, mergeAgentReportedAddress({ ipv4: "1.1.1.1", ipv4Addresses: ["1.1.1.1", "8.8.8.8"], ipv6Addresses: ["2606:4700:4700::1001", "2606:4700:4700::1111"] }, host));
   await synchronize(); requests.length = 0;
   await admin.update({ id: 1, ddnsAddressMode: "primary" });
   host = await settled(item => !!item.lastDdnsAt && !item.lastDdnsError);
-  assert.deepEqual(requests.map(item => item.values), [["8.8.8.8"], ["2606:4700:4700::1001"]]);
-  // Partial success is persisted; the next attempt retries only AAAA.
-  requests.length = 0; rejectV6 = true;
+  assert.deepEqual(requests.map(item => item.values), [["8.8.8.8"]]);
+  // A failed IPv4 write retries until successful, without issuing AAAA.
+  requests.length = 0; rejectA = true;
   await db.updateHost(1, { lastDdnsValue: null, lastDdnsError: "pending" });
-  scheduleHostDdnsUpdate(await db.getHostById(1), "partial-test");
-  host = await settled(item => String(item.lastDdnsError).includes("simulated AAAA failure"));
-  assert.deepEqual(JSON.parse(host.lastDdnsValue!), { A: ["8.8.8.8"] });
-  assert.deepEqual(requests.map(item => item.recordType), ["A", "AAAA"]);
-  requests.length = 0; rejectV6 = false;
+  scheduleHostDdnsUpdate(await db.getHostById(1), "retry-test");
+  await settled(item => String(item.lastDdnsError).includes("simulated DNS failure"));
+  assert.deepEqual(requests.map(item => item.recordType), ["A"]);
+  requests.length = 0; rejectA = false;
   await synchronize();
-  assert.deepEqual(requests.map(item => item.recordType), ["AAAA"]);
-  // Missing one family must not erase its existing DNS records.
+  assert.deepEqual(requests.map(item => item.recordType), ["A"]);
+  // Old BOTH settings are retained and no AAAA mutation is sent, even with
+  // live IPv6 inventory changes, IPv4 missing or the feature disabled.
   requests.length = 0;
-  await db.updateHost(1, { ipv6: null, ipv6Addresses: "[]", lastDdnsError: "pending" });
-  scheduleHostDdnsUpdate(await db.getHostById(1), "missing-family-test");
-  await settled(item => String(item.lastDdnsError).includes("No reported IPV6"));
-  assert.equal(requests.length, 0);
-  assert.ok(requests.every(item => item.action !== "delete"));
+  await db.updateHost(1, { ddnsRecordType: "BOTH", ddnsIpVersion: "both", ipv6: null, ipv6Addresses: "[]" });
+  await synchronize(true);
+  assert.equal((await db.getHostById(1))!.ddnsRecordType,"BOTH");
+  assert.deepEqual(requests.map(item => item.recordType), ["A"]);
+  requests.length = 0;
+  await admin.update({ id: 1, ddnsEnabled:false, entryIp:"display.example.net" });
+  scheduleHostDdnsUpdate(await db.getHostById(1), "disabled-test", {force:true});
+  await new Promise(resolve => setTimeout(resolve,80));
+  assert.equal(requests.length,0);
   // Changing record type alone is supported by the API too.
-  await admin.update({ id: 1, ddnsRecordType: "A" });
+  await admin.update({ id: 1, ddnsRecordType: "A", ddnsEnabled:true });
   host = await settled(item => !!item.lastDdnsAt && !item.lastDdnsError);
   assert.equal(host.ddnsIpVersion, "ipv4");
   assert.equal((await db.getHostOptions()).find((item: any) => item.id === 1)!.ddnsIpVersion, "ipv4");

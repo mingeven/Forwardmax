@@ -1,4 +1,6 @@
+import { HostQuota } from "@/components/hosts/HostQuota";
 import HostClientEntries from "@/components/hosts/HostClientEntries";
+import HostGeoEditor from "@/components/hosts/HostGeoEditor";
 import HostNetworkDiagnostics from "@/components/hosts/HostNetworkDiagnostics";
 import { clientEntryAddressesSchema, readClientEntryConfig, type ClientEntryConfig } from "@shared/clientEntryAddresses";
 import { useSearch } from "wouter";
@@ -53,6 +55,7 @@ import {
   hostAddressText,
   hostPrimaryAddressText,
   HostRegionBadge,
+  hostGeoLabel,
   hostRegionText,
   isAgentUpgradeTimedOut,
   isAgentVersionBehind,
@@ -188,6 +191,7 @@ function hostGeoCoordinate(host: any) {
   if (host?.geoLatitudeMicro == null || host?.geoLongitudeMicro == null) return null;
   const lat = Number(host.geoLatitudeMicro) / 1_000_000;
   const lng = Number(host.geoLongitudeMicro) / 1_000_000;
+  if (!lat && !lng && host.geoSource !== "manual") return null;
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
   return { lat, lng };
@@ -411,7 +415,7 @@ function HostWorldMap({
         color: isOnline ? "#4ade80" : "#fbbf24",
         glowColor: isOnline ? "rgba(74,222,128,.9)" : "rgba(251,191,36,.82)",
         statusText: isOnline ? translateText("在线") : translateText("离线"),
-        regionText: hostRegionText(host),
+        regionText: [hostRegionText(host), hostGeoLabel(host)].filter(Boolean).join(" · "),
         addressText: hostAddressText(host),
         countryCode: hostCountryCode(host),
         flagUrl: hostFlagUrl(host),
@@ -469,7 +473,12 @@ function HostWorldMap({
           {visiblePoints.slice(0, 60).map((point) => <button type="button" key={point.host.id} className="globe-list-row" data-active={selectedPoint?.host.id === point.host.id} aria-pressed={selectedPoint?.host.id === point.host.id} onClick={() => { setSelectedHostId(Number(point.host.id)); scene.focus(point); }}>
             <div className="flex min-w-0 items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: point.color }} /><span className="min-w-0 flex-1 truncate text-xs font-medium">{point.host.name}</span><span className="shrink-0 text-[11px] text-muted-foreground">{point.statusText}</span></div><div className="ml-4 mt-1 truncate text-[11px] text-muted-foreground">{point.regionText || point.addressText}</div>
           </button>)}
-          {visiblePoints.length === 0 && <p className="py-8 text-center text-xs text-muted-foreground">{translateText("暂无匹配节点")}</p>}
+          {missingCount > 0 && hosts.filter(host => !hostGeoCoordinate(host)
+            && String(host.name).toLowerCase().includes(search.trim().toLowerCase())).slice(0, 60).map(host =>
+            <button key={host.id} type="button" className="globe-list-row text-left text-xs" onClick={() => onEdit(host)}>
+              <div className="truncate">{host.name}</div><span className="text-muted-foreground">{hostGeoLabel(host)}</span>
+            </button>)}
+          {visiblePoints.length === 0 && missingCount === 0 && <p className="py-8 text-center text-xs text-muted-foreground">{translateText("暂无匹配节点")}</p>}
         </div>
         <div className="border-t border-border/50 px-4 py-3 text-[11px] text-muted-foreground">{isLoadingMore ? translateText("正在补充节点") : translateText("点击节点定位，点击标记编辑")}{visiblePoints.length > 60 ? ` · ${translateText("显示前 {0} 项", [60])}` : ""}</div>
       </>}
@@ -1387,7 +1396,11 @@ function HostsContent() {
   const baseDisplayHosts = useMemo<any[]>(() => [...((hosts || []) as any[])], [hosts]);
   const { data: systemSettings } = trpc.system.getSettings.useQuery();
   const refreshGeo = trpc.hosts.refreshGeo.useMutation({
-    onSuccess: () => { toast.success(translateText("已提交定位刷新")); void utils.hosts.listPage.invalidate(); },
+    onSuccess: ({ queued }) => {
+      toast.success(translateText("已提交 {0} 台自动定位主机，跳过手动位置", [queued]));
+      void utils.hosts.listPage.invalidate();
+      void utils.hosts.mapPoints.invalidate();
+    },
     onError: error => toast.error(error.message),
   });
   const forwardProtocolSettings = useMemo(
@@ -2290,7 +2303,7 @@ function HostsContent() {
       }
       case "status": return <HostListStatusBadge host={host} />;
       case "region": return <div className="min-w-0 text-xs"><HostRegionBadge host={host} compact />
-        {user?.role === "admin" && systemSettings?.hostGeoEnabled && <button type="button"
+        {user?.role === "admin" && systemSettings?.hostGeoEnabled && host.geoSource !== "manual" && <button type="button"
           disabled={refreshGeo.isPending} className="block rounded text-primary hover:underline"
           onClick={() => refreshGeo.mutate({ hostIds: [host.id] })}>{translateText("刷新定位")}</button>}</div>;
       case "address": return <span className="block truncate font-mono text-xs text-muted-foreground" title={hostPrimaryAddressText(host)}>{hostPrimaryAddressText(host)}</span>;
@@ -3145,6 +3158,9 @@ function HostsContent() {
                   <HostAddressSelectors host={displayHosts.find((host: any) => host.id === editingId)} preferredIpv4={form.preferredIpv4} preferredIpv6={form.preferredIpv6} onChange={(field, value) => setForm(previous => ({ ...previous, [field]: value }))} />
                   {user?.role === "admin" && <HostClientEntries value={form.clientEntries} onChange={clientEntries => setForm(previous => ({ ...previous, clientEntries }))} />}
                   {user?.role === "admin" && editingId && <HostNetworkDiagnostics hostId={editingId} entries={form.clientEntries} />}
+                  {user?.role === "admin" && editingId && <HostGeoEditor key={editingId}
+                    host={displayHosts.find((host: any) => host.id === editingId)} enabled={!!systemSettings?.hostGeoEnabled} />}
+                  {user?.role === "admin" && editingId && <HostQuota key={editingId} hostId={editingId} />}
                   <div className="mt-2.5 grid min-w-0 gap-2.5 sm:grid-cols-2">
                     <div className="min-w-0 space-y-1">
                       <Label className="text-sm">{translateText("内网地址 ")}<span className="text-xs text-muted-foreground">{translateText("可选")}</span></Label>

@@ -1,5 +1,5 @@
 ﻿import { appendPanelLog } from "./_core/panelLogger";
-import { getDdnsSettings, updateDdnsRecordValues } from "./ddns";
+import { ddnsProviderReady, getDdnsSettings, updateDdnsRecordValues } from "./ddns";
 import * as db from "./db";
 import { hostAddressOptions, normalizeHostIp, normalizeHostDdnsIpVersion } from "../shared/hostAddresses";
 
@@ -140,9 +140,13 @@ export function hostDdnsTargets(host: any) {
     values: host?.ddnsAddressMode === "all" ? hostAddressOptions(host, family) : [normalizeHostIp(host?.[family], family) || normalizeHostIp(host?.ip, family)].filter(Boolean),
   }));
 }
+// Keep historical dual-stack configuration readable, but only reconcile A.
+function managedHostTargets(host: any) {
+  return hostDdnsTargets(host).filter(item => item.recordType === "A");
+}
 export function hostDdnsTargetValue(host: any) {
-  const targets = hostDdnsTargets(host), ipVersion = normalizeHostDdnsIpVersion(host?.ddnsIpVersion, host?.ddnsRecordType);
-  return { recordType: ipVersion === "both" ? "BOTH" : targets[0].recordType, ipVersion,
+  const targets = managedHostTargets(host);
+  return { recordType: "A", ipVersion: "ipv4",
     value: targets.some(target => target.values.length) ? JSON.stringify(Object.fromEntries(targets.map(target => [target.recordType, target.values]))) : "" };
 }
 function previousDdnsRecords(host: any): Record<string, string[]> {
@@ -162,7 +166,7 @@ function hostNeedsDdnsUpdate(host: any) {
   const target = hostDdnsTargetValue(host);
   if (!target.value) return false;
   const previous = previousDdnsRecords(host);
-  return hostDdnsTargets(host).some(target => !target.values.length || JSON.stringify(previous[target.recordType]) !== JSON.stringify(target.values)) || !!host?.lastDdnsError;
+  return managedHostTargets(host).some(target => !target.values.length || JSON.stringify(previous[target.recordType]) !== JSON.stringify(target.values)) || !!host?.lastDdnsError;
 }
 
 async function retryHostDdnsUpdate(hostId: number, options: { force?: boolean } = {}) {
@@ -204,18 +208,17 @@ async function executeHostDdnsUpdate(
     }
 
     const settings = await getDdnsSettings();
-    if (!settings.enabled || settings.provider === "disabled") {
+    if (!ddnsProviderReady(settings)) {
       throw new Error("DDNS service is not enabled in system settings");
     }
     const previous = previousDdnsRecords(host), errors: string[] = [];
-    for (const item of hostDdnsTargets(host)) {
+    for (const item of managedHostTargets(host)) {
       if (!item.values.length) { errors.push(`No reported ${item.ipVersion.toUpperCase()} address`); continue; }
       if (!options.force && JSON.stringify(previous[item.recordType]) === JSON.stringify(item.values)) continue;
       try {
         await updateDdnsRecordValues({ domain, recordType: item.recordType, values: item.values, groupId: -hostId });
         previous[item.recordType] = item.values;
-        // Persist each successful family. A failed AAAA retry must not repeatedly
-        // replace an already-converged A RRset (and vice versa).
+        // Keep the previous legacy AAAA state without writing to its provider.
         await db.updateHost(hostId, { lastDdnsValue: JSON.stringify(previous), lastDdnsAt: new Date() } as any);
       } catch (error) { errors.push(error instanceof Error ? error.message : String(error)); }
     }
@@ -264,7 +267,7 @@ export async function reconcileHostDdnsRecords(
   options: { force?: boolean } = {},
 ) {
   const settings = await getDdnsSettings();
-  if (!settings.enabled || settings.provider === "disabled") return 0;
+  if (!ddnsProviderReady(settings)) return 0;
   const hosts = await db.getHosts();
   let queued = 0;
   for (const host of hosts as any[]) {

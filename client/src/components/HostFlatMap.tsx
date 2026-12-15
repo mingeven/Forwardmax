@@ -1,3 +1,4 @@
+import { hostGeoLabel, hostRegionText } from "./hosts/hostDisplay";
 import { countryFlagDataUrl } from "@/lib/linkTestNodeMeta";
 import { t as translateText } from "@/i18n";
 import DeckGL from "@deck.gl/react";
@@ -68,17 +69,11 @@ function hostAddressText(host: any) {
   return parts.join("  /  ") || "-";
 }
 
-function hostRegionText(host: any) {
-  const parts = [host.geoCountryName || host.geoCountryCode, host.geoRegion]
-    .map((value) => String(value || "").trim())
-    .filter(Boolean);
-  return parts.join(" / ");
-}
-
 function hostGeoCoordinate(host: any) {
   if (host?.geoLatitudeMicro == null || host?.geoLongitudeMicro == null) return null;
   const lat = Number(host.geoLatitudeMicro) / 1_000_000;
   const lng = Number(host.geoLongitudeMicro) / 1_000_000;
+  if (!lat && !lng && host.geoSource !== "manual") return null;
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
   return { lat, lng };
@@ -230,7 +225,7 @@ function buildHostMapPoints(hosts: any[]) {
       color: isOnline ? [74, 222, 128, 245] : [251, 191, 36, 235],
       haloColor: isOnline ? [74, 222, 128, 125] : [251, 191, 36, 110],
       statusText: isOnline ? translateText("在线") : translateText("离线"),
-      regionText: hostRegionText(host),
+      regionText: [hostRegionText(host), hostGeoLabel(host)].filter(Boolean).join(" · "),
       addressText: hostAddressText(host),
       countryCode: hostCountryCode(host),
       flagUrl: hostFlagUrl(host),

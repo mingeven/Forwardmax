@@ -1,13 +1,14 @@
-export const APP_VERSION = "2.3.331";
+export const APP_VERSION = "2.3.332";
 export const ANDROID_APP_VERSION = "2.4.22";
 export const IOS_APP_VERSION = "2.4.22";
-export const ANDROID_APK_RELEASE_VERSION = "2.3.331";
+export const ANDROID_APK_RELEASE_VERSION = "2.3.332";
 export const AGENT_VERSION = "2.2.232";
 export const AGENT_MANAGED_PORT_VERSION = "2.2.232";
 
 export const PANEL_AGENT_COMPATIBILITY_LIMIT = 5;
 export const PANEL_AGENT_COMPATIBILITY: readonly { panelVersion: string; agentVersion: string; candidateTag?: string }[] = [
   { panelVersion: APP_VERSION, agentVersion: AGENT_VERSION },
+  { panelVersion: "2.3.331", agentVersion: "2.2.232", candidateTag: "v2.3.331-port-engines-rc.23cc5339" },
   { panelVersion: "2.3.330", agentVersion: "2.2.231", candidateTag: "v2.3.330-stability-rc.cd289cff" },
   { panelVersion: "2.3.329", agentVersion: "2.2.230", candidateTag: "v2.3.329-stability-rc.f643cd0c" },
   { panelVersion: "2.3.328", agentVersion: "2.2.229" },

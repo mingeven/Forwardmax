@@ -329,6 +329,18 @@ export class MonitoringLive {
     return this.view(this.hosts.get(hostId), this.rules.get(`${hostId}:${ruleId}`));
   }
 
+  // A quota spans process and panel restarts. Persist only the kernel boot
+  // identity and the selected interface, never an aggregate of bridge devices.
+  quotaSample(hostId: number, interfaceName?: string | null) {
+    const host = this.networkHosts.get(hostId);
+    const nic = interfaceName || host?.defaultInterface;
+    if (!host || !nic || nic === "lo" || this.now() - host.at > monitoringFreshnessMs) return null;
+    const entry = this.networkInterfaces.get(`${hostId}:${nic}`);
+    if (!entry || entry.tick !== host.tick || entry.at !== host.at || !entry.latest.identity) return null;
+    const boot = host.process.split(":")[0] || host.process;
+    return { at: host.at, nic, identity: `${boot}:${entry.latest.identity}`, rx: entry.latest.rx, tx: entry.latest.tx };
+  }
+
   host(hostId: number, interfaceName?: string | null) {
     const ruleHost = this.hosts.get(hostId);
     const fastHost = this.networkHosts.get(hostId);

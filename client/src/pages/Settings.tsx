@@ -1,5 +1,6 @@
 import { getFormatLocale, getLanguage } from "@/i18n";
 import { t as translateText } from "@/i18n";
+import GeoProviderSettings from "@/components/hosts/GeoProviderSettings";
 import NotificationSettingsCard from "@/components/NotificationSettingsCard";
 import GoogleLoginSettingsCard from "@/components/GoogleLoginSettingsCard";
 import AuthorSupportDialog from "@/components/AuthorSupportDialog";
@@ -4598,12 +4599,13 @@ function SystemInfoSection() {
           <CardHeader><CardTitle className="text-base">{translateText("IP 地理定位")}</CardTitle></CardHeader>
           <CardContent className="flex items-start justify-between gap-3">
             <p className="text-xs text-muted-foreground">
-              {translateText("开启后，主控会将主机、规则目标和手工入口解析出的公网 IPv4 发送给 ipapi.co，用于显示近似地区。已有定位结果仍可在关闭后查看。")}
+              {translateText("开启后，主控会将主机、规则目标和手工入口的公网 IPv4 发送给选中的服务（默认 ipapi.co），仅用于近似定位。关闭后可查看缓存，也可手动定位。")}
             </p>
             <Switch className="shrink-0" aria-label={translateText("IP 地理定位")} checked={settings?.hostGeoEnabled === true}
               disabled={updateSettingsMutation.isPending}
               onCheckedChange={enabled => updateSettingsMutation.mutate({ hostGeoEnabled: enabled })} />
           </CardContent>
+          <CardContent><GeoProviderSettings /></CardContent>
         </Card>
         <Card className="border-border/40 bg-card/60 backdrop-blur-md">
           <CardHeader>

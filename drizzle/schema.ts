@@ -328,10 +328,14 @@ export const hosts = table("hosts", {
   geoCountryCode: varchar("geoCountryCode", { length: 8 }),
   geoCountryName: text("geoCountryName"),
   geoRegion: text("geoRegion"),
+  geoCity: text("geoCity"),
+  geoFailure: varchar("geoFailure", { length: 32 }),
   geoEmoji: varchar("geoEmoji", { length: 16 }),
   geoLatitudeMicro: int("geoLatitudeMicro"),
   geoLongitudeMicro: int("geoLongitudeMicro"),
   geoUpdatedAt: epoch("geoUpdatedAt"),
+  geoSource: varchar("geoSource", { length: 16 }),
+  geoProvider: varchar("geoProvider", { length: 32 }),
   // ===== 端口区间限制 =====
   portRangeStart: int("portRangeStart"),  // 允许转发的起始端口，null = 不限制
   portRangeEnd: int("portRangeEnd"),      // 允许转发的结束端口，null = 不限制
@@ -395,6 +399,7 @@ export const ruleGroupMembers = table("rule_group_members", {
 });
 
 export const forwardRules = table("forward_rules", {
+  clientEntryAddress: text("clientEntryAddress"),
   monitoringBusinessId: int("monitoringBusinessId"),
   id: serial("id"),
   hostId: int("hostId").notNull(),
@@ -482,6 +487,7 @@ export const monitoringEvents = table("monitoring_events", {
 });
 
 export const forwardGroups = table("forward_groups", {
+  clientEntryAddress: text("clientEntryAddress"),
   id: serial("id"),
   name: text("name").notNull(),
   remark: text("remark"),
@@ -519,7 +525,7 @@ export const forwardGroups = table("forward_groups", {
   chinaHealthCheckEnabled: boolean("chinaHealthCheckEnabled").notNull().default(false),
   chinaHealthCheckTarget: text("chinaHealthCheckTarget"),
   telegramSwitchNotifyEnabled: boolean("telegramSwitchNotifyEnabled").notNull().default(false),
-  ddnsAutoResolveEnabled: boolean("ddnsAutoResolveEnabled").notNull().default(true),
+  ddnsAutoResolveEnabled: boolean("ddnsAutoResolveEnabled").notNull().default(false),
   autoFailback: boolean("autoFailback").notNull().default(true),
   isEnabled: boolean("isEnabled").notNull().default(true),
   activeMemberId: int("activeMemberId"),
@@ -574,6 +580,7 @@ export type InsertForwardGroupEvent = typeof forwardGroupEvents.$inferInsert;
 
 // ===== gost 隧道配置（两台公网 Agent 组建链路） =====
 export const tunnels = table("tunnels", {
+  clientEntryAddress: text("clientEntryAddress"),
   id: serial("id"),
   name: text("name").notNull(),
   entryGroupId: int("entryGroupId"),
@@ -917,6 +924,8 @@ export const ipGeoCache = table("ip_geo_cache", {
   geoCountryCode: varchar("geoCountryCode", { length: 8 }).notNull(),
   geoCountryName: text("geoCountryName"),
   geoRegion: text("geoRegion"),
+  geoCity: text("geoCity"),
+  geoFailure: varchar("geoFailure", { length: 32 }),
   geoEmoji: varchar("geoEmoji", { length: 16 }),
   geoLatitudeMicro: int("geoLatitudeMicro"),
   geoLongitudeMicro: int("geoLongitudeMicro"),

@@ -1,3 +1,5 @@
+import { ClientEntryField } from "@/components/rules/ClientEntryField";
+import { clientEntryAddressSchema, clientEntryChoices } from "@shared/clientEntryAddresses";
 import { activeClientEntries } from "@shared/clientEntryAddresses";
 import { getFormatLocale } from "@/i18n";
 import { t as translateText } from "@/i18n";
@@ -225,6 +227,7 @@ function isForwardGroupBackedRouteModeValue(mode: RuleRouteMode, forwardGroupId?
 }
 
 type RuleFormData = {
+  clientEntryAddress?: string;
   limits: RuleLimitsFormValue;
   hostId: number | null;
   name: string;
@@ -1338,6 +1341,7 @@ function hostGeoCoordinate(host: any | null | undefined) {
   if (host?.geoLatitudeMicro == null || host?.geoLongitudeMicro == null) return null;
   const lat = Number(host.geoLatitudeMicro) / 1_000_000;
   const lng = Number(host.geoLongitudeMicro) / 1_000_000;
+  if (!lat && !lng && host.geoSource !== "manual") return null;
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
   return { lat, lng };
@@ -1353,7 +1357,7 @@ function microGeoCoordinate(geo: Pick<RuleTargetGeo, "geoLatitudeMicro" | "geoLo
 }
 
 function hostRegionText(host: any | null | undefined) {
-  return [host?.geoCountryName || host?.geoCountryCode, host?.geoRegion]
+  return [host?.geoCountryName || host?.geoCountryCode, host?.geoRegion, host?.geoCity]
     .map((value) => String(value || "").trim())
     .filter(Boolean)
     .join(" / ");
@@ -2718,6 +2722,7 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
       hostId: rule.hostId,
       limits: newRuleLimitsForm(rule),
       name: rule.name,
+      clientEntryAddress: rule.clientEntryAddress || "",
       routeMode: rule.forwardGroupId ? (normalizeForwardGroupModeForRule(editForwardGroup) === "port" ? "local" : isForwardChainGroup(editForwardGroup) ? "chain" : "group") : rule.forwardType === "gost" && rule.tunnelId ? "tunnel" : "local",
       forwardType: rule.forwardType,
       protocol: rule.protocol,
@@ -3589,6 +3594,11 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
   };
 
   const handleSubmit = async () => {
+    const clientEntry = form.clientEntryAddress?.trim() || "";
+    if (clientEntry && !clientEntryAddressSchema.safeParse(clientEntry).success) {
+      toast.error(translateText("请输入域名或 IPv4，不带协议和端口。"));
+      return;
+    }
     let limitPayload: Partial<ReturnType<typeof ruleLimitsPayload>> = {};
     if (user?.role === "admin") {
       try { limitPayload = ruleLimitsPayload(form.limits); }
@@ -3716,6 +3726,7 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
         ...(editingRuleOwnerId === Number(user?.id) ? { personalGroupIds: formGroupIds } : {}),
         hostId: isForwardGroupRouteMode ? undefined : form.hostId!,
         name: form.name,
+        clientEntryAddress: clientEntry || null,
         ...(keepLegacyLocalRoute
           ? { protocol: form.protocol === editingOriginalProtocol ? undefined : form.protocol }
           : {
@@ -3741,6 +3752,7 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
         ...(!createOwnerUserId || createOwnerUserId === Number(user?.id) ? { personalGroupIds: formGroupIds } : {}),
         hostId: isForwardGroupRouteMode ? undefined : form.hostId!,
         name: form.name,
+        clientEntryAddress: clientEntry || null,
         forwardType: submitForwardType,
         protocol: form.protocol,
         gostMode: "direct" as const,
@@ -5614,7 +5626,11 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
     }));
 
   const getRuleEntries = (rule: any, includeIpv6 = false): EntryAddress[] => {
-    const clientEntries = !rule.tunnelId && !rule.forwardGroupId ? getClientEntries(getRuleEntryHost(rule)) : [];
+    if (rule.clientEntryAddress) return [{ label: "入口", value: rule.clientEntryAddress }];
+    const host = getRuleEntryHost(rule);
+    const clientEntries = !rule.tunnelId && !rule.forwardGroupId && getClientEntries(host).length
+      ? clientEntryChoices(host).map(option => ({ ...option, label: option.label }))
+      : [];
     if (clientEntries.length) return clientEntries;
     const tunnel = rule.tunnelId ? tunnelById.get(Number(rule.tunnelId)) : null;
     const tunnelEntries = getTunnelEntryAddresses(tunnel, includeIpv6);
@@ -5635,6 +5651,7 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
 
   const getTunnelEntryAddresses = (tunnel: any | null | undefined, includeIpv6 = false): EntryAddress[] => {
     if (!tunnel) return [];
+    if (tunnel.clientEntryAddress) return [{ label: "入口", value: tunnel.clientEntryAddress }];
     const rows: EntryAddress[] = [];
     const entryGroup = Number(tunnel?.entryGroupId || 0) > 0
       ? forwardGroupById.get(Number(tunnel.entryGroupId)) || tunnel.entryGroup
@@ -5839,7 +5856,8 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
       : (group?.domain || group?.members?.[0]?.entryAddress || "");
     const chainEntryItems = isForwardChainGroup(group) ? getForwardChainEntryAddresses(group, includeIpv6) : [];
     const groupEntryItems = rule.forwardGroupId && !isForwardChainGroup(group) ? getForwardGroupEntryAddresses(group, includeIpv6) : [];
-    const entryItems: EntryAddress[] = rule.forwardGroupId
+    const override = rule.clientEntryAddress || group?.clientEntryAddress;
+    const entryItems: EntryAddress[] = override ? [{ label: "入口", value: override }] : rule.forwardGroupId
       ? (isForwardChainGroup(group) ? (chainEntryItems.length > 0 ? chainEntryItems : [{ label: translateText("转发链"), value: groupEntry }]) : (groupEntryItems.length > 0 ? groupEntryItems : [{ label: groupRouteLabel, value: groupEntry }]))
       : (getRuleEntries(rule, includeIpv6).length > 0
         ? getRuleEntries(rule, includeIpv6)
@@ -7463,6 +7481,12 @@ export function RulesContent({ portResourceId }: { portResourceId?: number } = {
                   </p>
                 )}
               </div>
+              <ClientEntryField
+                host={hosts?.find(host => Number(host.id) === Number(selectedTunnel?.entryHostId || selectedForwardGroup?.members?.[0]?.hostId || form.hostId))}
+                entryDomain={selectedTunnel?.entryGroup?.domain || selectedForwardGroup?.domain || entryDomainForForwardGroup(selectedForwardGroup)}
+                inherited={selectedTunnel?.clientEntryAddress || selectedForwardGroup?.clientEntryAddress}
+                value={form.clientEntryAddress || ""}
+                onChange={clientEntryAddress => setForm(previous => ({ ...previous, clientEntryAddress }))} />
               <div className="space-y-2">
                 <Label>{translateText("目标地址")}</Label>
                 <Input

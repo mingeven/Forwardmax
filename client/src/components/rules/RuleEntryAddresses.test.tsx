@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { activeClientEntries, clientEntryChoices } from "@shared/clientEntryAddresses";
 import { transpileModule } from "typescript";
 import { appendRuleEntryIpv6Addresses, filterRuleEntryAddressesForDisplay, getEntryAddressFamily, resolveRuleEntryHost } from "@/lib/ruleEntryDisplay";
 
@@ -17,23 +18,21 @@ test("compact cards share inline entry/exit readouts while full cards retain the
   assert.match(card, /const inlineEndpoints = effectiveRuleCardSize === "compact"/);
   assert.match(card, /pearl-readout flex min-w-0 items-start gap-1\.5/);
   assert.match(card, /shrink-0 whitespace-nowrap py-0\.5/);
-  assert.match(card, /className=\{cn\(valueClass, "flex-1 text-left"\)\} title=\{inlineEndpoints \? entry.text : undefined\}>\{entry.text\}/);
+  assert.match(card, /renderEndpoint\(entry.value, Number\(rule.sourcePort\)/);
   assert.match(card, /inlineEndpoints \? "flex-1 truncate" : "break-all"/);
-  assert.match(card, /title=\{targetAddress\}/);
-  assert.match(card, /flex-1 rounded px-1\.5/);
-  assert.match(card, /inlineEndpoints \? "py-0\.5" : "bg-muted\/35 py-1"/);
-  assert.doesNotMatch(card, /Popover|RuleEntryAddresses|line-clamp/);
+  assert.match(card, /renderEndpoint\(String\(rule.targetIp/);
+  assert.doesNotMatch(card, /Popover|aria-haspopup/);
 });
 
-test("cards and table entries copy the selected full address with no IPv6 expansion control", () => {
+test("cards and table share separate address, port and full endpoint copy controls", () => {
   for (const view of [card, table]) {
-    assert.match(view, /onClick=\{\(\) => entry.copyable && copyEntryAddress\(rule, entry.value\)\}/);
-    assert.match(view, /disabled=\{!entry.copyable\}/);
-    assert.doesNotMatch(view, /Popover|RuleEntryAddresses|aria-haspopup/);
+    assert.match(view, /renderEndpoint\(entry.value, Number\(rule.sourcePort\)/);
+    assert.doesNotMatch(view, /Popover|aria-haspopup/);
   }
-  assert.match(table, /min-w-0 truncate/);
-  assert.match(card, /title=\{entry.copyable \? translateText\("复制入口地址: \{0\}", \[entry.text\]\)/);
-  assert.match(source, /return \x60\[\$\{value\}\]:\$\{port\}\x60/);
+  const endpoint = source.slice(source.indexOf("  const renderEndpoint ="), source.indexOf("  const renderResolvedStatusDot ="));
+  assert.match(endpoint, /copyEndpointText\(address, "地址"\)/);
+  assert.match(endpoint, /copyEndpointText\(String\(port\), "端口"\)/);
+  assert.match(endpoint, /copyEndpointText\(full, "完整地址"\)/);
 });
 
 test("compact and standard endpoint labels share standard typography independently of layout", () => {
@@ -52,7 +51,7 @@ test("compact and standard card addresses share font family, size, weight and li
   const typography = (inline: boolean) => resolve(cn, true, inline).split(" ").filter((token: string) => /^(font-|text-|leading-)/.test(token));
   assert.deepEqual(typography(true), ["font-mono", "font-normal", "text-[11px]", "leading-4"]);
   assert.deepEqual(typography(true), typography(false));
-  assert.equal((card.match(/<code className=\{cn\(valueClass,/g) || []).length, 2);
+  assert.equal((card.match(/renderEndpoint\([^\n]+valueClass\)/g) || []).length, 2);
   const cards = source.slice(source.indexOf("  const renderRuleCard ="));
   assert.equal((cards.match(/renderTransfer\(rule, true\)/g) || []).length, 2);
 });
@@ -70,12 +69,8 @@ test("IPv4/domain preference and directly copyable IPv6-only entries match the p
 test("only standard cards opt into IPv6 alternatives and label individually copyable addresses", () => {
   assert.match(card, /getRuleTransferDisplay\(rule, effectiveRuleCardSize === "standard"\)/);
   assert.match(table, /getRuleTransferDisplay\(rule\)/);
-  assert.match(card, /!inlineEndpoints && entry.copyable/);
-  assert.doesNotMatch(card, /!inlineEndpoints && entryAddresses.length > 1/);
-  assert.match(card, /addressFamily\(entry.value\) === "ipv6" \? "IPv6" : "IPv4"/);
-  assert.doesNotMatch(card, /translateText\(entry.label\)|justify-between/);
-  assert.match(card, /w-\[4ch\] shrink-0 text-\[11px\]/);
-  assert.match(card, /cn\(valueClass, "flex-1 text-left"\)/);
+  assert.match(card, /entry.clientAlias \? entry.label/);
+  assert.match(table, /entryAddresses.length > 1 \? entry.label/);
   assert.match(source, /filterRuleEntryAddressesForDisplay\(entryItems, includeIpv6\)/);
   assert.match(source, /getForwardChainEntryAddresses\(group, includeIpv6\)/);
   assert.match(source, /getForwardGroupEntryAddresses\(group, includeIpv6\)/);
@@ -101,10 +96,10 @@ test("standard cards share native row tracks for headers, entries, exits and sta
 // Exercise the actual page resolvers with small ACL-filtered resource payloads.
 function entryResolvers(hosts: any[] = [], groups: any[] = [], tunnels: any[] = []) {
   const helpers = source.slice(source.indexOf("function pushUniqueEntryAddress("), source.indexOf("function getForwardGroupRouteLabel("));
-  const resolvers = source.slice(source.indexOf("  const entryDomainForForwardGroup ="), source.indexOf("  /** 复制入口 IP:端口"));
+  const resolvers = source.slice(source.indexOf("  const entryDomainForForwardGroup ="), source.indexOf("  const copyEndpointText ="));
   const body = transpileModule(`
     const { hosts, forwardGroupById, tunnelById, addressFamily, resolveRuleEntryHost,
-      appendRuleEntryIpv6Addresses, enabledHostMembers, getTunnelHopIds,
+      appendRuleEntryIpv6Addresses, enabledHostMembers, getTunnelHopIds, activeClientEntries, clientEntryChoices, translateText,
       getForwardGroupRouteLabel, getRuleEntryHost } = context;
     ${helpers}
     ${resolvers}
@@ -115,6 +110,7 @@ function entryResolvers(hosts: any[] = [], groups: any[] = [], tunnels: any[] = 
     forwardGroupById: new Map(groups.map((group) => [group.id, group])),
     tunnelById: new Map(tunnels.map((tunnel) => [tunnel.id, tunnel])),
     addressFamily: getEntryAddressFamily, resolveRuleEntryHost, appendRuleEntryIpv6Addresses,
+    activeClientEntries, clientEntryChoices, translateText: (value: string) => value,
     enabledHostMembers: (group: any) => group.members.filter((member: any) => member.isEnabled !== false && member.hostId),
     getTunnelHopIds: (tunnel: any) => [tunnel.entryHostId, tunnel.exitHostId],
     getForwardGroupRouteLabel: () => "入口组",
@@ -159,4 +155,13 @@ test("chain alternatives come from the entry group and never later relay members
   const api = entryResolvers([], [entryGroup]);
   assert.deepEqual(api.getForwardChainEntryAddresses(chain).map((row: any) => row.value), [entryGroup.domain]);
   assert.deepEqual(api.getForwardChainEntryAddresses(chain, true).map((row: any) => row.value), [entryGroup.domain, "2001:db8::1"]);
+});
+
+test("manual rule and tunnel aliases take priority while an empty override follows the entry", () => {
+  const host = {id:1, entryIp:"public.example.net", ipv4:"192.0.2.10"};
+  const tunnel = {id:2, entryHostId:1, clientEntryAddress:"alternate.example.net"};
+  const api = entryResolvers([host],[],[tunnel]);
+  assert.equal(api.getRuleEntries({tunnelId:2})[0].value,"alternate.example.net");
+  assert.equal(api.getRuleEntries({tunnelId:2, clientEntryAddress:"rule.example.net"})[0].value,"rule.example.net");
+  assert.equal(api.getRuleEntries({hostId:1, clientEntryAddress:null})[0].value,"public.example.net");
 });

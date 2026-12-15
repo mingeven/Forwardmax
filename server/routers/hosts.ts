@@ -1,4 +1,6 @@
 import { clientEntryAddressesSchema } from "../../shared/clientEntryAddresses";
+import { quotaChangeSchema } from "../../shared/hostQuota";
+import { readHostQuota, saveHostQuota } from "../repositories/hostQuotaRepository";
 import { readHostNetworkDiagnostics, requestHostNetworkDiagnostics } from "../hostNetworkDiagnostics";
 import { isHostStatusOnline } from "../hostStatusNotifier";
 import { hasLegacyForwardingHost } from "../legacyForwarding";
@@ -19,8 +21,10 @@ import { getMissingBundledAgentAssets } from "../agentAssets";
 import { pushTunnelEndpointRefresh, requireHostAccess, requireHostsAccess } from "./helpers";
 import { AGENT_VERSION, APP_VERSION, REPO_URL } from "../_core/systemRouter";
 import { isAgentUpgradeTargetSatisfied, isAgentVersionAtLeast } from "../agentRouteUtils";
-import { hostGeoEnabled, hostGeoStatus, queueManualHostGeoRefresh, scheduleHostGeoRefresh } from "../hostGeo";
+import { hostGeoEdit } from "../../shared/hostGeo";
+import { editHostGeo, pickLookupAddress, hostGeoEnabled, hostGeoStatus, queueManualHostGeoRefresh, scheduleHostGeoRefresh } from "../hostGeo";
 import { refreshHostAddressRuntime } from "../hostAddressRuntime";
+import { ddnsProviderReady, getDdnsSettings } from "../ddns";
 import { scheduleHostDdnsUpdate } from "../hostDdns";
 import { clearTunnelRuntimeStatusForHost } from "../tunnelRuntimeStatus";
 import { createQueryCache } from "../queryCache";
@@ -260,9 +264,7 @@ function normalizeHostDdnsPayload(input: {
 }
 
 async function assertHostDdnsServiceConfigured() {
-  const settings = await db.getAllSettings();
-  const provider = String(settings.ddnsProvider || "disabled");
-  if (settings.ddnsEnabled !== "true" || provider === "disabled") {
+  if (!ddnsProviderReady(await getDdnsSettings())) {
     throw new Error("请先在系统设置内启用 DDNS 服务商");
   }
 }
@@ -888,6 +890,7 @@ export const hostsRouter = router({
         });
         const rows = cursor < pageData.totalItems ? pageData.items as any[] : [];
         scheduleHostGeoRefresh(rows);
+        const geoEnabled = hostGeoEnabled(await db.getSetting("hostGeoEnabled"));
         const items = rows.map((host: any) => ({
           id: Number(host.id),
           name: String(host.name || ""),
@@ -900,6 +903,11 @@ export const hostsRouter = router({
           geoCountryCode: host.geoCountryCode || null,
           geoCountryName: host.geoCountryName || null,
           geoRegion: host.geoRegion || null,
+          geoCity: host.geoCity || null,
+          geoStatus: hostGeoStatus(host, geoEnabled),
+          geoSource: host.geoSource,
+          geoProvider: host.geoProvider,
+          geoFailure: host.geoFailure,
           geoLatitudeMicro: host.geoLatitudeMicro ?? null,
           geoLongitudeMicro: host.geoLongitudeMicro ?? null,
         }));
@@ -1200,7 +1208,8 @@ export const hostsRouter = router({
         const ddnsConfig = ctx.user.role === "admin"
           ? normalizeHostDdnsPayload(input)
           : { ddnsEnabled: false, ddnsDomain: null, ddnsRecordType: "A", ddnsIpVersion: "ipv4" };
-        if ((ddnsConfig as any).ddnsEnabled) await assertHostDdnsServiceConfigured();
+        if (ddnsConfig.ddnsRecordType !== "A") throw new Error("自动解析仅支持 IPv4 A 记录");
+        if (ddnsConfig.ddnsEnabled) await assertHostDdnsServiceConfigured();
         const { renewalCost, clientEntries, ...hostInput } = input;
         const id = await db.createHost({
           ...hostInput,
@@ -1354,15 +1363,18 @@ export const hostsRouter = router({
               ddnsIpVersion: data.ddnsIpVersion ?? (data.ddnsRecordType !== undefined ? normalizeHostDdnsIpVersion(undefined, data.ddnsRecordType) : (host as any).ddnsIpVersion),
               ddnsAddressMode: data.ddnsAddressMode ?? (host as any).ddnsAddressMode,
             });
-            if (ddnsConfig.ddnsEnabled) await assertHostDdnsServiceConfigured();
+
             Object.assign(data as any, ddnsConfig);
-            ddnsConfigChanged = true;
+
             const previousDdnsDomain = String((host as any).ddnsDomain || "").trim().replace(/\.+$/, "").toLowerCase();
             const ddnsTargetChanged = ddnsConfig.ddnsDomain !== previousDdnsDomain
               || ddnsConfig.ddnsEnabled !== !!(host as any).ddnsEnabled
               || ddnsConfig.ddnsIpVersion !== normalizeHostDdnsIpVersion((host as any).ddnsIpVersion, (host as any).ddnsRecordType);
             const ddnsModeChanged = ddnsConfig.ddnsAddressMode !== ((host as any).ddnsAddressMode || "primary");
-            if (ddnsTargetChanged || ddnsModeChanged) {
+            ddnsConfigChanged = ddnsTargetChanged || ddnsModeChanged;
+            if (ddnsConfigChanged) {
+              if (ddnsConfig.ddnsEnabled && ddnsConfig.ddnsRecordType !== "A") throw new Error("自动解析仅支持 IPv4 A 记录");
+              if (ddnsConfig.ddnsEnabled) await assertHostDdnsServiceConfigured();
               (data as any).lastDdnsValue = null;
               (data as any).lastDdnsAt = null;
               (data as any).lastDdnsError = null;
@@ -1411,7 +1423,7 @@ export const hostsRouter = router({
         const entryChanged = ["entryIp", "tunnelEntryIp", "ip", "ipv4", "ipv6"].some((key) =>
           (data as any)[key] !== undefined && String((data as any)[key] || "") !== String((host as any)[key] || "")
         );
-        if (entryChanged) {
+        if (pickLookupAddress(host) !== pickLookupAddress({ ...host, ...data })) {
           Object.assign(data as any, {
             geoCountryCode: null,
             geoCountryName: null,
@@ -1427,7 +1439,7 @@ export const hostsRouter = router({
           appendPanelLog("info", `[AgentConnection] host=${id} customPanelUrl=${(data as any).agentPanelUrlEnabled ? "enabled" : "disabled"}; refresh requested`);
           pushAgentRefresh(id, "host-agent-panel-url-updated", { urgent: true });
         }
-        if (ddnsConfigChanged || primarySelectionChanged) {
+        if (ddnsConfigChanged || (primarySelectionChanged && (data as any).ipv4 !== undefined && (data as any).ipv4 !== host.ipv4)) {
           scheduleHostDdnsUpdate({ ...host, ...(data as any), id }, "host-ddns-config-updated", { force: true });
         }
         if (entryChanged) {
@@ -1528,6 +1540,8 @@ export const hostsRouter = router({
           return { ...compactHostMetricSummary(row, !!host.isOnline), bandwidth };
         });
       }),
+    quota: adminProcedure.input(z.object({ hostId: z.number().int().positive() })).query(({ input }) => readHostQuota(input.hostId)),
+    saveQuota: adminProcedure.input(quotaChangeSchema).mutation(({ input }) => saveHostQuota(input)),
     traffic: protectedProcedure
       .input(z.object({ hostId: z.number() }))
       .query(async ({ input, ctx }) => {
@@ -1581,13 +1595,20 @@ export const hostsRouter = router({
         for (const hostId of newlyWatched) pushAgentRefresh(hostId, "metrics-watch");
         return { success: true, count: allowed.length };
       }),
+    setGeo: adminProcedure.input(z.object({ hostId: z.number().int().positive(), location: hostGeoEdit }).strict())
+      .mutation(async ({ ctx, input }) => {
+        const host = await requireHostAccess(ctx, input.hostId);
+        await editHostGeo(host, input.location);
+        displayQueries.invalidate();
+        return { mode: input.location.mode };
+      }),
     refreshGeo: adminProcedure.input(z.object({ hostIds: z.array(z.number().int().positive()).min(1).max(16) }))
       .mutation(async ({ ctx, input }) => {
         if (ctx.impersonation || !hostGeoEnabled(await db.getSetting("hostGeoEnabled"))) {
           throw new TRPCError({ code: "PRECONDITION_FAILED", message: "请先在系统设置启用 IP 地理定位。" });
         }
         await requireHostsAccess(ctx, input.hostIds);
-        const rows = (await Promise.all([...new Set(input.hostIds)].map(id => db.getHostById(id)))).filter(Boolean);
+        const rows = (await Promise.all([...new Set(input.hostIds)].map(id => db.getHostById(id)))).filter(host => host && host.geoSource !== "manual");
         if (!queueManualHostGeoRefresh(rows)) throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "已有定位刷新任务。" });
         return { queued: rows.length };
       }),

@@ -186,7 +186,7 @@ const MIGRATION_RUNTIME_TIMEOUT_MS = Math.max(
     : 15 * 60 * 1000,
 );
 const MIGRATION_RUNTIME_POLL_MS = 2_000;
-const DIRECT_SQLITE_OPTIONAL_SOURCE_TABLES = new Set(["reality_sites", "reality_resources", "reality_rules", "hysteria_resources", "hysteria_rules", "https_proxies", "https_proxy_domains", "https_proxy_domain_grants", "https_proxy_traffic", "host_email_deliveries", "agent_traffic_reports", "operations_traffic_daily", "operations_source_daily", "operations_source_status", "operations_ip_geo"]);
+const DIRECT_SQLITE_OPTIONAL_SOURCE_TABLES = new Set(["host_quota_plans", "reality_sites", "reality_resources", "reality_rules", "hysteria_resources", "hysteria_rules", "https_proxies", "https_proxy_domains", "https_proxy_domain_grants", "https_proxy_traffic", "host_email_deliveries", "agent_traffic_reports", "operations_traffic_daily", "operations_source_daily", "operations_source_status", "operations_ip_geo"]);
 
 function normalizePanelUrl(url: string) {
   const value = url.trim().replace(/\/+$/, "");
@@ -747,6 +747,7 @@ const IMPORT_TABLE_ORDER = [
   "host_availability_intervals",
   "host_probe_service_stats",
   "host_traffic_counters",
+  "host_quota_plans",
   "user_traffic_counters",
   "forward_rule_traffic_counters",
   "resource_traffic_baselines",
@@ -1342,6 +1343,7 @@ async function prepareImportRow(table: string, source: Record<string, any>, maps
       if (!row.observationKey) return null;
       return { row, existingWhere: { observationKey: row.observationKey } };
 
+    case "host_quota_plans":
     case "host_traffic_counters":
       row.hostId = mapRequiredId(maps, "hosts", source.hostId);
       return { row, existingWhere: { hostId: row.hostId } };

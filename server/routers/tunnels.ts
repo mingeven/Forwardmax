@@ -1,3 +1,5 @@
+import { clientEntryAddressSchema } from "../../shared/clientEntryAddresses";
+import { exitBatch, exitPair } from "../../shared/tunnelExitReplacement";
 import { adminProcedure, protectedProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import crypto from "crypto";
@@ -691,6 +693,7 @@ async function attachTunnelEndpointHosts(tunnels: any[], options: { includeLaten
     ipv4: (host as any).ipv4,
     ipv6: (host as any).ipv6,
     entryIp: (host as any).entryIp,
+    clientEntryAddresses: host.clientEntryAddresses,
     tunnelEntryIp: (host as any).tunnelEntryIp,
     ddnsEnabled: (host as any).ddnsEnabled,
     ddnsDomain: (host as any).ddnsDomain,
@@ -845,6 +848,8 @@ function relatedGroupsForUser(
 }
 
 export const tunnelsRouter = router({
+  previewExitReplacement: adminProcedure.input(exitPair).query(async ({ input }) => (await import("../tunnelExitReplacement")).previewExitReplacement(input)),
+  replaceExit: adminProcedure.input(exitBatch).mutation(async ({ input }) => (await import("../tunnelExitReplacement")).applyExitReplacement(input, refreshTunnelRuntimeHosts)),
   sectionCounts: protectedProcedure
     .input(z.object({ search: z.string().trim().max(200).optional().default("") }))
     .query(async ({ input, ctx }) => {
@@ -1013,6 +1018,7 @@ export const tunnelsRouter = router({
       .input(z.object({
         name: z.string().min(1).max(128),
         entryGroupId: z.number().nullable().optional(),
+        clientEntryAddress: clientEntryAddressSchema.nullable().optional(),
         exitGroupId: z.number().nullable().optional(),
         entryHostId: z.number(),
         exitHostId: z.number(),
@@ -1279,6 +1285,7 @@ export const tunnelsRouter = router({
         id: z.number(),
         name: z.string().min(1).max(128).optional(),
         entryGroupId: z.number().nullable().optional(),
+        clientEntryAddress: clientEntryAddressSchema.nullable().optional(),
         exitGroupId: z.number().nullable().optional(),
         entryHostId: z.number().optional(),
         exitHostId: z.number().optional(),

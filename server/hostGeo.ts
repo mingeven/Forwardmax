@@ -1,39 +1,37 @@
 import dns from "node:dns/promises";
 import net from "node:net";
-import { request } from "node:https";
+import { and, eq, sql } from "drizzle-orm";
+import { hosts } from "../drizzle/schema";
+import { activeClientEntries } from "../shared/clientEntryAddresses";
+import type { HostGeoEdit } from "../shared/hostGeo";
+import { fetchHostGeo, GeoError, geoCacheDays, hostGeoEnabled, type GeoFailure } from "./hostGeoProviders";
+export { hostGeoEnabled };
 import * as db from "./db";
-import { executeRaw, queryRaw } from "./dbRuntime";
+import { executeRaw, queryRaw, getDatabaseKind } from "./dbRuntime";
 import { quoteIdentifier } from "./dbCompat";
 import { deleteExpiredHistoryRows } from "./repositories/historyRetention";
 
-const GEO_REQUEST_TIMEOUT_MS = 8000;
-const ADDRESS_GEO_FRESH_MS = 7 * 24 * 60 * 60 * 1000;
-const ADDRESS_GEO_STALE_MS = 30 * 24 * 60 * 60 * 1000;
-const GEO_REFRESH_INTERVAL_MS = ADDRESS_GEO_FRESH_MS;
+const DAY_MS = 86_400_000;
+const ADDRESS_GEO_STALE_MS = 60 * DAY_MS;
 const ADDRESS_GEO_NEGATIVE_CACHE_MS = 30 * 60 * 1000;
-const GEO_RATE_LIMIT_COOLDOWN_MS = 60 * 60 * 1000;
-const GEO_PROVIDER = "ipapi.co";
 const MAX_ADDRESS_GEO_CACHE_ENTRIES = 4096;
 
 const refreshingHostIds = new Set<number>();
-const refreshAfter = new Map<number, number>();
+const refreshAfter = new Map<number, { key: string; until: number }>();
 const maxConcurrentGeo = 6;
 let manualRefreshRunning = false;
 
-export function hostGeoEnabled(setting: string | null | undefined) {
-  return setting == null ? process.env.FORWARDMAX_EXTERNAL_GEO === "1" : setting === "true";
-}
-
 export function hostGeoStatus(host: any, enabled: boolean) {
-  const address = pickLookupAddress(host);
-  const key = normalizeLookupAddress(address).toLowerCase();
-  if (host.geoLatitudeMicro != null && host.geoLongitudeMicro != null) return "located";
+  if (host.geoSource === "manual") return "manual";
+  const key = pickLookupAddress(host).toLowerCase();
+  if (host.geoLatitudeMicro != null && host.geoLongitudeMicro != null) {
+    return !enabled || host.geoFailure || host.geoSource !== "auto" ? "cached" : "auto";
+  }
   if (!enabled) return "disabled";
   if (!key || (net.isIP(key) && (!net.isIPv4(key) || isPrivateAddress(key)))) return "private";
   if (refreshingHostIds.has(Number(host.id)) || addressGeoInflight.has(key)) return "querying";
-  if (geoRateLimitedUntil > Date.now()) return "limited";
   const cached = addressGeoCache.get(key);
-  return cached && cached.expiresAt > Date.now() && !cached.value ? cached.failure ?? "failed" : "waiting";
+  return cached && cached.expiresAt > Date.now() && !cached.value ? cached.failure ?? "failed" : host.geoFailure || "waiting";
 }
 const addressGeoCache = new Map<string, AddressGeoCacheEntry>();
 const addressGeoInflight = new Map<string, Promise<AddressGeoLookupResult | null>>();
@@ -45,13 +43,13 @@ export function cachedAddressCountry(address: string): string | null {
   const cached = addressGeoCache.get(key);
   return cached && cached.expiresAt > Date.now() ? cached.value?.geoCountryCode ?? null : null;
 }
-let geoRateLimitedUntil = 0;
+
 
 type AddressGeoCacheEntry = {
   freshUntil: number;
   expiresAt: number;
   value: AddressGeoLookupResult | null;
-  failure?: "private";
+  failure?: GeoFailure;
 };
 
 function setAddressGeoCache(key: string, entry: AddressGeoCacheEntry) {
@@ -70,6 +68,10 @@ export type AddressGeoLookupResult = {
   geoCountryCode: string;
   geoCountryName: string | null;
   geoRegion: string | null;
+  geoCity: string | null;
+  geoProvider: string;
+  geoSource: "auto" | "cached";
+  geoFailure: GeoFailure | null;
   geoEmoji: string | null;
   geoLatitudeMicro: number | null;
   geoLongitudeMicro: number | null;
@@ -90,13 +92,6 @@ function toTime(value: unknown) {
   return Number.isFinite(time) ? time : 0;
 }
 
-function toCoordinateMicro(value: unknown) {
-  if (value == null || value === "") return null;
-  const num = Number(value);
-  if (!Number.isFinite(num)) return null;
-  return Math.round(num * 1_000_000);
-}
-
 function epochSeconds(value = new Date()) {
   return Math.floor(value.getTime() / 1000);
 }
@@ -113,13 +108,20 @@ function cacheResultFromRow(row: any): AddressGeoLookupResult | null {
   const countryCode = String(row?.geoCountryCode || "").trim().toUpperCase();
   const resolvedAddress = String(row?.resolvedAddress || "").trim();
   const address = String(row?.address || resolvedAddress || "").trim();
-  if (!countryCode || !resolvedAddress || !address) return null;
+  if (!countryCode || !net.isIPv4(resolvedAddress) || !address || row.geoLatitudeMicro == null || row.geoLongitudeMicro == null
+    || !Number.isFinite(Number(row.geoLatitudeMicro)) || !Number.isFinite(Number(row.geoLongitudeMicro))
+    || Math.abs(row.geoLatitudeMicro) > 90e6 || Math.abs(row.geoLongitudeMicro) > 180e6
+    || (!Number(row.geoLatitudeMicro) && !Number(row.geoLongitudeMicro))) return null;
   return {
     address,
     resolvedAddress,
     geoCountryCode: countryCode,
     geoCountryName: String(row?.geoCountryName || "").trim() || null,
     geoRegion: String(row?.geoRegion || "").trim() || null,
+    geoCity: row.geoCity || null,
+    geoSource: "cached",
+    geoProvider: row.provider || "ipapi.co",
+    geoFailure: row.geoFailure || null,
     geoEmoji: String(row?.geoEmoji || "").trim() || countryCodeToEmoji(countryCode) || null,
     geoLatitudeMicro: row?.geoLatitudeMicro == null ? null : Number(row.geoLatitudeMicro),
     geoLongitudeMicro: row?.geoLongitudeMicro == null ? null : Number(row.geoLongitudeMicro),
@@ -127,25 +129,23 @@ function cacheResultFromRow(row: any): AddressGeoLookupResult | null {
   };
 }
 
-function isRefreshDue(host: any) {
+function isRefreshDue(host: any, days: number) {
   if (!host?.geoCountryCode && !host?.geoCountryName && !host?.geoEmoji) return true;
   if (host?.geoLatitudeMicro == null || host?.geoLongitudeMicro == null) return true;
   const updatedAt = toTime(host?.geoUpdatedAt);
-  return !updatedAt || Date.now() - updatedAt >= GEO_REFRESH_INTERVAL_MS;
+  return !updatedAt || Date.now() - updatedAt >= days * DAY_MS;
 }
 
-function pickLookupAddress(host: any) {
+export function pickLookupAddress(host: any) {
   const candidates = [host?.ipv4, host?.ip, host?.entryIp];
+  if (host?.clientEntryAddresses) candidates.push(...activeClientEntries(host.clientEntryAddresses).map(row => row.address));
   for (const candidate of candidates) {
-    const value = String(candidate || "").trim();
-    if (!value || value.toLowerCase() === "unknown") continue;
+    const value = normalizeLookupAddress(candidate);
+    if (!value || value.toLowerCase() === "unknown" || value.length > 253 || net.isIPv6(value)) continue;
+    if (net.isIPv4(value) && isPrivateAddress(value)) continue;
     return value;
   }
   return "";
-}
-
-function isIpAddress(value: string) {
-  return net.isIP(normalizeLookupAddress(value)) !== 0;
 }
 
 function normalizeLookupAddress(value: string) {
@@ -173,142 +173,46 @@ function isPrivateIpv4(address: string) {
   );
 }
 
-function expandIpv6(address: string) {
-  const normalized = address.toLowerCase().split("%")[0];
-  const ipv4Match = normalized.match(/(.+):(\d{1,3}(?:\.\d{1,3}){3})$/);
-  const value = ipv4Match ? `${ipv4Match[1]}:0:0` : normalized;
-  const halves = value.split("::");
-  if (halves.length > 2) return null;
-  const left = halves[0] ? halves[0].split(":").filter(Boolean) : [];
-  const right = halves[1] ? halves[1].split(":").filter(Boolean) : [];
-  const fill = Array(Math.max(0, 8 - left.length - right.length)).fill("0");
-  const groups = halves.length === 1 ? left : [...left, ...fill, ...right];
-  if (groups.length !== 8) return null;
-  const parsed = groups.map((group) => Number.parseInt(group || "0", 16));
-  if (parsed.some((group) => !Number.isInteger(group) || group < 0 || group > 0xffff)) return null;
-  return parsed;
-}
-
-function isPrivateIpv6(address: string) {
-  const groups = expandIpv6(address);
-  if (!groups) return true;
-  const first = groups[0];
-  const second = groups[1];
-  const isLoopback = groups.slice(0, 7).every((group) => group === 0) && groups[7] === 1;
-  const isUnspecified = groups.every((group) => group === 0);
-  return (
-    isUnspecified ||
-    isLoopback ||
-    (first & 0xfe00) === 0xfc00 ||
-    (first & 0xffc0) === 0xfe80 ||
-    (first === 0x2001 && second === 0x0db8)
-  );
-}
-
 function isPrivateAddress(address: string) {
-  const normalized = normalizeLookupAddress(address);
-  const family = net.isIP(normalized);
-  if (family === 4) return isPrivateIpv4(normalized);
-  if (family === 6) return isPrivateIpv6(normalized);
-  return false;
+  return !net.isIPv4(address) || isPrivateIpv4(address);
 }
 
 async function resolveLookupAddress(address: string) {
-  const normalized = normalizeLookupAddress(address);
-  if (isIpAddress(normalized)) return net.isIPv4(normalized) ? normalized : "";
-  const results = await dns.lookup(normalized, { all: true, family: 4 });
-  const publicResult = results.find((result) => !isPrivateAddress(result.address));
-  return (publicResult || results[0])?.address || normalized;
+  if (net.isIP(address)) return net.isIPv4(address) ? address : "";
+  const results = await dns.lookup(address, { all: true, family: 4 });
+  return results.find(result => !isPrivateAddress(result.address))?.address ?? "";
 }
 
-async function fetchHostGeo(address: string) {
-  const now = Date.now();
-  if (geoRateLimitedUntil > now) {
-    throw new Error(`ipapi.co rate limited until ${new Date(geoRateLimitedUntil).toISOString()}`);
-  }
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), GEO_REQUEST_TIMEOUT_MS);
-  try {
-    const { status, data } = await new Promise<{ status: number; data: any }>((resolve, reject) => {
-      const req = request(`https://ipapi.co/${encodeURIComponent(address)}/json/`, {
-        family: 4, headers: { Accept: "application/json", "User-Agent": "Forwardmax" }, signal: controller.signal,
-      }, async response => {
-        try {
-          const status = response.statusCode ?? 502;
-          if (status !== 200) {
-            response.resume();
-            resolve({ status, data: null });
-            return;
-          }
-          const chunks: Buffer[] = [];
-          let size = 0;
-          for await (const chunk of response) {
-            size += chunk.length;
-            if (size > 64_000) throw new Error("ipapi.co oversized response");
-            chunks.push(chunk);
-          }
-          resolve({ status, data: JSON.parse(Buffer.concat(chunks).toString("utf8")) });
-        } catch (error) { reject(error); }
-      });
-      req.on("error", reject);
-      req.end();
-    });
-    if (status === 429) {
-      geoRateLimitedUntil = Date.now() + GEO_RATE_LIMIT_COOLDOWN_MS;
-      throw new Error("ipapi.co rate limited");
-    }
-    if (status !== 200) throw new Error(`ipapi.co ${status}`);
-    const countryCode = String(data.country_code || "").trim().toUpperCase();
-    if (!countryCode || data.error) throw new Error(String(data.reason || data.error || "ipapi.co empty response"));
-    const latitude = toCoordinateMicro(data.latitude);
-    const longitude = toCoordinateMicro(data.longitude);
-    if (latitude === null || longitude === null || Math.abs(latitude) > 90e6 || Math.abs(longitude) > 180e6) {
-      throw new Error("ipapi.co invalid coordinates");
-    }
-    return {
-      geoCountryCode: countryCode,
-      geoCountryName: String(data.country_name || "").trim() || null,
-      geoRegion: String(data.region || "").trim() || null,
-      geoEmoji: String(data.emoji || "").trim() || countryCodeToEmoji(countryCode) || null,
-      geoLatitudeMicro: latitude,
-      geoLongitudeMicro: longitude,
-      geoUpdatedAt: new Date(),
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function cacheEntryFromRow(row: any): AddressGeoCacheEntry | null {
+function cacheEntryFromRow(row: any, days: number): AddressGeoCacheEntry | null {
   const value = cacheResultFromRow(row);
   if (!value) return null;
   const fetchedAt = rowDate(row?.fetchedAt).getTime();
   const expiresAt = Number(row?.expiresAt || 0);
   return {
-    freshUntil: fetchedAt > 0 ? fetchedAt + ADDRESS_GEO_FRESH_MS : Date.now(),
+    freshUntil: fetchedAt > 0 ? fetchedAt + days * DAY_MS : Date.now(),
     expiresAt: expiresAt > 0 ? expiresAt * 1000 : Date.now() + ADDRESS_GEO_STALE_MS,
     value,
   };
 }
 
-async function readPersistentGeoCacheEntry(cacheKey: string) {
+async function readPersistentGeoCacheEntry(cacheKey: string, days: number) {
   const q = quoteIdentifier;
   const nowSec = epochSeconds();
   const rows = await queryRaw<any>(
-    `SELECT ${q("address")}, ${q("resolvedAddress")}, ${q("geoCountryCode")}, ${q("geoCountryName")}, ${q("geoRegion")}, ${q("geoEmoji")}, ${q("geoLatitudeMicro")}, ${q("geoLongitudeMicro")}, ${q("fetchedAt")}, ${q("expiresAt")}
+    `SELECT ${q("address")}, ${q("resolvedAddress")}, ${q("geoCountryCode")}, ${q("geoCountryName")}, ${q("geoRegion")}, ${q("geoEmoji")}, ${q("geoCity")}, ${q("geoFailure")}, ${q("provider")}, ${q("geoLatitudeMicro")}, ${q("geoLongitudeMicro")}, ${q("fetchedAt")}, ${q("expiresAt")}
        FROM ${q("ip_geo_cache")}
       WHERE ${q("address")} = ? AND ${q("expiresAt")} > ?
       LIMIT 1`,
     [cacheKey, nowSec],
   ).catch(() => []);
-  const entry = cacheEntryFromRow(rows[0]);
+  const entry = cacheEntryFromRow(rows[0], days);
   if (entry) setAddressGeoCache(cacheKey, entry);
   return entry;
 }
 
 async function writePersistentGeoCache(cacheKey: string, value: AddressGeoLookupResult) {
-  const nowSec = epochSeconds();
-  const expiresAt = Math.floor((Date.now() + ADDRESS_GEO_STALE_MS) / 1000);
+  const nowSec = epochSeconds(value.geoUpdatedAt);
+  const expiresAt = nowSec + ADDRESS_GEO_STALE_MS / 1000;
   const q = quoteIdentifier;
   const table = q("ip_geo_cache");
   const columns = [
@@ -317,6 +221,8 @@ async function writePersistentGeoCache(cacheKey: string, value: AddressGeoLookup
     "geoCountryCode",
     "geoCountryName",
     "geoRegion",
+    "geoCity",
+    "geoFailure",
     "geoEmoji",
     "geoLatitudeMicro",
     "geoLongitudeMicro",
@@ -330,16 +236,20 @@ async function writePersistentGeoCache(cacheKey: string, value: AddressGeoLookup
     value.geoCountryCode,
     value.geoCountryName,
     value.geoRegion,
+    value.geoCity,
+    value.geoFailure,
     value.geoEmoji,
     value.geoLatitudeMicro,
     value.geoLongitudeMicro,
-    GEO_PROVIDER,
+    value.geoProvider,
     nowSec,
     expiresAt,
   ];
-  await executeRaw(`DELETE FROM ${table} WHERE ${q("address")} = ?`, [cacheKey]).catch(() => undefined);
+  const mysql = getDatabaseKind() === "mysql";
+  const conflict = mysql ? "ON DUPLICATE KEY UPDATE" : `ON CONFLICT (${q("address")}) DO UPDATE SET`;
+  const update = columns.slice(1).map(q).map(name => `${name}=${mysql ? `VALUES(${name})` : `excluded.${name}`}`).join(", ");
   await executeRaw(
-    `INSERT INTO ${table} (${columns.map(q).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+    `INSERT INTO ${table} (${columns.map(q).join(", ")}) VALUES (${columns.map(() => "?").join(", ")}) ${conflict} ${update}`,
     params,
   ).catch(() => undefined);
 }
@@ -349,125 +259,134 @@ export async function cleanOldAddressGeoCache() {
   await deleteExpiredHistoryRows("ip_geo_cache", "expiresAt", cutoff + 1);
 }
 
-async function lookupAddressGeoUncached(normalized: string, cacheKey: string, force: boolean): Promise<AddressGeoLookupResult | null> {
-  const staleEntry = await readPersistentGeoCacheEntry(cacheKey);
-  if (!force && staleEntry && staleEntry.freshUntil > Date.now()) return staleEntry.value;
-  if (staleEntry?.value && staleEntry.expiresAt > Date.now() && geoRateLimitedUntil > Date.now()) return staleEntry.value;
-
-  if (!hostGeoEnabled(await db.getSetting("hostGeoEnabled"))) return staleEntry?.value ?? null;
-
-  const resolvedAddress = await resolveLookupAddress(normalized);
-  if (!resolvedAddress || isPrivateAddress(resolvedAddress)) {
-    const expiresAt = Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS;
-    setAddressGeoCache(cacheKey, { freshUntil: expiresAt, expiresAt, value: null, failure: "private" });
-    return null;
-  }
-
-  const resolvedKey = resolvedAddress.toLowerCase();
-  if (resolvedKey !== cacheKey) {
-    const resolvedEntry = await readPersistentGeoCacheEntry(resolvedKey);
-    if (resolvedEntry && resolvedEntry.freshUntil > Date.now() && resolvedEntry.value) {
-      const value = { ...resolvedEntry.value, address: normalized, resolvedAddress };
-      setAddressGeoCache(cacheKey, { ...resolvedEntry, value });
-      await writePersistentGeoCache(cacheKey, value);
+async function lookupAddressGeoUncached(normalized: string, key: string, force: boolean): Promise<AddressGeoLookupResult | null> {
+  const settings = await db.getSettings(["hostGeoEnabled", "hostGeoCacheDays"]);
+  const days = geoCacheDays(settings.hostGeoCacheDays);
+  const stale = await readPersistentGeoCacheEntry(key, days) ?? addressGeoCache.get(key);
+  if (!force && stale && stale.freshUntil > Date.now()) return stale.value;
+  if (!hostGeoEnabled(settings.hostGeoEnabled)) return stale?.value ?? null;
+  let fallback = stale?.value;
+  try {
+    const ip = await resolveLookupAddress(normalized);
+    if (!ip || isPrivateAddress(ip)) throw new GeoError("private");
+    if (ip !== key) {
+      const entry = await readPersistentGeoCacheEntry(ip, days);
+      // An expired hostname that now points elsewhere must not inherit the old IP's position.
+      fallback = entry?.value ? { ...entry.value, address: normalized } : fallback?.resolvedAddress === ip ? fallback : null;
+      if (!force && entry?.value && entry.freshUntil > Date.now() && fallback) {
+        setAddressGeoCache(key, { ...entry, value: fallback });
+        await writePersistentGeoCache(key, fallback);
+        return fallback;
+      }
+    }
+    const geo = await fetchHostGeo(ip);
+    const value: AddressGeoLookupResult = {
+      ...geo, address: normalized, resolvedAddress: ip, geoSource: "auto", geoFailure: null,
+      geoEmoji: countryCodeToEmoji(geo.geoCountryCode) || null,
+    };
+    const entry = { freshUntil: Date.now() + days * DAY_MS, expiresAt: Date.now() + ADDRESS_GEO_STALE_MS };
+    const cached = { ...value, geoSource: "cached" as const };
+    setAddressGeoCache(key, { ...entry, value: cached });
+    await writePersistentGeoCache(key, value);
+    if (ip !== key) {
+      const resolved = { ...cached, address: ip };
+      setAddressGeoCache(ip, { ...entry, value: resolved });
+      await writePersistentGeoCache(ip, resolved);
+    }
+    return value;
+  } catch (error) {
+    const failure = error instanceof GeoError ? error.reason : "failed";
+    const until = Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS;
+    if (fallback && failure !== "private") {
+      const value = { ...fallback, geoSource: "cached" as const, geoFailure: failure };
+      setAddressGeoCache(key, { freshUntil: until, expiresAt: Math.max(until, stale?.expiresAt ?? 0), value, failure });
+      await writePersistentGeoCache(key, value);
       return value;
     }
-  }
-
-  let geo: Awaited<ReturnType<typeof fetchHostGeo>>;
-  try {
-    if (!hostGeoEnabled(await db.getSetting("hostGeoEnabled"))) return staleEntry?.value ?? null;
-    geo = await fetchHostGeo(resolvedAddress);
-  } catch (error) {
-    if (staleEntry?.value) return staleEntry.value;
-    if (resolvedKey !== cacheKey) {
-      const resolvedStaleEntry = await readPersistentGeoCacheEntry(resolvedKey);
-      if (resolvedStaleEntry?.value) return { ...resolvedStaleEntry.value, address: normalized, resolvedAddress };
-    }
-    throw error;
-  }
-  if (geo.geoLatitudeMicro == null || geo.geoLongitudeMicro == null) {
-    if (staleEntry?.value) return staleEntry.value;
-    setAddressGeoCache(cacheKey, { freshUntil: Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS, expiresAt: Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS, value: null });
+    setAddressGeoCache(key, { freshUntil: until, expiresAt: until, value: null, failure });
     return null;
-  }
-  const value = {
-    address: normalized,
-    resolvedAddress,
-    ...geo,
-  };
-  setAddressGeoCache(cacheKey, { freshUntil: Date.now() + ADDRESS_GEO_FRESH_MS, expiresAt: Date.now() + ADDRESS_GEO_STALE_MS, value });
-  await writePersistentGeoCache(cacheKey, value);
-  if (resolvedKey !== cacheKey) {
-    await writePersistentGeoCache(resolvedKey, { ...value, address: resolvedAddress });
-  }
-  return value;
-}
-
-async function refreshHostGeo(host: any, force = false) {
-  const hostId = Number(host?.id) || 0;
-  if (!hostId || refreshingHostIds.has(hostId) || refreshingHostIds.size >= maxConcurrentGeo) return;
-  if (!force && (!isRefreshDue(host) || (refreshAfter.get(hostId) ?? 0) > Date.now())) return;
-  refreshAfter.delete(hostId);
-  refreshAfter.set(hostId, Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS);
-  if (refreshAfter.size > 4096) refreshAfter.delete(refreshAfter.keys().next().value!);
-
-  refreshingHostIds.add(hostId);
-  try {
-    const address = pickLookupAddress(host);
-    if (!address) {
-      return;
-    }
-    const geo = await lookupAddressGeo(address, force);
-    if (!geo) return;
-    await db.updateHost(hostId, {
-      geoCountryCode: geo.geoCountryCode,
-      geoCountryName: geo.geoCountryName,
-      geoRegion: geo.geoRegion,
-      geoEmoji: geo.geoEmoji,
-      geoLatitudeMicro: geo.geoLatitudeMicro,
-      geoLongitudeMicro: geo.geoLongitudeMicro,
-      geoUpdatedAt: geo.geoUpdatedAt,
-    } as any);
-  } catch (error: any) {
-    console.warn(`[HostGeo] refresh failed host=${hostId}:`, error?.message || error);
-  } finally {
-    refreshingHostIds.delete(hostId);
   }
 }
 
 export async function lookupAddressGeo(address: string, force = false): Promise<AddressGeoLookupResult | null> {
   const normalized = normalizeLookupAddress(address);
-  if (!normalized) return null;
-  const cacheKey = normalized.toLowerCase();
-  const cached = addressGeoCache.get(cacheKey);
+  if (!normalized || normalized.length > 253 || net.isIPv6(normalized)) return null;
+  const key = normalized.toLowerCase();
+  const cached = addressGeoCache.get(key);
   if (!force && cached && cached.expiresAt > Date.now() && cached.freshUntil > Date.now()) return cached.value;
-  if (cached?.value && cached.expiresAt > Date.now() && geoRateLimitedUntil > Date.now()) return cached.value;
-  const inflight = addressGeoInflight.get(cacheKey);
+  const inflight = addressGeoInflight.get(key);
   if (inflight) return inflight;
-
   if (addressGeoInflight.size >= maxConcurrentGeo) return cached?.value ?? null;
-  const promise = lookupAddressGeoUncached(normalized, cacheKey, force)
-    .catch((error: any) => {
-      const fallback = addressGeoCache.get(cacheKey);
-      if (fallback?.value && fallback.expiresAt > Date.now()) return fallback.value;
-      setAddressGeoCache(cacheKey, { freshUntil: Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS, expiresAt: Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS, value: null });
-      console.warn("[HostGeo] localization failed", error?.code ?? error?.name ?? "lookup");
-      return null;
-    })
-    .finally(() => {
-      addressGeoInflight.delete(cacheKey);
-    });
-  addressGeoInflight.set(cacheKey, promise);
+  const promise = lookupAddressGeoUncached(normalized, key, force)
+    .catch(() => cached?.value ?? null)
+    .finally(() => { addressGeoInflight.delete(key); });
+  addressGeoInflight.set(key, promise);
   return promise;
 }
 
+export function clearGeoRefreshCache() {
+  refreshAfter.clear();
+  addressGeoCache.clear();
+}
+
+export async function editHostGeo(host: { id: number }, input: HostGeoEdit) {
+  if (input.mode === "manual") {
+    await db.updateHost(host.id, {
+      geoCountryCode: input.country, geoCountryName: new Intl.DisplayNames(["zh-CN"], { type: "region" }).of(input.country) ?? input.country,
+      geoRegion: input.region || null, geoCity: input.city || null, geoEmoji: countryCodeToEmoji(input.country),
+      geoLatitudeMicro: Math.round(input.latitude * 1e6), geoLongitudeMicro: Math.round(input.longitude * 1e6),
+      geoSource: "manual", geoUpdatedAt: new Date(), geoProvider: null, geoFailure: null,
+    });
+  } else {
+    await db.updateHost(host.id, {
+      geoSource: null, geoUpdatedAt: null, geoProvider: null, geoFailure: null,
+      geoCountryCode: null, geoCountryName: null, geoRegion: null, geoCity: null,
+      geoEmoji: null, geoLatitudeMicro: null, geoLongitudeMicro: null,
+    });
+    refreshAfter.delete(host.id);
+    const current = await db.getHostById(host.id);
+    if (current) void refreshHostGeo(current);
+  }
+}
+
+export async function refreshHostGeo(host: any, force = false, days = 7) {
+  const hostId = Number(host?.id) || 0;
+  if (!hostId || host.geoSource === "manual" || refreshingHostIds.has(hostId) || refreshingHostIds.size >= maxConcurrentGeo) return;
+  const address = pickLookupAddress(host);
+  const previous = refreshAfter.get(hostId);
+  if (!address || (!force && (!isRefreshDue(host, days) || (previous?.key === address && previous.until > Date.now())))) return;
+  refreshAfter.delete(hostId);
+  refreshAfter.set(hostId, { key: address, until: Date.now() + ADDRESS_GEO_NEGATIVE_CACHE_MS });
+  if (refreshAfter.size > 4096) refreshAfter.delete(refreshAfter.keys().next().value!);
+  refreshingHostIds.add(hostId);
+  try {
+    const geo = await lookupAddressGeo(address, force);
+    const conn = await db.getDb();
+    if (!conn) return;
+    const patch = geo ? {
+      geoCountryCode: geo.geoCountryCode, geoCountryName: geo.geoCountryName, geoRegion: geo.geoRegion, geoCity: geo.geoCity,
+      geoEmoji: geo.geoEmoji, geoLatitudeMicro: geo.geoLatitudeMicro, geoLongitudeMicro: geo.geoLongitudeMicro,
+      geoUpdatedAt: geo.geoUpdatedAt, geoSource: geo.geoSource, geoProvider: geo.geoProvider, geoFailure: geo.geoFailure,
+    } : { geoFailure: addressGeoCache.get(address.toLowerCase())?.failure ?? "failed" };
+    // Reject late responses after a concurrent IP change or a manual correction.
+    await conn.update(hosts).set(patch).where(and(
+      eq(hosts.id, hostId), sql`COALESCE(${hosts.geoSource}, '') <> 'manual'`,
+      ...(["ipv4", "ip", "entryIp", "clientEntryAddresses"] as const).map(field =>
+        sql`COALESCE(${hosts[field]}, '') = ${host[field] ?? ""}`),
+    ));
+  } catch {
+    console.warn(`[HostGeo] refresh failed host=${hostId}`);
+  } finally {
+    refreshingHostIds.delete(hostId);
+  }
+}
+
 export function scheduleHostGeoRefresh(hostRows: any[]) {
-  void db.getSetting("hostGeoEnabled").then(setting => {
-    if (!hostGeoEnabled(setting)) return;
+  void db.getSettings(["hostGeoEnabled", "hostGeoCacheDays"]).then(settings => {
+    if (!hostGeoEnabled(settings.hostGeoEnabled)) return;
     for (const host of hostRows) {
       if (refreshingHostIds.size >= maxConcurrentGeo) break;
-      void refreshHostGeo(host);
+      void refreshHostGeo(host, false, geoCacheDays(settings.hostGeoCacheDays));
     }
   }).catch(() => {});
 }

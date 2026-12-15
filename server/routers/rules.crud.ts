@@ -5,7 +5,7 @@ import { protectedProcedure, router } from "../_core/trpc";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { assertNoDirectSelfForwardLoop } from "../directForwardLoop";
-import { clientEntryIPv4 } from "../../shared/clientEntryAddresses";
+import { clientEntryAddressSchema, clientEntryIPv4 } from "../../shared/clientEntryAddresses";
 import { ruleLimitInputShape, ruleLimitPatch, hasRuleLimitInput, validateRuleLimitInput, validateRuleRateLimitTargets } from "./ruleLimitInput";
 import { assertRuleWritable, isAdminManagedRule } from "../../shared/ruleLimits";
 import { reconcileRuleLimits } from "../ruleLimits";
@@ -1024,6 +1024,7 @@ export const crudRulesRouter = router({
       userId: z.number().int().positive().optional(),
       personalGroupIds: personalRuleGroupIdsSchema.optional(),
       hostId: z.number().optional(),
+      clientEntryAddress: clientEntryAddressSchema.nullable().optional(),
       name: z.string().min(1).max(128),
       forwardType: forwardTypeSchema.default("gost"),
       protocol: z.enum(["tcp", "udp", "both"]).default("both"),
@@ -1189,6 +1190,7 @@ export const crudRulesRouter = router({
           personalGroupIds: input.personalGroupIds,
           hostId,
           name: input.name,
+          clientEntryAddress: input.clientEntryAddress,
           forwardType,
           protocol: input.protocol,
           gostMode: "direct",
@@ -1256,6 +1258,7 @@ export const crudRulesRouter = router({
       id: z.number(),
       personalGroupIds: personalRuleGroupIdsSchema.optional(),
       hostId: z.number().optional(),
+      clientEntryAddress: clientEntryAddressSchema.nullable().optional(),
       name: z.string().min(1).max(128).optional(),
       forwardType: forwardTypeSchema.optional(),
       protocol: z.enum(["tcp", "udp", "both"]).optional(),
@@ -1577,6 +1580,7 @@ export const crudRulesRouter = router({
             personalGroupIds: input.personalGroupIds,
             ...ruleLimitPatch(input),
             name: input.name ?? (rule as any).name,
+            clientEntryAddress: input.clientEntryAddress,
             hostId: nextHostId,
             forwardType: nextForwardType,
             protocol: nextProtocol,
@@ -1849,6 +1853,7 @@ export const crudRulesRouter = router({
         }
         const data: any = {
           name: input.name ?? (rule as any).name,
+          clientEntryAddress: input.clientEntryAddress,
           personalGroupIds: input.personalGroupIds,
           ...ruleLimitPatch(input),
           hostId,

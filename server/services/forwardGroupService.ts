@@ -1,7 +1,7 @@
 import { disabledProtocolError, getForwardProtocolSettings } from "../forwardProtocolSettings";
 import * as db from "../db";
 import { notificationSettings } from "../notificationSettings";
-import { getDdnsSettings } from "../ddns";
+import { ddnsProviderReady, getDdnsSettings } from "../ddns";
 import { type ForwardGroupRecordType } from "../../shared/forwardGroupDdns";
 import { appendPanelLog } from "../_core/panelLogger";
 import { pushAgentRefresh } from "../agentEvents";
@@ -47,6 +47,7 @@ export type ForwardGroupInput = {
   failoverStrategy?: "fallback" | "round_robin" | "random" | "ip_hash";
   failoverTargets?: Array<{ targetIp?: string; targetPort?: number }>;
   domain?: string | null;
+  clientEntryAddress?: string | null;
   recordType?: ForwardGroupRecordType;
   failoverSeconds: number;
   recoverSeconds: number;
@@ -144,8 +145,8 @@ async function assertEntryGroupReference(entryGroupId: number | null, userId?: n
 async function assertDdnsServiceConfiguredForEntryGroup(ddnsAutoResolveEnabled: boolean) {
   if (!ddnsAutoResolveEnabled) return;
   const settings = await getDdnsSettings();
-  if (!settings.enabled || settings.provider === "disabled") {
-    throw new Error("入口组已开启自动解析，请先在系统设置中配置并启用 DDNS 服务商");
+  if (!ddnsProviderReady(settings)) {
+    throw new Error("开启自动解析前，请先在系统设置中配置授权并启用 DDNS 服务商");
   }
 }
 
@@ -157,7 +158,7 @@ async function assertTelegramSwitchNotifyReady(enabled: boolean) {
   }
 }
 
-async function normalizeForwardGroupInput(input: ForwardGroupInput, userId?: number, previousTool?: ForwardGroupInput["forwardType"]) {
+async function normalizeForwardGroupInput(input: ForwardGroupInput, userId?: number, previous?: ForwardGroupInput) {
   const rawMode = input.groupMode;
   const groupMode: ForwardGroupMode = rawMode === "port" || rawMode === "chain" || rawMode === "entry" || rawMode === "exit" ? rawMode : "failover";
   const isCollectionGroup = groupMode === "entry" || groupMode === "exit";
@@ -166,8 +167,24 @@ async function normalizeForwardGroupInput(input: ForwardGroupInput, userId?: num
   const entryGroup = await assertEntryGroupReference(entryGroupId, userId, input.isEnabled !== false);
   const domain = groupMode === "entry" || groupMode === "failover" ? input.domain?.trim() || null : null;
   if (groupMode === "entry" && !domain) throw new Error("入口组需要指定入口域名");
-  const ddnsAutoResolveEnabled = groupMode === "entry" ? input.ddnsAutoResolveEnabled !== false : true;
-  if (groupMode === "entry") await assertDdnsServiceConfiguredForEntryGroup(ddnsAutoResolveEnabled);
+  const inheritsDns = previous?.groupMode === groupMode;
+  const dnsGroup = groupMode === "entry" || groupMode === "failover";
+  // Never inherit consent when changing group type. A missing flag on an
+  // edit or a batch patch preserves the existing setting on the same group.
+  const ddnsAutoResolveEnabled = dnsGroup
+    ? input.ddnsAutoResolveEnabled ?? (inheritsDns && previous.ddnsAutoResolveEnabled === true)
+    : inheritsDns && previous.ddnsAutoResolveEnabled === true;
+  const recordType = groupMode === "chain" || groupMode === "exit" ? "A"
+    : input.recordType ?? (inheritsDns ? previous.recordType : undefined) ?? "A";
+  if (dnsGroup && recordType !== "A" && (!inheritsDns || recordType !== previous.recordType
+    || (ddnsAutoResolveEnabled && !previous.ddnsAutoResolveEnabled))) {
+    throw new Error("自动解析仅支持 IPv4 A 记录");
+  }
+  if (dnsGroup && ddnsAutoResolveEnabled && (!inheritsDns || !previous.ddnsAutoResolveEnabled
+    || domain !== previous.domain || recordType !== previous.recordType)) {
+    if (!domain) throw new Error("开启自动解析需要填写域名");
+    await assertDdnsServiceConfiguredForEntryGroup(true);
+  }
   // Materialize independent member identities on the resource. This keeps
   // existing authorization, traffic and Agent rule identities unchanged.
   const memberInput = groupMode === "port" && entryGroup
@@ -186,14 +203,13 @@ async function normalizeForwardGroupInput(input: ForwardGroupInput, userId?: num
     : null;
   const telegramSwitchNotifyEnabled = (groupMode === "failover" || groupMode === "entry") && !!input.telegramSwitchNotifyEnabled;
   await assertTelegramSwitchNotifyReady(telegramSwitchNotifyEnabled);
-  const recordType = groupMode === "chain" || groupMode === "exit" ? "A" : input.recordType || "A";
   await db.validateForwardGroupRecordMembers({ groupMode, groupType, recordType }, members as any);
   const runtimeConfigSupported = groupMode === "port" || groupMode === "chain" || groupMode === "failover";
   const protocol = runtimeConfigSupported ? normalizeForwardRuleProtocol(input.protocol, "both") : "both";
   const runtimeTcpOptionsSupported = runtimeConfigSupported && protocol !== "udp";
   const forwardType = runtimeConfigSupported ? (input.forwardType || (groupMode === "port" ? "gost" : "iptables")) : groupType === "tunnel" ? "gost" : "iptables";
   if (groupMode === "port") {
-    if (forwardType !== previousTool && (await getForwardProtocolSettings())[forwardType] === false) {
+    if (forwardType !== previous?.forwardType && (await getForwardProtocolSettings())[forwardType] === false) {
       throw new Error(disabledProtocolError(forwardType));
     }
     if ((input.proxyProtocolReceive || input.proxyProtocolSend) && !portForwardSupportsProxyProtocol(forwardType, protocol)) {
@@ -211,6 +227,7 @@ async function normalizeForwardGroupInput(input: ForwardGroupInput, userId?: num
   const runtimeProxyProtocolSupported = runtimeTcpOptionsSupported && portForwardSupportsProxyProtocol(forwardType, protocol);
   const commonData = {
     name: input.name,
+    clientEntryAddress: input.clientEntryAddress,
     remark: isCollectionGroup ? null : input.remark?.trim() || null,
     groupMode,
     exitStrategy: groupMode === "exit" ? normalizeExitGroupStrategy(input.exitStrategy) : "round_robin",
@@ -286,7 +303,7 @@ export async function updateForwardGroupFromInput(id: number, input: ForwardGrou
     }
   };
   await assertPortRuntimeChangeAllowed();
-  const normalized = await normalizeForwardGroupInput({ ...input, groupMode: requestedMode, forwardType: requestedTool }, Number(existing.userId), existing.forwardType);
+  const normalized = await normalizeForwardGroupInput({ ...input, groupMode: requestedMode, forwardType: requestedTool }, Number(existing.userId), existing);
   const desiredEnabled = !!normalized.data.isEnabled;
   const enabledChanged = !!existing.isEnabled !== desiredEnabled;
   if (enabledChanged && !desiredEnabled && existing.groupMode === "port") {
@@ -296,6 +313,14 @@ export async function updateForwardGroupFromInput(id: number, input: ForwardGrou
     !== memberPrioritySignature(normalized.members as ForwardGroupMemberRequest[]);
   const membersChanged = memberRuntimeSignature((existing?.members || []) as ForwardGroupMemberRequest[])
     !== memberRuntimeSignature(normalized.members as ForwardGroupMemberRequest[]);
+  const displayOnly = input.clientEntryAddress !== undefined
+    && !membersChanged && !memberPriorityChanged && !enabledChanged
+    && Object.entries(normalized.data).every(([key, value]) =>
+      key === "clientEntryAddress" || value === undefined || (value ?? null) === (existing[key] ?? null));
+  if (displayOnly) {
+    await db.updateForwardGroup(id, { clientEntryAddress: input.clientEntryAddress }, { skipSync: true });
+    return db.getForwardGroupById(id);
+  }
   const rateLimitChanged = Number(existing?.rateLimitMbps || 0) !== Number(normalized.data.rateLimitMbps || 0);
   const previousHostIds = ((existing?.members || []) as ForwardGroupMemberRequest[])
     .filter((member) => member.memberType === "host")

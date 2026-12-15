@@ -14,7 +14,7 @@ import {
 } from "../../drizzle/schema";
 import { pushAgentRefresh } from "../agentEvents";
 import { appendPanelLog } from "../_core/panelLogger";
-import { getDdnsSettings } from "../ddns";
+import { ddnsProviderReady, getDdnsSettings } from "../ddns";
 import { updateForwardGroupDdnsRecordValues } from "../forwardGroupDdns";
 import { forwardGroupDdnsHostValue, forwardGroupDdnsRecordSets, normalizeForwardGroupRecordType, splitForwardGroupDdnsValues, type ForwardGroupRecordType } from "../../shared/forwardGroupDdns";
 import { afterDatabaseCommit, afterDatabaseTransactionSettled, executeRaw, getDb, insertAndGetId, isDatabaseTransactionActive, nowDate, queryRaw, withDatabaseTransaction } from "../dbRuntime";
@@ -2528,6 +2528,7 @@ export function filterForwardGroupFieldsForUse(
     entryGroupId: group.entryGroupId ?? null,
     forwardType: group.forwardType,
     domain: group.domain,
+    clientEntryAddress: (group.members || []).some((member: any) => memberHostVisible(group, member)) ? group.clientEntryAddress ?? null : null,
     recordType: group.recordType,
     trafficMultiplier: group.trafficMultiplier,
     failoverSeconds: group.failoverSeconds,
@@ -2535,7 +2536,7 @@ export function filterForwardGroupFieldsForUse(
     chinaHealthCheckEnabled: dbBool(group.chinaHealthCheckEnabled),
     chinaHealthCheckTarget: group.chinaHealthCheckTarget || null,
     telegramSwitchNotifyEnabled: !!group.telegramSwitchNotifyEnabled,
-    ddnsAutoResolveEnabled: group.ddnsAutoResolveEnabled !== false,
+    ddnsAutoResolveEnabled: dbBool(group.ddnsAutoResolveEnabled),
     autoFailback: group.autoFailback,
     isEnabled: dbBool(group.isEnabled, true),
     lastStatus: group.lastStatus,
@@ -2576,6 +2577,7 @@ export function filterForwardGroupFieldsForUse(
             ipv4: member.host.ipv4,
             ipv6: member.host.ipv6,
             entryIp: member.host.entryIp,
+            clientEntryAddresses: member.host.clientEntryAddresses,
             tunnelEntryIp: member.host.tunnelEntryIp,
             ddnsEnabled: member.host.ddnsEnabled,
             ddnsDomain: member.host.ddnsDomain,
@@ -3734,6 +3736,7 @@ export async function createForwardGroup(data: InsertForwardGroup, members: Forw
     : Math.max(0, Math.floor(Number((data as any).sortOrder) || 0));
   const id = await insertAndGetId("forward_groups", {
     ...data,
+    ddnsAutoResolveEnabled: data.ddnsAutoResolveEnabled === true,
     failoverRuntimeInheritanceEnabled: (data as any).failoverRuntimeInheritanceEnabled ?? true,
     groupMode,
     sortOrder,
@@ -4324,7 +4327,7 @@ async function preserveForwardGroupDdns(
   const db = await getDb();
   const groupId = Number(group.id);
   const domain = String(group.domain || "").trim();
-  const recordType = normalizeForwardGroupRecordType(group.recordType);
+  const recordType = group.recordType === "BOTH" ? "A" : normalizeForwardGroupRecordType(group.recordType);
   const stillCurrent = async () => {
     if (await forwardGroupDdnsSelectionStillCurrent(group)) return true;
     scheduleForwardGroupFailover([groupId]);
@@ -4346,7 +4349,7 @@ async function preserveForwardGroupDdns(
     }
     const retainedValues = String(group.lastDdnsValue || "").split(",").map((value) => value.trim()).filter((value) => value && allowedValues.has(value));
     if (!(await stillCurrent())) return;
-    if (ddnsSettings.enabled && ddnsSettings.provider !== "disabled" && group.ddnsAutoResolveEnabled !== false) {
+    if (ddnsSettings.enabled && ddnsSettings.provider !== "disabled" && dbBool(group.ddnsAutoResolveEnabled)) {
       await updateForwardGroupDdnsRecordValues({ groupId, domain, recordType, values: retainedValues, ttl: Number(ddnsSettings.ttl || 600) });
     }
     if (!(await stillCurrent())) return;
@@ -4377,7 +4380,7 @@ async function preserveForwardGroupDdns(
   if (!retainedValue) {
     // No current member owns the old address. Keeping it at the provider would
     // leave a retired host serving the group's domain indefinitely.
-    if (group.ddnsAutoResolveEnabled !== false && String(group.lastDdnsValue || "").trim()) {
+    if (dbBool(group.ddnsAutoResolveEnabled) && String(group.lastDdnsValue || "").trim()) {
       await updateForwardGroupDdnsRecordValues({groupId,domain,recordType,values:[],ttl:Number(ddnsSettings.ttl || 600)});
       if (!(await stillCurrent())) return;
     }
@@ -4385,7 +4388,7 @@ async function preserveForwardGroupDdns(
       activeMemberId: null,
       lastDdnsValue: null,
       lastStatus: "down",
-      lastMessage: group.ddnsAutoResolveEnabled === false
+      lastMessage: !dbBool(group.ddnsAutoResolveEnabled)
         ? `${reason}；当前成员没有可用地址，自动解析已关闭`
         : `${reason}；当前成员没有可用地址，已清理失效解析`,
     });
@@ -4436,7 +4439,7 @@ async function preserveForwardGroupDdns(
 async function syncEntryGroupDdns(group: any, ddnsSettings: any, options: ForwardGroupFailoverOptions = {}) {
   const db = await getDb();
   const members = sortedMembers(group, true) as any[];
-  const recordType = normalizeForwardGroupRecordType(group.recordType);
+  const recordType = group.recordType === "BOTH" ? "A" : normalizeForwardGroupRecordType(group.recordType);
   const forceSync = !!options.forceSync;
   const previousValue = String(group.lastDdnsValue || "").trim();
   const previousValues = new Set(previousValue.split(",").map((value) => value.trim()).filter(Boolean));
@@ -4657,7 +4660,7 @@ async function syncEntryGroupDdns(group: any, ddnsSettings: any, options: Forwar
   if (values.length === 0) {
     const requirement = recordTypeRequirementLabel(recordType);
     const reason = excluded.length > 0 ? `入口组没有健康的${requirement}` : `入口组没有可用${requirement}`;
-    if (group.ddnsAutoResolveEnabled === false) {
+    if (!dbBool(group.ddnsAutoResolveEnabled)) {
       await updateForwardGroupRuntimeIfChanged(db, group, {
         activeMemberId: null,
         lastStatus: "down",
@@ -4669,7 +4672,7 @@ async function syncEntryGroupDdns(group: any, ddnsSettings: any, options: Forwar
     return;
   }
 
-  if (group.ddnsAutoResolveEnabled === false) {
+  if (!dbBool(group.ddnsAutoResolveEnabled)) {
     const changed = await updateForwardGroupRuntimeIfChanged(db, group, {
       activeMemberId,
       lastDdnsValue: joined,
@@ -4684,7 +4687,7 @@ async function syncEntryGroupDdns(group: any, ddnsSettings: any, options: Forwar
       activeMemberId,
       lastDdnsValue: joined,
       lastStatus: "healthy",
-      lastMessage: `系统 DDNS 未启用；建议入口 ${values.join(", ")}${excludedSuffix}`,
+      lastMessage: `自动解析未启用或未获授权；建议入口 ${values.join(", ")}${excludedSuffix}`,
     });
     if (changed) await insertForwardGroupEvent(group.id, null, "ddns-skip", `入口组 DDNS 未启用；domain=${String(group.domain || "-")} values=${joined}${excludedSuffix}`);
     return;
@@ -4787,7 +4790,7 @@ async function syncSingleForwardGroupDdns(
   } = {},
 ) {
   const db = await getDb();
-  const recordType = normalizeForwardGroupRecordType(group.recordType);
+  const recordType = group.recordType === "BOTH" ? "A" : normalizeForwardGroupRecordType(group.recordType);
   const detail = describeDdnsTarget(group, value, ddnsSettings.provider);
   const memberId = Number(member?.id || 0) || null;
   const forceSync = !!options.forceSync;
@@ -4804,7 +4807,7 @@ async function syncSingleForwardGroupDdns(
       activeMemberId: memberId,
       lastDdnsValue: value,
       lastStatus: "healthy",
-      lastMessage: `系统 DDNS 未启用；建议入口 ${value}`,
+      lastMessage: `自动解析未启用或未获授权；建议入口 ${value}`,
     });
     if (changed) await insertForwardGroupEvent(group.id, memberId, "ddns-skip", `系统 DDNS 未启用，解析记录未更新；${detail}`);
     return;
@@ -4889,12 +4892,18 @@ async function runForwardGroupFailoverForGroups(
   context?: ForwardGroupFailoverContext,
 ) {
   const db = await getDb();
-  const ddnsSettings = context?.ddnsSettings ?? await getDdnsSettings();
+  const providerSettings = context?.ddnsSettings ?? await getDdnsSettings();
   const hostById = context?.hostById ?? new Map((await getHosts() as any[]).map((host: any) => [Number(host.id), host]));
   for (const group of groups as any[]) {
     if (!dbBool(group?.isEnabled)) continue;
     const mode = groupModeOf(group);
     if (mode === "chain" || mode === "port") continue;
+    // All reconciliation paths, including forced failover and quota cleanup,
+    // must obey the same per-resource opt-in as normal entry synchronization.
+    const dnsAllowed = dbBool(group.ddnsAutoResolveEnabled) && ["A", "BOTH"].includes(group.recordType)
+      && ddnsProviderReady(providerSettings);
+    if (!dnsAllowed) exactDdnsReconciledGroups.delete(Number(group.id));
+    const ddnsSettings = dnsAllowed ? providerSettings : { ...providerSettings, enabled: false };
     if (mode === "entry") {
       await syncEntryGroupDdns(group, ddnsSettings, options);
       continue;
@@ -4903,7 +4912,7 @@ async function runForwardGroupFailoverForGroups(
       await markExitGroupReady(group);
       continue;
     }
-    const recordType = normalizeForwardGroupRecordType(group.recordType);
+    const recordType = group.recordType === "BOTH" ? "A" : normalizeForwardGroupRecordType(group.recordType);
     const members = [...(group.members || [])].sort((a, b) => Number(a.priority) - Number(b.priority));
     if (members.length === 0) continue;
     const chinaHealthExpiryAt = nextForwardGroupChinaHealthExpiryAt({

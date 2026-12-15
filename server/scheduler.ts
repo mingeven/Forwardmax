@@ -5,6 +5,7 @@ import { reconcileRuleLimits } from "./ruleLimits";
 import { appendPanelLog } from "./_core/panelLogger";
 import { parseSelfTestMeta } from "./agentRouteUtils";
 import { runProxyConnectivityChecks, runProxyDomainMaintenance } from "./httpsProxyService";
+import { sweepHostQuotas } from "./repositories/hostQuotaRepository";
 import { runHostEmailReminders } from "./hostEmailReminders";
 import { runEmailReminderSweep } from "./emailReminders";
 import { sendUserNotification, notificationRecipientId } from "./notifications";
@@ -667,6 +668,7 @@ export function startScheduler() {
   });
   const proxyConnectivity = createNonOverlappingScheduledTask("HTTPS proxy connectivity", runProxyConnectivityChecks);
   const proxyDomainMaintenance = createNonOverlappingScheduledTask("HTTPS proxy DNS maintenance", runProxyDomainMaintenance);
+  const hostQuotaSweep = createNonOverlappingScheduledTask("host quotas", () => sweepHostQuotas());
   const hostEmailSweep = createNonOverlappingScheduledTask("host operations mail", runHostEmailReminders);
   const operationsDailyReport = createNonOverlappingScheduledTask("operations daily report", runOperationsDailyReport, { slowTaskMs: 15_000 });
 
@@ -714,6 +716,7 @@ export function startScheduler() {
   repeatAfter(operationsDailyReport, 60_000, 40_000);
   repeatAfter(proxyConnectivity, 30_000, 41_000);
   repeatAfter(proxyDomainMaintenance, 30_000, 37_000);
+  repeatAfter(hostQuotaSweep, 30_000, 27_000);
   repeatAfter(hostEmailSweep, 5 * 60_000, 45_000);
   repeatAfter(reminderSweep, 6 * 60 * 60 * 1000, 30_000);
   // Remote version/announcement checks are visit-triggered, not scheduled.

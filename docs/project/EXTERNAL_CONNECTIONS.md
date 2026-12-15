@@ -9,6 +9,7 @@
 | 发布及受控安装 → `github.com`、`release-assets.githubusercontent.com`、`ghcr.io` | 显式拉取或构建 | 公开版本、镜像摘要、软件包或仓库元数据 | 可从已校验的本地缓存或用户自有镜像部署。Agent 基础安装优先使用面板的本地资产。 |
 | 校时 → 管理员提供的 HTTPS 源 | `FORWARDX_PANEL_TIME_SYNC` 显式启用并配置 `FORWARDX_PANEL_TIME_SOURCES` | HTTPS 时间探测，目的服务会看到请求来源 | 默认关闭，部署时维护宿主机时间。 |
 | 地理补全 → `ipapi.co` | 管理员启用系统设置中的 IP 地理定位；未设过时兼容 `FORWARDMAX_EXTERNAL_GEO=1` | 主机、规则目标和运营商入口的公网 IPv4 | 默认关闭。关闭停止新查询，原有本地地理缓存仍可查看。域名在主控先解析为 IPv4；日志不输出原地址。 |
+| 备用地理定位 → `ipinfo.io` | 管理员在 IP 地理定位开启备用来源，主查询不可用时 | 公网 IPv4 和该服务的可选 API 密钥。密钥通过授权头提交 | 默认关闭。各来源单独限流冷却，禁止重定向，IPv4 HTTPS。关闭总开关停止新查询，仍显示保留的缓存。 |
 | 开发者公告 → `raw.githubusercontent.com/mingeven/Forwardmax` | `FORWARDMAX_DEVELOPER_FEED=1` 且后台读取消息 | 公开公告文件请求 | 默认关闭。面板运营者可继续发布本地公告。 |
 | DNS、DDNS、ACME | 解析配置域名、签发 HTTPS、启用 DDNS | 查询域名、验证请求、DDNS 凭据和更新 IP | 使用系统或代理配置。面板证书由现有 Caddy 管理，DNS 服务商由运营者配置。 |
 | 主控 → 已配置的 Cloudflare API（旧规则退役） | 管理员归档带平台域名的旧 HY2 资源 | 既有 DNS 授权、记录 ID、域名、IPv4 及归属标识 | 只处理已确认归属的旧 A 记录。手工 DNS 和 HTTPS 代理的记录保留。 |

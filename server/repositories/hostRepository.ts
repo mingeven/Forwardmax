@@ -438,6 +438,10 @@ function compactHostOption(host: any) {
     geoCountryCode: host?.geoCountryCode,
     geoCountryName: host?.geoCountryName,
     geoRegion: host?.geoRegion,
+    geoCity: host?.geoCity,
+    geoSource: host?.geoSource,
+    geoProvider: host?.geoProvider,
+    geoFailure: host?.geoFailure,
     geoEmoji: host?.geoEmoji,
     geoLatitudeMicro: host?.geoLatitudeMicro,
     geoLongitudeMicro: host?.geoLongitudeMicro,
@@ -501,6 +505,10 @@ export async function getHostOptions(ownerUserId?: number, allowedHostIds?: numb
         geoCountryCode: hosts.geoCountryCode,
         geoCountryName: hosts.geoCountryName,
         geoRegion: hosts.geoRegion,
+        geoCity: hosts.geoCity,
+        geoSource: hosts.geoSource,
+        geoProvider: hosts.geoProvider,
+        geoFailure: hosts.geoFailure,
         geoEmoji: hosts.geoEmoji,
         geoLatitudeMicro: hosts.geoLatitudeMicro,
         geoLongitudeMicro: hosts.geoLongitudeMicro,
@@ -584,12 +592,26 @@ export async function createHost(host: InsertHost) {
   return id;
 }
 
+function protectManualLocation(data: Partial<InsertHost>) {
+  // Host edits, agent registration and heartbeats all clear expired automatic
+  // coordinates. Check the current row in SQL, even when their snapshot is old.
+  const patch = data;
+  if (data.geoUpdatedAt === null && data.geoSource === undefined) {
+    for (const key of ["geoCountryCode", "geoCountryName", "geoRegion", "geoCity", "geoEmoji", "geoLatitudeMicro",
+      "geoLongitudeMicro", "geoUpdatedAt", "geoProvider", "geoFailure", "geoSource"] as const) {
+      Object.assign(patch, { [key]: sql`CASE WHEN ${hosts.geoSource} = 'manual' THEN ${hosts[key]} ELSE NULL END` });
+    }
+  }
+  return patch;
+}
+
 export async function updateHost(id: number, data: Partial<InsertHost>) {
   const db = await getDb();
   if (!db) return;
   const audit = shouldAuditConfigPatch(data as any);
   const before = audit ? await getHostById(id).catch(() => undefined) : undefined;
-  await db.update(hosts).set({ ...data, updatedAt: nowDate() }).where(eq(hosts.id, id));
+  const patch = protectManualLocation({ ...data, updatedAt: nowDate() });
+  await db.update(hosts).set(patch).where(eq(hosts.id, id));
   if (["trafficLimit", "trafficMeasureMode", "trafficFailoverEnabled", "trafficFailoverThresholdPercent"].some((key) => Object.prototype.hasOwnProperty.call(data, key))) {
     const { reconcileHostTrafficPolicy } = await import("../hostTrafficPolicy");
     await reconcileHostTrafficPolicy(id);
@@ -680,6 +702,7 @@ export async function deleteHost(id: number) {
   await executeRaw(`DELETE FROM ${quoteIdentifier("operations_alert_state")} WHERE ${quoteIdentifier("hostId")} = ?`, [id]);
   hostAvailabilityRecorder.forget(id);
   await executeRaw(`DELETE FROM ${quoteIdentifier("host_availability_intervals")} WHERE ${quoteIdentifier("hostId")} = ?`, [id]);
+  await executeRaw(`DELETE FROM ${quoteIdentifier("host_quota_plans")} WHERE ${quoteIdentifier("hostId")}=?`, [id]);
   await db.delete(hostTrafficCounters).where(eq(hostTrafficCounters.hostId, id));
   await db.delete(trafficStats).where(eq(trafficStats.hostId, id));
   await db.delete(trafficStatBuckets).where(eq(trafficStatBuckets.hostId, id));
@@ -746,7 +769,7 @@ export async function updateHostHeartbeat(id: number, metrics?: Partial<InsertHo
   const db = await getDb();
   if (!db) return;
   const now = nowDate();
-  await db.update(hosts).set({ isOnline: true, lastHeartbeat: now, updatedAt: now, ...(metrics ?? {}) }).where(eq(hosts.id, id));
+  await db.update(hosts).set(protectManualLocation({ isOnline: true, lastHeartbeat: now, updatedAt: now, ...(metrics ?? {}) })).where(eq(hosts.id, id));
 }
 
 /**

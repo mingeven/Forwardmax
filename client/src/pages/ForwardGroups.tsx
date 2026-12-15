@@ -1,3 +1,5 @@
+import { ClientEntryField } from "@/components/rules/ClientEntryField";
+import { clientEntryAddressSchema } from "@shared/clientEntryAddresses";
 import LegacyForwardingCleanup from "@/components/LegacyForwardingCleanup";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { APP_VERSION } from "@shared/versions";
@@ -164,6 +166,7 @@ type GroupForm = {
   chinaHealthCheckTarget: string;
   telegramSwitchNotifyEnabled: boolean;
   ddnsAutoResolveEnabled: boolean;
+  clientEntryAddress?: string;
   autoFailback: boolean;
   isEnabled: boolean;
   members: MemberForm[];
@@ -196,7 +199,7 @@ const makeDefaultForm = (): GroupForm => ({
   chinaHealthCheckEnabled: false,
   chinaHealthCheckTarget: "",
   telegramSwitchNotifyEnabled: false,
-  ddnsAutoResolveEnabled: true,
+  ddnsAutoResolveEnabled: false,
   autoFailback: true,
   isEnabled: true,
   members: [],
@@ -1072,7 +1075,8 @@ export function ForwardGroupsContent({
       chinaHealthCheckEnabled: !!group.chinaHealthCheckEnabled,
       chinaHealthCheckTarget: group.chinaHealthCheckTarget || "",
       telegramSwitchNotifyEnabled: !!group.telegramSwitchNotifyEnabled,
-      ddnsAutoResolveEnabled: group.ddnsAutoResolveEnabled !== false,
+      ddnsAutoResolveEnabled: !!group.ddnsAutoResolveEnabled,
+      clientEntryAddress: group.clientEntryAddress || "",
       autoFailback: !!group.autoFailback,
       isEnabled: !!group.isEnabled,
       members: normalizedMembers,
@@ -1404,6 +1408,8 @@ export function ForwardGroupsContent({
   };
 
   const handleSubmit = () => {
+    const clientEntry = form.clientEntryAddress?.trim() || "";
+    if (clientEntry && !clientEntryAddressSchema.safeParse(clientEntry).success) return toast.error(translateText("请输入域名或 IPv4，不带协议和端口。"));
     const isPortMode = form.groupMode === "port";
     if (isPortMode && (editingId === null || form.forwardType !== groups.find(group => group.id === editingId)?.forwardType)
       && forwardProtocolSettings[form.forwardType] === false) {
@@ -1513,7 +1519,8 @@ export function ForwardGroupsContent({
       chinaHealthCheckEnabled: supportsChinaHealth && form.chinaHealthCheckEnabled,
       chinaHealthCheckTarget: supportsChinaHealth && form.chinaHealthCheckEnabled ? chinaHealthTarget || null : null,
       telegramSwitchNotifyEnabled: supportsSwitchNotify && form.telegramSwitchNotifyEnabled,
-      ddnsAutoResolveEnabled: isEntryGroup ? form.ddnsAutoResolveEnabled : true,
+      ddnsAutoResolveEnabled: form.ddnsAutoResolveEnabled,
+      clientEntryAddress: clientEntry || null,
       members: form.members.map((member, index) => ({
         memberType: member.memberType,
         hostId: member.hostId,
@@ -2274,6 +2281,12 @@ export function ForwardGroupsContent({
               </div>
             )}
 
+            {form.groupMode !== "exit" && <ClientEntryField
+              host={hosts?.find(host => Number(host.id) === Number(form.members[0]?.hostId))}
+              entryDomain={form.domain || groups.find(group => Number(group.id) === Number(form.entryGroupId))?.domain}
+              value={form.clientEntryAddress || ""}
+              onChange={clientEntryAddress => setForm(previous => ({ ...previous, clientEntryAddress }))} />}
+
             {(form.groupMode === "failover" || form.groupMode === "entry") && (
               <>
                 <div className={"grid gap-3 " + (form.groupMode === "entry" ? "md:grid-cols-[minmax(0,1fr)_160px_140px]" : "sm:grid-cols-[minmax(0,1fr)_160px]")}>
@@ -2287,20 +2300,20 @@ export function ForwardGroupsContent({
                       <SelectTrigger><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="A">IPv4 / A</SelectItem>
-                        <SelectItem value="AAAA">IPv6 / AAAA</SelectItem>
-                        <SelectItem value="BOTH">A + AAAA</SelectItem>
+                        {form.recordType === "AAAA" && <SelectItem value="AAAA" disabled>IPv6 / AAAA（旧配置）</SelectItem>}
+                        {form.recordType === "BOTH" && <SelectItem value="BOTH" disabled>A + AAAA（旧配置）</SelectItem>}
                         {form.recordType === "CNAME" && <SelectItem value="CNAME">{translateText("CNAME（旧配置）")}</SelectItem>}
                       </SelectContent>
                     </Select>
                   </div>
-                  {form.groupMode === "entry" && (
-                    <label className="flex h-10 items-center justify-between rounded-md border border-border/60 px-3 sm:self-end">
+                  <label className="flex h-10 items-center justify-between rounded-md border border-border/60 px-3 sm:self-end">
                       <span className="text-sm">{translateText("自动解析")}</span>
                       <Switch checked={form.ddnsAutoResolveEnabled} onCheckedChange={(ddnsAutoResolveEnabled) => setForm({ ...form, ddnsAutoResolveEnabled })} />
                     </label>
-                  )}
                 </div>
-
+                {form.ddnsAutoResolveEnabled && <p role="status" className="text-xs text-muted-foreground">
+                  {translateText("保存后允许维护此域名的 IPv4 A 记录。请先核对域名和 DNS 授权。")} {form.domain}
+                </p>}
                 {false && form.groupMode === "failover" && (
                   <div className="space-y-2">
                     <p className="text-xs text-muted-foreground">{translateText("单位：秒，范围 10-3600。")}</p>

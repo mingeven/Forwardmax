@@ -1,3 +1,4 @@
+import { clientEntryAddressSchema } from "../../shared/clientEntryAddresses";
 import { z } from "zod";
 import { adminProcedure, protectedProcedure, router } from "../_core/trpc";
 import * as db from "../db";
@@ -66,7 +67,7 @@ const baseSchema = z.object({
   failoverStrategy: failoverStrategySchema.optional(),
   failoverTargets: z.array(failoverTargetSchema).max(10).optional(),
   domain: z.string().max(255).nullable().optional(),
-  recordType: z.enum(["A", "AAAA", "BOTH", "CNAME"]).default("A"),
+  recordType: z.enum(["A", "AAAA", "BOTH", "CNAME"]).optional(),
   failoverSeconds: z.number().int().min(10).max(3600).default(60),
   recoverSeconds: z.number().int().min(10).max(3600).default(120),
   rateLimitMbps: z.number().int().min(0).max(1_000_000).optional().default(0),
@@ -74,7 +75,8 @@ const baseSchema = z.object({
   chinaHealthCheckEnabled: z.boolean().default(false),
   chinaHealthCheckTarget: z.string().max(253).nullable().optional(),
   telegramSwitchNotifyEnabled: z.boolean().default(false),
-  ddnsAutoResolveEnabled: z.boolean().default(true),
+  clientEntryAddress: clientEntryAddressSchema.nullable().optional(),
+  ddnsAutoResolveEnabled: z.boolean().optional(),
   autoFailback: z.boolean().default(true),
   isEnabled: z.boolean().default(true),
   members: z.array(memberSchema).max(MAX_FORWARD_GROUP_MEMBERS),

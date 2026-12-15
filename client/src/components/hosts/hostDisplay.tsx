@@ -137,10 +137,22 @@ export function hostPrimaryAddressText(host: any) {
 }
 
 export function hostRegionText(host: any) {
-  const parts = [host.geoCountryName || host.geoCountryCode, host.geoRegion]
+  const parts = [host.geoCountryName || host.geoCountryCode, host.geoRegion, host.geoCity]
     .map((value) => String(value || "").trim())
     .filter(Boolean);
   return parts.join(" / ");
+}
+
+const geoLabels: Record<string, string> = {
+  manual: "手动定位", auto: "自动定位", cached: "缓存定位", disabled: "未启用定位", private: "无可定位的公网 IPv4",
+  querying: "正在查询", waiting: "等待定位", failed: "定位查询失败", limited: "定位服务限流",
+  network: "定位服务不可达", empty: "定位服务无数据", format: "定位数据格式错误", auth: "定位服务认证失败",
+};
+
+export function hostGeoLabel(host: any) {
+  const state = host.geoStatus || host.geoSource || (host.geoLatitudeMicro != null ? "cached" : host.geoFailure);
+  const text = translateText(geoLabels[state] ?? "未知位置");
+  return state === "cached" && host.geoFailure ? [text, translateText(geoLabels[host.geoFailure] ?? "定位查询失败")].join(" · ") : text;
 }
 
 export function HostRegionBadge({ host, compact = false }: { host: any; compact?: boolean }) {
@@ -149,12 +161,8 @@ export function HostRegionBadge({ host, compact = false }: { host: any; compact?
   const fallbackCode = countryCode.toUpperCase();
   const regionText = hostRegionText(host);
   const hasGeo = !!(flagUrl || regionText);
-  const statuses: Record<string, string> = {
-    disabled: "未启用定位", private: "无可定位的公网 IPv4", querying: "正在查询",
-    waiting: "等待定位", failed: "定位查询失败", limited: "定位服务限流", located: "定位成功",
-  };
-  const status = translateText(statuses[host.geoStatus] ?? "暂无定位");
-  const title = host.geoStatus && host.geoStatus !== "located" ? status : hasGeo ? [fallbackCode, regionText].filter(Boolean).join(" ") : status;
+  const status = hostGeoLabel(host);
+  const title = [status, regionText, host.geoProvider].filter(Boolean).join(" · ");
   return (
     <span
       className={`inline-flex min-w-0 max-w-full shrink items-center gap-1 text-muted-foreground ${hasGeo ? "" : "opacity-70"} ${compact ? "text-[11px]" : "text-xs"}`}
@@ -177,7 +185,7 @@ export function HostRegionBadge({ host, compact = false }: { host: any; compact?
           <span className="hidden shrink-0 font-mono leading-none">{fallbackCode}</span>
         </>
       )}
-      <span className="min-w-0 truncate">{regionText || status}</span>
+      <span className="min-w-0 truncate">{hasGeo ? [status, regionText].filter(Boolean).join(" · ") : status}</span>
     </span>
   );
 }

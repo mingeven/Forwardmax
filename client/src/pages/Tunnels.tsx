@@ -1,3 +1,6 @@
+import { ClientEntryField } from "@/components/rules/ClientEntryField";
+import { clientEntryAddressSchema } from "@shared/clientEntryAddresses";
+import { TunnelExitReplacement } from "@/components/TunnelExitReplacement";
 import { t as translateText } from "@/i18n";
 import { LinkSpeedTestButton } from "@/components/LinkSpeedTest";
 import { useMotionEnabled } from "@/components/MotionPolicy";
@@ -146,6 +149,7 @@ function TunnelSectionTransition({
 }
 
 type TunnelForm = {
+  clientEntryAddress?: string;
   name: string;
   entryGroupId: number | null;
   entryHostId: number | null;
@@ -483,13 +487,14 @@ function hostGeoCoordinate(host: any) {
   if (host?.geoLatitudeMicro == null || host?.geoLongitudeMicro == null) return null;
   const lat = Number(host.geoLatitudeMicro) / 1_000_000;
   const lng = Number(host.geoLongitudeMicro) / 1_000_000;
+  if (!lat && !lng && host.geoSource !== "manual") return null;
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
   if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
   return { lat, lng };
 }
 
 function hostRegionText(host: any) {
-  return [host?.geoCountryName || host?.geoCountryCode, host?.geoRegion]
+  return [host?.geoCountryName || host?.geoCountryCode, host?.geoRegion, host?.geoCity]
     .map((value) => String(value || "").trim())
     .filter(Boolean)
     .join(" / ");
@@ -2775,6 +2780,7 @@ function TunnelsContent() {
     );
     const nextForm: TunnelForm = {
       name: tunnel.name,
+      clientEntryAddress: tunnel.clientEntryAddress || "",
       entryGroupId,
       entryHostId: tunnel.entryHostId,
       exitHostId: tunnel.exitHostId,
@@ -3204,6 +3210,7 @@ function TunnelsContent() {
       proxyProtocolVersion: proxyAnyEnabled ? submitForm.proxyProtocolVersion : 1,
       tcpFastOpen: transportTuningSupported && submitForm.tcpFastOpen,
       udpOverTcp: !reverse && transportTuningSupported && submitForm.udpOverTcp,
+      clientEntryAddress: submitForm.clientEntryAddress?.trim() || null,
       entryGroupId: submitForm.entryGroupId || null,
       exitGroupId: submitForm.exitGroupId || null,
       entryHostId,
@@ -3223,6 +3230,7 @@ function TunnelsContent() {
         : [],
       listenPortExplicit: !reverse && (editingId ? listenPortExplicit : true),
     };
+    if (payload.clientEntryAddress && !clientEntryAddressSchema.safeParse(payload.clientEntryAddress).success) return toast.error(translateText("请输入域名或 IPv4，不带协议和端口。"));
     if (editingId) updateMutation.mutate({ id: editingId, ...payload });
     else createMutation.mutate(payload);
   };
@@ -4121,6 +4129,7 @@ function TunnelsContent() {
               <Globe className="h-4 w-4" />
             </Button>}
           </div>
+          {user?.role === "admin" && activeSection === "tunnels" && <TunnelExitReplacement hosts={hosts || []} />}
           <Button
             className="gap-2"
             disabled={!canCreateActive}
@@ -4696,6 +4705,9 @@ function TunnelsContent() {
                       <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={translateText("例如: 华东-香港隧道")} />
                     </div>
                     <div className="space-y-2">
+                      <ClientEntryField host={hosts?.find(host => Number(host.id) === Number(form.entryHostId))}
+                        entryDomain={entryGroups.find(group => Number(group.id) === Number(form.entryGroupId))?.domain}
+                        value={form.clientEntryAddress || ""} onChange={clientEntryAddress => setForm(previous => ({ ...previous, clientEntryAddress }))} />
                       <Label>{translateText("入口组（可选）")}</Label>
                       <Select
                         value={form.entryGroupId ? String(form.entryGroupId) : "none"}
@@ -5004,6 +5016,9 @@ function TunnelsContent() {
               <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={translateText("例如: 华东-香港隧道")} />
             </div>
             <div className="space-y-2">
+              <ClientEntryField host={hosts?.find(host => Number(host.id) === Number(form.entryHostId))}
+                entryDomain={entryGroups.find(group => Number(group.id) === Number(form.entryGroupId))?.domain}
+                value={form.clientEntryAddress || ""} onChange={clientEntryAddress => setForm(previous => ({ ...previous, clientEntryAddress }))} />
               <Label>{translateText("入口组（可选）")}</Label>
               <Select
                 value={form.entryGroupId ? String(form.entryGroupId) : "none"}

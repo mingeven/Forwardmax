@@ -42,6 +42,10 @@ for (const kind of ["mysql", "postgresql"] as const) {
         await r.executeRaw("INSERT INTO forward_rules (id,hostId,userId,name,sourcePort,targetIp,targetPort,monitoringBusinessId,tunnelId) VALUES (30,10,1,'stream',8000,'192.0.2.30',8001,20,50)");
         await r.executeRaw('UPDATE hosts SET "clientEntryAddresses" = ? WHERE id = 10', ['{"enabled":true,"entries":[{"label":"IEPL","address":"192.0.2.55","enabled":true}]}']);
         await r.executeRaw('UPDATE forward_rules SET "ipv4Only" = 1 WHERE id = 30');
+        await r.executeRaw('UPDATE hosts SET "geoCity" = ?, "geoSource" = ? WHERE id = 10', ['香港','manual']);
+        await r.executeRaw('UPDATE forward_rules SET "clientEntryAddress" = ? WHERE id = 30', ['entry.fixture.example']);
+        const { saveHostQuota } = await import('./server/repositories/hostQuotaRepository.ts');
+        await saveHostQuota({hostId:10, config:{mode:'monthly',limitBytes:2e9}, revision:0, calibrateBytes:12345});
         const legacyRule = {userId:1,hostId:10,name:'historical',publicIp:'192.0.2.10',targetIP:'192.0.2.30',
           targetPort:8001,port:18900,credential:'retained-legacy-secret',revision:4,state:'enabled',usage:'{"in":42}'};
         const realityId = await r.insertAndGetId('reality_resources', {userId:1,hostId:10,name:'old TCP',coverIP:'192.0.2.70',serverName:'cover.fixture.example'});
@@ -110,8 +114,15 @@ for (const kind of ["mysql", "postgresql"] as const) {
           const [host] = await r.queryRaw('SELECT * FROM hosts WHERE id = 10');
           const aliases = typeof host.clientEntryAddresses === 'string' ? JSON.parse(host.clientEntryAddresses) : host.clientEntryAddresses;
           assert.equal(aliases.entries[0].address, '192.0.2.55');
+          assert.equal(host.geoCity, '香港');
+          assert.equal(host.geoSource, 'manual');
+          const [quota] = await r.queryRaw('SELECT ledger FROM host_quota_plans WHERE ' + q('hostId') + ' = ?', [10]);
+          const ledger = JSON.parse(quota.ledger);
+          assert.equal(ledger.config.limitBytes, 2e9);
+          assert.equal(ledger.offset, 12345);
           const [rule] = await r.queryRaw('SELECT * FROM forward_rules WHERE id = 30');
           assert.ok(rule.ipv4Only === 1 || rule.ipv4Only === true);
+          assert.equal(rule.clientEntryAddress, 'entry.fixture.example');
           const [proxy] = await r.queryRaw('SELECT credential FROM https_proxies WHERE ' + q('resourceKey') + ' = ?', ['4'.repeat(32)]);
           assert.equal(proxy.credential, 'existing-https-secret');
           const { platformDomains, domainGrantIds } = await import('./server/httpsProxyDomains.ts');

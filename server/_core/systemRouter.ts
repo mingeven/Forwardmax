@@ -1,4 +1,5 @@
-import { hostGeoEnabled } from "../hostGeo";
+import { clearGeoRefreshCache, hostGeoEnabled } from "../hostGeo";
+import { geoProviderSettings, geoSettingsInput, saveGeoProviderSettings } from "../hostGeoProviders";
 import { router, publicProcedure, protectedProcedure, adminProcedure } from "./trpc";
 import { activeThemeSummary, activateTheme } from "../repositories/themeRepository";
 import { updateMultiDeviceLoginSettingCache } from "./context";
@@ -1798,6 +1799,12 @@ export const systemRouter = router({
   }),
 
   /** 获取系统设置（包含开源地址、版本、面板公开 URL 等元信息） */
+  geoProviders: adminProcedure.query(() => geoProviderSettings()),
+  updateGeoProviders: adminProcedure.input(geoSettingsInput).mutation(async ({ input }) => {
+    await saveGeoProviderSettings(input);
+    clearGeoRefreshCache();
+    return geoProviderSettings();
+  }),
   getSettings: publicProcedure.query(async ({ ctx }) => {
     const all = await db.getAllSettings();
     const aiProvider = normalizeAiProvider(all.deepseekProvider);
@@ -2257,7 +2264,10 @@ export const systemRouter = router({
         await db.setSetting("personalizationBackground", encoded);
         console.info(`[Settings] personalization background updated source=${background.source}`);
       }
-      if (input.hostGeoEnabled !== undefined) await db.setSetting("hostGeoEnabled", String(input.hostGeoEnabled));
+      if (input.hostGeoEnabled !== undefined) {
+        await db.setSetting("hostGeoEnabled", String(input.hostGeoEnabled));
+        clearGeoRefreshCache();
+      }
       if (input.forwardProtocols !== undefined) {
         await withKeyedTaskLock("system-settings:forwardProtocols", async () => {
           const current = normalizeForwardProtocolSettings(parseForwardProtocolSettings(await db.getSetting("forwardProtocols")));

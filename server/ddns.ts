@@ -1,4 +1,8 @@
 import crypto from "crypto";
+import { isIPv4 } from "node:net";
+import { eq } from "drizzle-orm";
+import { forwardGroups, hosts } from "../drizzle/schema";
+import { getDb } from "./dbRuntime";
 import { domainToASCII } from "node:url";
 import * as db from "./db";
 import { requestCloudflare, cloudflareRecordsUrl } from "./cloudflareDns";
@@ -34,6 +38,29 @@ export interface DdnsSettings {
   tencentcloudTtl: number;
   tencentcloudRecordLine: string;
   tencentcloudRecordLineId: string;
+}
+
+export function ddnsProviderReady(settings: DdnsSettings): boolean {
+  if (!settings.enabled) return false;
+  const present = (...fields: string[]) => fields.every(field => !!field?.trim());
+  switch (settings.provider) {
+    case "cloudflare": return present(settings.cloudflareApiToken);
+    case "webhook": return present(settings.webhookUrl);
+    case "huaweicloud": return present(settings.huaweicloudAccessKeyId, settings.huaweicloudSecretKey);
+    case "aliyun": return present(settings.aliyunAccessKeyId, settings.aliyunAccessKeySecret, settings.aliyunDomainName);
+    case "tencentcloud": return present(settings.tencentcloudSecretId, settings.tencentcloudSecretKey, settings.tencentcloudDomainName);
+    default: return false;
+  }
+}
+
+let ipv4Dispatcher: import("undici").Agent | undefined;
+async function fetchDdns(url: string, init?: RequestInit) {
+  if (new URL(url).hostname.includes(":")) throw new Error("DDNS 仅支持 IPv4 服务地址");
+  if (!ipv4Dispatcher) {
+    const { Agent } = await import("undici");
+    ipv4Dispatcher ??= new Agent({ connect: { family: 4 }, connections: 4 });
+  }
+  return fetch(url, { ...init, dispatcher: ipv4Dispatcher, redirect: "error", signal: AbortSignal.timeout(8000) } as RequestInit);
 }
 
 export type DdnsRecordInput = {
@@ -354,7 +381,7 @@ async function updateWebhook(input: {
     lineId: input.lineId || undefined,
     lineName: input.lineName || undefined,
   });
-  const resp = await fetch(url, {
+  const resp = await fetchDdns(url, {
     method: input.method,
     headers: input.method === "GET" ? headers : { "Content-Type": "application/json", ...headers },
     body: input.method === "GET" ? undefined : body,
@@ -391,7 +418,7 @@ async function huaweicloudRequest(settings: DdnsSettings, method: string, path: 
   const stringToSign = ["SDK-HMAC-SHA256", sdkDate, sha256Hex(canonicalRequest)].join("\n");
   const signature = hmac(settings.huaweicloudSecretKey, stringToSign, "hex");
   const authorization = `SDK-HMAC-SHA256 Access=${settings.huaweicloudAccessKeyId}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-  const resp = await fetch(`${endpoint}${path}${queryString ? `?${queryString}` : ""}`, {
+  const resp = await fetchDdns(`${endpoint}${path}${queryString ? `?${queryString}` : ""}`, {
     method,
     headers: {
       Authorization: authorization,
@@ -515,7 +542,7 @@ async function aliyunRequest(settings: DdnsSettings, action: string, params: Rec
     .createHmac("sha1", `${settings.aliyunAccessKeySecret}&`)
     .update(stringToSign, "utf8")
     .digest("base64");
-  const resp = await fetch(`${endpoint}/?Signature=${aliyunEncode(signature)}&${canonical}`);
+  const resp = await fetchDdns(`${endpoint}/?Signature=${aliyunEncode(signature)}&${canonical}`);
   const body = await readJson(resp, "阿里云 DNS 请求失败");
   if (body?.Code) throw new Error(body?.Message || `阿里云 DNS 请求失败: ${body.Code}`);
   return body;
@@ -594,7 +621,7 @@ async function tencentCloudRequest(settings: DdnsSettings, action: string, paylo
   const secretSigning = hmac(secretService, "tc3_request");
   const signature = hmac(secretSigning, stringToSign, "hex");
   const authorization = `${algorithm} Credential=${settings.tencentcloudSecretId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-  const resp = await fetch(`https://${host}`, {
+  const resp = await fetchDdns(`https://${host}`, {
     method: "POST",
     headers: {
       Authorization: authorization,
@@ -798,7 +825,7 @@ async function updateWebhookValues(settings: DdnsSettings, input: DdnsRecordValu
     lineId: input.lineId || undefined,
     lineName: input.lineName || undefined,
   });
-  const resp = await fetch(url, {
+  const resp = await fetchDdns(url, {
     method: settings.webhookMethod,
     headers: settings.webhookMethod === "GET" ? headers : { "Content-Type": "application/json", ...headers },
     body: settings.webhookMethod === "GET" ? undefined : body,
@@ -928,10 +955,31 @@ async function updateTencentCloudValues(settings: DdnsSettings, input: DdnsRecor
   }
 }
 
+// Recheck ownership of the DNS target *after* waiting on the per-record
+// lock. A queued retry must not write after opt-out, removal or a rename.
+async function assertCurrentDdnsTarget(input: DdnsRecordValuesInput) {
+  if (input.recordType !== "A" || !input.values.every(isIPv4)) throw new Error("自动解析仅支持 IPv4 A 记录");
+  const db = await getDb();
+  if (!db) throw new Error("DDNS 配置不可用");
+  const domain = normalizeDomain(input.domain);
+  if (input.groupId < 0) {
+    const [host] = await db.select({ enabled: hosts.ddnsEnabled, domain: hosts.ddnsDomain, family: hosts.ddnsIpVersion })
+      .from(hosts).where(eq(hosts.id, -input.groupId)).limit(1);
+    if (host?.enabled && host.family !== "ipv6" && normalizeDomain(host.domain || "") === domain) return;
+  } else {
+    const [group] = await db.select({ enabled: forwardGroups.isEnabled, auto: forwardGroups.ddnsAutoResolveEnabled,
+      domain: forwardGroups.domain, type: forwardGroups.recordType, mode: forwardGroups.groupMode })
+      .from(forwardGroups).where(eq(forwardGroups.id, input.groupId)).limit(1);
+    if (group?.enabled && group.auto && ["entry", "failover"].includes(group.mode)
+      && ["A", "BOTH"].includes(group.type) && normalizeDomain(group.domain || "") === domain) return;
+  }
+  throw new Error("自动解析已关闭或配置已变更");
+}
+
 export async function updateDdnsRecordValues(input: DdnsRecordValuesInput) {
   const settings = await getDdnsSettings();
-  if (!settings.enabled || settings.provider === "disabled") {
-    throw new Error("DDNS 未启用");
+  if (!ddnsProviderReady(settings)) {
+    throw new Error("DDNS 未启用或授权信息不完整");
   }
   const normalizedInput = {
     ...input,
@@ -945,6 +993,7 @@ export async function updateDdnsRecordValues(input: DdnsRecordValuesInput) {
   if (normalizedInput.recordType === "CNAME" && values.length > 1) throw new Error("CNAME 记录只能指向一个值");
 
   return withKeyedTaskLock(ddnsRecordLockKey(settings, normalizedInput), async () => {
+    await assertCurrentDdnsTarget(normalizedInput);
     if (settings.provider === "cloudflare") {
       if (!settings.cloudflareApiToken) throw new Error("Cloudflare DDNS 未配置 API Token");
       await updateCloudflareValues({
@@ -980,8 +1029,8 @@ export async function updateDdnsRecordValues(input: DdnsRecordValuesInput) {
 }
 export async function updateDdnsRecord(input: DdnsRecordInput) {
   const settings = await getDdnsSettings();
-  if (!settings.enabled || settings.provider === "disabled") {
-    throw new Error("DDNS 未启用");
+  if (!ddnsProviderReady(settings)) {
+    throw new Error("DDNS 未启用或授权信息不完整");
   }
   if (!input.domain.trim()) throw new Error("转发组未配置域名");
   if (!input.value.trim()) throw new Error("没有可用入口地址");
@@ -996,6 +1045,7 @@ export async function updateDdnsRecord(input: DdnsRecordInput) {
   };
 
   return withKeyedTaskLock(ddnsRecordLockKey(settings, normalizedInput), async () => {
+    await assertCurrentDdnsTarget({ ...normalizedInput, values: [normalizedInput.value] });
     if (settings.provider === "cloudflare") {
       if (!settings.cloudflareApiToken) {
         throw new Error("Cloudflare DDNS 未配置 API Token");

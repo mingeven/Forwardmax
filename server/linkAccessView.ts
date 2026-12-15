@@ -528,6 +528,7 @@ export function filterTunnelFieldsForUser(tunnel: any, scope: LinkAccessScope) {
   return {
     ...rest,
     entryHostId: entryHostVisible ? rest.entryHostId : null,
+    clientEntryAddress: entryHostVisible ? rest.clientEntryAddress ?? null : null,
     exitHostId: exitHostVisible ? rest.exitHostId : null,
     entryGroupId: scope.groupIds.has(Number(rest.entryGroupId || 0)) ? rest.entryGroupId : null,
     exitGroupId: scope.groupIds.has(Number(rest.exitGroupId || 0)) ? rest.exitGroupId : null,
