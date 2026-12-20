@@ -36,3 +36,73 @@
 - Node 22.23.5 与 pnpm 10.28.1。临时 SQLite 测试与模拟供应商 HTTP 请求位于独立环境。
 - 旧候选入口核验用官方 GitHub 元数据、公开源码归档与审核 SHA256SUMS 摘要成功匹配到 v2.3.331 RC 的镜像引用。该核验未安装服务器。
 - `scripts/test-operations-332.sh` 汇总核心专项。Actions 单独生成类型检查、双架构镜像、外部数据库迁移、HTTPS 代理和资源对比记录。发布须核对同一源码 SHA。
+
+## 本地验收结果
+
+| 检查 | 结果 | 原始证据文件 |
+|---|---|---|
+| 2.3.331 基线专项 | 55 通过，7 个历史界面断言失败 | baseline.tap |
+| 2.3.332 专项 | 91 通过，0 失败，0 跳过 | final-local.tap |
+| 补充兼容回归 | 69 通过，0 失败，0 跳过。与上项测试有重叠 | compat-regression-final.tap |
+| 原版权限断言复现及修订 | 2.3.331 拒绝操作时先触发六引擎保护。更新断言后验证原工具、资源归属和原授权检查 | authorization-baseline.tap、authorization-fixed.tap |
+| SQLite 和安装器 | 备份、坏包拒绝、异常配置回滚、预备恢复、清理预览与执行通过。自动清理保留全部已封存回滚工件 | recovery.log、maintenance-staged.log、ops.log |
+| 构建和前端 | TypeScript、前后端构建、本地真实 Chromium 登录和帮助加载通过。保存 500 GB 月额度和 100 GB 校准值，页面更新至 20.0%。移动端打开出口替换弹窗 | build.log、browser.log、332-host-quota.png、332-choose-exit-mobile.png |
+| 正式渠道选择 | 未指定版本时核验到原正式版 v2.3.314。明确指定时核验到 v2.3.331 候选标签 | stable-selection.log |
+| 云端环境限制 | 本地 Docker 新建 VFS 容器时磁盘不足。测试数据库改用顺序运行复测通过，双架构镜像和 Docker 压测交给 GitHub Actions | 本地空间检查、final-local.tap |
+
+[安装与迁移命令](OPERATIONS_332_DEPLOYMENT.md)。真实 X-UI 同机公网上线、受托管专线、真实生产流量、计费账单对照及两台独立服务器迁移仍需现场验收。仅在隔离容器间完成的检查按实际测试范围记录。
+
+## 候选验收中的复测记录
+
+- 源码 `6e01366` 的首次 CI 中，GOST 维护检查观察到一条已有连接提前关闭。另一次 262144 字节双向收发的累计流量在等待窗口内仍为零。相同源码的第二次运行通过该专项。先前失败原因未确认，保留首轮说明与工件链接。[CI 记录](https://github.com/mingeven/Forwardmax/actions/runs/49568255263) · [首次失败证据](https://github.com/mingeven/Forwardmax/actions/runs/49568255263/artifacts/16894987605)
+- 恢复取证修正了两个测试假设。Docker 和 PID 进程采样改为读取 PID 与 RSS。Caddy 的 Agent 控制请求按实际的 TLS `POST /api/sync` 记录验证，并检查原主机记录 ID 和真实 TCP 回显。修正后复用先前构建的镜像完成两个独立 SQLite 卷的恢复，正式候选仍以自己的镜像和 CI 为准。[复用镜像的恢复验证](https://github.com/mingeven/Forwardmax/actions/runs/49572312795)
+
+## 候选发布与最终验收
+
+| 工件 | 核验值 |
+|---|---|
+| 候选发布 | `v2.3.332-ops-rc.1a7530e1` |
+| 源码 | `1a7530e1750c8a41bf6856b858050522e13409c2` |
+| 固定 OCI 引用 | `ghcr.io/mingeven/forwardmax@sha256:05e771114a58f3577587fd6f0a9c4d5a7cd779271561780b1c06c15186a47d55` |
+| AMD64 镜像清单 | `sha256:a1fed71d6304b77d60e5ea35f9059525165f174832d0d9e62bd3a7e78d39d7cd` |
+| ARM64 镜像清单 | `sha256:b0ac8af2bbc5a13cffffd9d66fc553b1dbbf8eb03682b2825662bb8b3dcdc90c` |
+| `SHA256SUMS` | `13f29aa479f234b486193e8be573153f11b3f5024210fa6e3c0b817c6f2c6f67` |
+| `forwardmax.sh` | `bec928c9ccd6d1997a812cbed7ae8814a4b1278c70a96813c64c72ba606c9b0a` |
+| `forwardmax-linux-amd64.tar.gz` | `ddc62cff327ca0a5da17661d4b9aa42e70eb30693ecd0ed64628d927e739f39b` |
+| `forwardmax-linux-arm64.tar.gz` | `47d90eeb581fa9a0b6d310b81774bd198e2a37675cf962bd15b59ceb83de4a04` |
+
+Git 标签、发行清单、Actions 和 OCI 索引已交叉核对。31 个工件的 GitHub 上传摘要全部与 `SHA256SUMS` 一致，两份离线镜像另行完整下载复算通过。发布页包含双架构 SBOM、Agent、GOST Runtime、FXP、源码及原始测试记录。安装脚本 `check` 拉取并校验了该版本源码，返回同一镜像引用。[候选 Release](https://github.com/mingeven/Forwardmax/releases/tag/v2.3.332-ops-rc.1a7530e1) · [全部工件校验](https://github.com/mingeven/Forwardmax/releases/download/v2.3.332-ops-rc.1a7530e1/SHA256SUMS) · [安装和恢复命令](OPERATIONS_332_DEPLOYMENT.md)
+
+| 最终检查 | 结果与证据 |
+|---|---|
+| 候选 CI | 31 个任务中 21 个通过，0 个失败，10 个按分支或事件条件跳过。跳过项包括其他阶段的长测、整机访客流程和专项发布任务。[完整 CI](https://github.com/mingeven/Forwardmax/actions/runs/50593500835) |
+| 2.3.332 专项 | 91 项通过，0 失败，0 跳过。与前述本地专项同一测试组，不重复计数。[TAP](https://github.com/mingeven/Forwardmax/releases/download/v2.3.332-ops-rc.1a7530e1/operations-332.tap) |
+| 双架构与 Linux | Ubuntu 24.04 AMD64 和 ARM64 原生构建及 TCP 带宽验证通过。Ubuntu 20.04、22.04、24.04 和 Debian 11、12、13 共 12 组通过容器兼容检查。Ubuntu 22.04 AMD64 另通过 GitHub 托管机预检。[CI 矩阵](https://github.com/mingeven/Forwardmax/actions/runs/50593500835) |
+| 数据库 | SQLite、MySQL、PostgreSQL 迁移检查通过。带真实 Agent 的备份恢复验证使用 SQLite。[数据库 CI](https://github.com/mingeven/Forwardmax/actions/runs/50593500835/job/156112350013) |
+| 恢复与转发 | 从 2.3.331 转入独立的 2.3.332 SQLite 数据卷，原管理员可登录，Agent 2.2.232 保持原主机身份，通过 TLS 持续通信且 TCP 回显成功。[恢复及资源记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.332-ops-rc.1a7530e1/operations-footprint.jsonl) |
+| 现有业务规则 | 面板和 Agent 的 GOST、Realm 实际转发，已引用资源切换保护、独立规则维护、原 GOST 长连接及累计流量检查通过。其他引擎以 2.3.331 的验收为基线。[规则维护原始记录](https://github.com/mingeven/Forwardmax/releases/download/v2.3.332-ops-rc.1a7530e1/port-engines-panel.jsonl) · [六引擎历史验收](PORT_FORWARD_ENGINES.md) |
+| HTTPS Proxy | 最终源码在隔离环境通过面板、Agent、Chromium 生命周期及实际代理请求检查。[HTTPS CI](https://github.com/mingeven/Forwardmax/actions/runs/50593500835/job/156114500427) |
+
+### 轻负载对照
+
+GitHub Actions 在同一 AMD64 运行机上先后运行两版主控，共用同版本 Agent 和 Caddy。逐容器核实 cgroup v2 的 2 核、1 GiB、Swap 0，分别采样约 30 秒。RSS 为采样结束时容器内进程 RSS 之和。CPU 占单核比例按采样窗口累计用量计算。网络速率按 Agent 容器的收发字节计算，包含代理、TLS 与控制通信开销。数据库和数据目录按文件实际字节相加。镜像大小采用 Docker inspect 值。[原始数据](https://github.com/mingeven/Forwardmax/releases/download/v2.3.332-ops-rc.1a7530e1/operations-footprint.jsonl)
+
+| 指标 | 2.3.331 | 2.3.332 |
+|---|---:|---:|
+| Panel RSS / CPU | 155.06 MiB / 1.64% | 138.81 MiB / 0.91% |
+| Agent 容器 RSS / CPU | 61.25 MiB / 0.48% | 61.32 MiB / 0.49% |
+| Caddy RSS / CPU | 45.25 MiB / 0.18% | 45.68 MiB / 0.15% |
+| AMD64 本地镜像大小 | 918.57 MiB | 918.90 MiB |
+| SQLite 主文件 / 数据目录 | 1.98 / 2.66 MiB | 1.98 / 3.01 MiB |
+| Caddy HTTPS 请求 / 其中成功的 Agent 同步 | 35 / 34 | 36 / 35 |
+| Agent 容器收发速率 | 43.19 Kbps | 43.24 Kbps |
+
+两版短窗口总 RSS 减少约 15.74 MiB，镜像增加约 0.33 MiB。轻负载采样用于此次相对比较。Agent 容器 RSS 包含其托管的运行时，不能作为 Agent 进程单独内存或长时间增长趋势的依据。
+
+### 兼容性、风险及后续现场验收
+
+- 本轮复用既有定位、客户端入口、DDNS、额度计数、隧道及部署机制。新增备用定位、额度和批量固定出口维护，扩展 SQLite 备份交接。没有增加常驻服务。新增数据库字段采用迁移，回滚使用升级前的备份。批量出口替换会改变所选线路，可能需要重连。
+- Agent 2.2.232、GOST Runtime 3.2.6-forwardx.2、FXP 2.2.125 与 2.3.331 相同。已有 2.2.232 节点不需要升级。额度需要 2.2.231 起的网卡样本。受管 nftables 和 iptables 的新规则需要 2.2.232。
+- 清理处理本工具识别的逾期临时文件，历史备份与回滚镜像手动管理。REALITY、Hysteria2 的创建和执行已在 2.3.329 撤下，本轮沿用基础版本的历史数据保护。
+- 真实 IEPL、PO0、生产直播、实际供应商账单与 API／DDNS 服务账号、真实 X-UI 或 Xray 同机公网上线、实际 ACME 和公网 DNS 切换、两台独立服务器迁移均尚未验收。PO0 的每条规则独立 SNAT 源地址仍未实现。现场场景按此清单独立验收。
+- 早先偶发 GOST 连接提前关闭及累计流量延迟尚未定位根因，候选源码复测通过。保留原始失败记录，无运行时改动。
