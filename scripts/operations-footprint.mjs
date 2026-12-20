@@ -75,7 +75,7 @@ async function measure(ref, previous) {
   const identity = JSON.parse(docker("image","inspect",ref))[0];
   const revision = identity.Config.Labels["org.opencontainers.image.revision"];
   assert.equal(revision, previous ? "23cc533979b34e03520d973e27650e8aa6a51acd" : sha);
-  const panel = launch("panel", "-v", (previous ? oldVol : newVol) + ":/data", "-e", "DATABASE_TYPE=sqlite", ref);
+  const panel = launch("panel", "-v", (previous ? oldVol : newVol) + ":/data", "-e", "DATABASE_TYPE=sqlite","-e","FORWARDX_TRUST_PROXY=1", ref);
   const origin = "http://" + networkIP(panel) + ":3000";
   let cookie;
   async function rpc(route, data) {
@@ -141,15 +141,15 @@ ops.fixture.test {
   const agentIP = networkIP(agent);
   const controlRequests = () => docker("exec", caddy, "cat", "/tmp/requests.log")
     .split("\n").filter(Boolean).map(line => JSON.parse(line)).filter(event =>
-      event.status === 200 && event.request?.remote_ip === agentIP &&
-      /^\/api\/agent\/(heartbeat|presence)(?:\?|$)/.test(event.request.uri)).length;
+      event.status === 200 && event.request?.remote_ip === agentIP && event.request.method === "POST" &&
+      /^\/api\/sync(?:\?|$)/.test(event.request.uri)).length;
   const currentHost = await retry(async () => {
     const rows = query('SELECT id,"lastHeartbeat","agentVersion" FROM hosts WHERE "lastHeartbeat" IS NOT NULL');
     assert.equal(rows.length, 1);
     const [host] = rows;
     assert.equal(host.agentVersion, "2.2.232");
     assert.ok(Number(host.lastHeartbeat) > 0 && inspect(agent,"{{.State.Running}}") === "true");
-    assert.ok(controlRequests() >= 1, "Agent must complete an authenticated request through TLS");
+    assert.ok(controlRequests() >= 1, "Agent must complete an authenticated envelope through TLS");
     return host;
   }, 35, 750);
   if (previous) expectedHostId = currentHost.id;
