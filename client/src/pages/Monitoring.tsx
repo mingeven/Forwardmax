@@ -175,6 +175,9 @@ const hourOptions = [[0, "60 秒"], [1 / 6, "10 分钟"], [1, "1 小时"], [24, 
 function measurementIssue(rule: Rule) {
   if (rule.protocolMismatch) return t("运行时与配置协议不一致");
   if (rule.missingOnBusyHost) return t("主机有流量，规则样本缺失");
+  if (rule.collectionIssue) return t(rule.status === "stale" ? "数据过期" : "规则采集异常");
+  if (rule.drop?.kind === "udp_drop" && rule.protocolRates.tcp && rule.protocolRates.tcp.rx + rule.protocolRates.tcp.tx > 0)
+    return t("UDP 持续掉速，TCP 仍有流量");
   return rule.drop ? t(detectionLabels[rule.drop.kind]) : null;
 }
 
@@ -257,6 +260,7 @@ function RuleDetail({ rule, hostName, linkName }: { rule: Rule; hostName: (id: n
       {(rule.congestion || rule.congestionWarning) && <p className="text-sm text-destructive">
         {rule.congestion ? t("TCP 拥塞") : t("TCP 拥塞预警")}
       </p>}
+      {rule.tunnelIds.length > 0 && <p className="text-xs text-muted-foreground">{t("缺少同口径出口样本，无法比较出入口流量")}</p>}
       {measurementIssue(rule) && <p className="text-sm text-amber-700 dark:text-amber-300">{measurementIssue(rule)}</p>}
       {rule.diagnostic && <p className="text-sm text-destructive">{rule.diagnostic}</p>}
       {rule.business?.notes && <p className="whitespace-pre-wrap break-words text-sm">{t("备注")} · {rule.business.notes}</p>}

@@ -75,7 +75,7 @@ function splitRate(row: ProtocolSample, prior: ProtocolSample, interval: number)
   return rates;
 }
 
-type Drop = { since: number; baseline: number; value: number; kind: "udp_drop" | "traffic_drop" | "session_idle" };
+type Drop = { since: number; baseline: number; value: number; tcpMbps?: number; kind: "udp_drop" | "traffic_drop" | "session_idle" };
 type Burst = { direction: "rx" | "tx"; value: number; baseline: number; since: number; onset: "new_traffic" | "growth" };
 type Congestion = { since: number; signals: string[]; interfaceErrors?: number };
 type Detection = {
@@ -174,7 +174,10 @@ export class MonitoringLive {
           const key = `${hostId}:${row.id}`;
           if (previous && this.kernelRules.get(key)?.tick !== previous.tick) this.kernelRules.delete(key);
           this.store(this.kernelRules, key, row,
-            `${host.process}:${row.source}:${row.epoch}`, observed, 4096, undefined, 35, kernelFreshnessMs);
+            `${host.process}:${row.source}:${row.epoch}`, observed, 4096,
+            (entry, prior, point) => this.detectDrop(entry, prior, point, (type, details) =>
+              setBounded(this.detections, ++this.eventId, { type, details, at: point.at, hostId, instanceId: row.id }, 1024)),
+            35, kernelFreshnessMs);
         }
       }
     }
@@ -224,7 +227,7 @@ export class MonitoringLive {
         at: host.at, intervalMs, rx: monitoringMbps(row.rx - prior.latest.rx, intervalMs),
         tx: monitoringMbps(row.tx - prior.latest.tx, intervalMs), bytesRx: row.rx - prior.latest.rx, bytesTx: row.tx - prior.latest.tx,
       };
-      entry.points = prior.points.filter(sample => point.at - sample.at <= 70_000).slice(1 - windowSize);
+      entry.points = prior.points.filter(sample => point.at - sample.at <= Math.max(70_000, 8 * freshnessMs)).slice(1 - windowSize);
       detect?.(entry, prior, point);
       entry.points.push(point);
     }
@@ -239,7 +242,7 @@ export class MonitoringLive {
     this.detectDrop(entry, prior, point, emit);
   }
 
-  private detectDrop(entry: Series<z.infer<typeof ruleSchema>>, prior: Series<z.infer<typeof ruleSchema>>, point: Rate,
+  private detectDrop<T extends Counter & { currentTCP?: number; udpAssociations?: number }>(entry: Series<T>, prior: Series<T>, point: Rate,
     emit: (type: Detection["type"], details: Drop) => void) {
     entry.dropCooldown = prior.dropCooldown;
     if (point.at < (prior.dropCooldown ?? 0)) return;
@@ -260,20 +263,20 @@ export class MonitoringLive {
       }
       return;
     }
-    const base = entry.points.filter(p => point.at - p.at >= 4000 && point.at - p.at <= 30000);
+    const base = entry.points.filter(p => point.at - p.at >= 4000 && point.at - p.at <= Math.max(30000, point.intervalMs * 8));
     const median = (values: number[]) => values.length >= 5 ? values.sort((a,b) => a-b)[Math.floor(values.length / 2)] : 0;
     const udpBase = median(base.flatMap(p => p.udp ? [sum(p.udp)] : []));
     const totalBase = median(base.map(sum));
     let drop: Drop | undefined;
     if (udp !== undefined && udpBase >= 1 && udp < udpBase * 0.3) {
-      drop = { kind: "udp_drop", since: point.at, value: udp, baseline: udpBase };
+      drop = { kind: "udp_drop", since: point.at, value: udp, baseline: udpBase, tcpMbps: point.tcp && sum(point.tcp) };
     } else if (totalBase >= 1 && traffic < totalBase * 0.3) {
       drop = { kind: "traffic_drop", since: point.at, value: traffic, baseline: totalBase };
     } else if (active && traffic === 0) {
       drop = { kind: "session_idle", since: point.at, value: 0, baseline: totalBase };
     }
     if (!drop || entry.congestion) return;
-    if (prior.dropSince?.kind === drop.kind) drop = { ...prior.dropSince, value: drop.value };
+    if (prior.dropSince?.kind === drop.kind) drop = { ...prior.dropSince, value: drop.value, tcpMbps: drop.tcpMbps };
     entry.dropSince = drop;
     if (point.at - drop.since >= (drop.kind === "session_idle" ? 15000 : 3000)) {
       entry.drop = drop;

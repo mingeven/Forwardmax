@@ -1,6 +1,6 @@
 import type { Rate } from "./monitoringLive";
 import { quoteIdentifier as q } from "./dbCompat";
-import { executeRaw, queryRaw, withDatabaseTransaction } from "./dbRuntime";
+import { getDatabaseKind, executeRaw, queryRaw, withDatabaseTransaction } from "./dbRuntime";
 import { monitoringMbps } from "../shared/monitoring";
 
 const bucketMs = 300_000;
@@ -10,7 +10,7 @@ type Window = {
   udpIn: number | null; udpOut: number | null; udpPeak: number | null;
 };
 const fields = ["ruleId", "bucketAt", "windowMs", "peakMbps", "tcpIn", "tcpOut", "tcpPeak", "udpIn", "udpOut", "udpPeak"] as const;
-const columns = fields.map(q).join(",");
+const columns = () => fields.map(q).join(",");
 
 // Only the already selected accounting boundary feeds this non-billing table.
 // Assign each interval once by its end timestamp, using actual observed time.
@@ -55,7 +55,10 @@ export class ProtocolHistory {
       for (let offset = 0; offset < ready.length; offset += 80) {
         const rows = ready.slice(offset, offset + 80);
         const values = rows.map(() => "(" + fields.map(() => "?").join(",") + ")").join(",");
-        await executeRaw(`INSERT INTO ${q("monitoring_protocol_history")} (${columns}) VALUES ${values}`,
+        // Replaying a window after recovery must not stall all subsequent buckets.
+        const conflict = getDatabaseKind() === "mysql" ? `ON DUPLICATE KEY UPDATE ${q("id")} = ${q("id")}`
+          : `ON CONFLICT (${q("ruleId")}, ${q("bucketAt")}) DO NOTHING`;
+        await executeRaw(`INSERT INTO ${q("monitoring_protocol_history")} (${columns()}) VALUES ${values} ${conflict}`,
           rows.flatMap(([, row]) => fields.map(field => row[field])));
       }
     });
@@ -64,7 +67,7 @@ export class ProtocolHistory {
 }
 
 export async function protocolHistory(ruleId: number, since: number) {
-  const rows = await queryRaw<Window>(`SELECT ${columns} FROM ${q("monitoring_protocol_history")}
+  const rows = await queryRaw<Window>(`SELECT ${columns()} FROM ${q("monitoring_protocol_history")}
     WHERE ${q("ruleId")} = ? AND ${q("bucketAt")} >= ? ORDER BY ${q("bucketAt")} LIMIT 8641`, [ruleId, since]);
   return rows.map(row => {
     const rate = (kind: "tcp" | "udp") => {

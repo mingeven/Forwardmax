@@ -15,8 +15,8 @@ import (
 )
 
 func TestMonitoringNativeGOST120Rules(t *testing.T) {
-	binary := os.Getenv("FORWARDX_TEST_GOST_BINARY")
-	if binary == "" {
+	runtimeBinary := os.Getenv("FORWARDX_TEST_GOST_BINARY")
+	if runtimeBinary == "" {
 		t.Skip("set FORWARDX_TEST_GOST_BINARY to qualify actual GOST counters")
 	}
 	const ruleCount = 120
@@ -83,7 +83,7 @@ func TestMonitoringNativeGOST120Rules(t *testing.T) {
 	for _, port := range leased {
 		_ = port.Close()
 	}
-	runtime := exec.CommandContext(ctx, binary, "-C", conf)
+	runtime := exec.CommandContext(ctx, runtimeBinary, "-C", conf)
 	if err := runtime.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -173,8 +173,8 @@ func exerciseMonitoringConnection(ctx context.Context, addr string, chunk, round
 }
 
 func TestMonitoringMixedGOST(t *testing.T) {
-	binary := os.Getenv("FORWARDX_TEST_GOST_BINARY")
-	if binary == "" {
+	runtimeBinary := os.Getenv("FORWARDX_TEST_GOST_BINARY")
+	if runtimeBinary == "" {
 		t.Skip("set FORWARDX_TEST_GOST_BINARY to qualify actual GOST counters")
 	}
 	const ruleCount = 2
@@ -265,7 +265,7 @@ func TestMonitoringMixedGOST(t *testing.T) {
 	for _, port := range leased {
 		_ = port.Close()
 	}
-	runtime := exec.CommandContext(ctx, binary, "-C", conf)
+	runtime := exec.CommandContext(ctx, runtimeBinary, "-C", conf)
 	if err := runtime.Start(); err != nil {
 		t.Fatal(err)
 	}

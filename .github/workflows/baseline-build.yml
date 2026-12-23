@@ -244,7 +244,7 @@ jobs:
         run: |
           file="$RUNNER_TEMP/monitoring-live-$ARCH.jsonl"
           jq -es '[.[] | select(.kind == "protocol-transfer") | .mixed] == [false, true]' "$file"
-          jq -c 'select(.kind == "protocol-transfer") | del(.points)' "$file" |
+          jq -c 'select(.kind == "protocol-transfer" or .kind == "udp-recovery") | del(.points)' "$file" |
             while read -r row; do echo "::notice title=Protocol window $ARCH::$row"; done
 
       - name: Verify port-engine maintenance through the real panel and Agent
@@ -1264,10 +1264,10 @@ jobs:
         if: github.ref_name == 'feature/protocol-monitoring-333'
         run: |
           set -euo pipefail
-          test "$(node -p 'require("./package.json").version')" = 2.3.332
+          test "$(node -p 'require("./package.json").version')" = 2.3.333
           evidence="$RUNNER_TEMP/operations-evidence"
           grep -Fx '# fail 0' "$evidence/operations-332.tap"
-          jq -es --arg source "$GITHUB_SHA" 'length == 2 and .[0].version == "2.3.332" and .[1].revision == $source and
+          jq -es --arg source "$GITHUB_SHA" 'length == 2 and .[0].version == "2.3.332" and .[1].version == "2.3.333" and .[1].revision == $source and
             all(.[]; .originalAdmin and .tls and .actualTcp and .originalAgent == "2.2.232")' "$evidence/operations-footprint.jsonl"
           jq -es --arg source "$GITHUB_SHA" 'all(.[]; .source == $source and .stage != "fail")
             and any(.[]; .stage == "pass" and .name == "port-tool-maintenance-migration-and-restore")' "$evidence/port-engines-panel.jsonl"

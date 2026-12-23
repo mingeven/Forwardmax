@@ -173,9 +173,12 @@ async function measureDatagrams(ruleId, mixed) {
       return row.counters.udp.rx;
     }, 55, 500);
     let sent = 0;
-    const start = performance.now();
+    let lastTick = performance.now(), target = 0, bytesPerMs = 800;
     timer = setInterval(() => {
-      const due = Math.floor((performance.now() - start) * 800 / packet.length);
+      const now = performance.now();
+      target += (now - lastTick) * bytesPerMs;
+      lastTick = now;
+      const due = Math.floor(target / packet.length);
       while (sent < due * packet.length) {
         sender.send(packet, sourcePort, "127.0.0.1");
         sent += packet.length;
@@ -191,6 +194,24 @@ async function measureDatagrams(ruleId, mixed) {
       if (!mixed) assert.equal(tcp.rx, 0);
       else assert.ok(tcp.rx > 0);
       points.set(row.at, { at: row.at, udp: udp.rx, tcp: tcp.rx, total: row.rx, ms: row.intervalMs });
+    }
+    if (mixed) {
+      bytesPerMs = 25;
+      const degraded = await retry(async () => {
+        await wait(1000);
+        const row = await read();
+        assert.equal(row.drop?.kind, "udp_drop");
+        assert.ok(row.protocolRates.tcp.rx > 0 && row.protocolRates.udp.rx < 0.5);
+        return row;
+      }, 14, 0);
+      bytesPerMs = 800;
+      const recovered = await retry(async () => {
+        await wait(1000);
+        const row = await read();
+        assert.ok(!row.drop && row.protocolRates.udp.rx >= 6 && row.protocolRates.tcp.rx > 0);
+        return row;
+      }, 12, 0);
+      console.log(JSON.stringify({kind:"udp-recovery", degraded:degraded.protocolRates, recovered:recovered.protocolRates}));
     }
     clearInterval(timer);
     const values = [...points.values()];

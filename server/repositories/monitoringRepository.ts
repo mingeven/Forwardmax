@@ -232,6 +232,8 @@ function monitoredRules(data: Inventory, online: Set<number>) {
       || rule.protocol === "udp" && !!latest.tcp || rule.protocol === "both" && !!latest.udp !== !!latest.tcp);
     const metered = chosen && hosts.get(chosen.hostId)?.config;
     const capacity = metered && evaluateMonitoringCapacity(metered, null, null);
+    const collectionIssue = bool(rule.isRunning) && (status === "stale" || status === "missing" && unique.length === 1
+      && online.has(unique[0].hostId) && !!at);
     const missingOnBusyHost = status === "missing" && bool(rule.isRunning) && unique.length === 1 && online.has(unique[0].hostId)
       && (() => {
         const id = unique[0].hostId;
@@ -260,7 +262,7 @@ function monitoredRules(data: Inventory, online: Set<number>) {
       bytesIn: rate ? chosen!.sample.latest!.rx : null, bytesOut: rate ? chosen!.sample.latest!.tx : null,
       rx: rate?.rx ?? null, tx: rate?.tx ?? null, intervalMs: rate?.intervalMs ?? null,
       drop: rate ? chosen!.sample.drop : null,
-      missingOnBusyHost, protocolMismatch,
+      missingOnBusyHost, protocolMismatch, collectionIssue,
       protocolRates: { tcp: rate?.tcp ?? null, udp: rate?.udp ?? null },
       counters: { tcp: rate?.tcp ? latest?.tcp ?? null : null, udp: rate?.udp ? latest?.udp ?? null : null },
       capacityIn: capacity?.rx.capacity ?? null, capacityOut: capacity?.tx.capacity ?? null,
@@ -460,14 +462,14 @@ export async function getMonitoringSnapshot(view: "overview" | "hosts" | "rules"
       measured: measured.length, enabled: affectedRules.filter(rule => rule.isEnabled).length,
       active: scopedActive.length, businesses: new Set(scopedActive.flatMap(rule => rule.business ? [rule.business.id] : [])).size,
       bursts: affectedRules.filter(rule => rule.burst || rule.warning).length,
-      problems: affectedRules.filter(rule => rule.isEnabled && (rule.diagnostic || rule.drop || rule.protocolMismatch || rule.missingOnBusyHost || rule.congestion || rule.congestionWarning)).length,
+      problems: affectedRules.filter(rule => rule.isEnabled && (rule.diagnostic || rule.drop || rule.protocolMismatch || rule.collectionIssue || rule.missingOnBusyHost || rule.congestion || rule.congestionWarning)).length,
       hosts: hosts.length, online: online.size, capacityUnknown: hosts.filter(host => host.capacity.rx.capacity === null || host.capacity.tx.capacity === null).length,
       overloaded: hosts.filter(host => host.capacity.status === "critical" || host.capacity.status === "warning").length,
     },
     hosts: hostDetails ? hosts : hosts.map(({ id, name }) => ({ id, name })),
     overviewHosts: view === "overview" ? hosts.filter(host => host.capacity.peak !== null)
       .sort((a, b) => b.capacity.peak! - a.capacity.peak!).slice(0, 5) : [],
-    rules: view === "rules" || view === "events" ? (view === "events" ? affectedRules.filter(rule => rule.burst || rule.warning || rule.congestion || rule.congestionWarning || rule.diagnostic || rule.drop || rule.protocolMismatch || rule.missingOnBusyHost) : affectedRules)
+    rules: view === "rules" || view === "events" ? (view === "events" ? affectedRules.filter(rule => rule.burst || rule.warning || rule.congestion || rule.congestionWarning || rule.diagnostic || rule.drop || rule.protocolMismatch || rule.collectionIssue || rule.missingOnBusyHost) : affectedRules)
       .map(rule => ({ ...rule, points: focus?.ruleId === rule.id || focus?.businessId ? rule.points : rule.points.slice(-6), todayBytes: today.get(rule.id) ?? null })) : [],
     businesses: view === "rules" ? data.businesses : [],
     groups: view === "hosts" ? data.groups : [],

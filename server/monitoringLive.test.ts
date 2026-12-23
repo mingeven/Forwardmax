@@ -301,6 +301,11 @@ test("protocol history records unique windows and preserves missing protocols", 
   history.observe(7, points);
   history.observe(8, [{ ...points[0], udp: undefined }]);
   await history.flush(400000);
+  const replay = new ProtocolHistory();
+  replay.observe(7, points);
+  replay.observe(9, points);
+  await replay.flush(400000);
+  assert.equal((await protocolHistory(9,0)).length, 1);
   const [window] = await protocolHistory(7,0);
   assert.equal(window.tcp,null);
   assert.equal(window.udp?.bytesRx,2400000);
