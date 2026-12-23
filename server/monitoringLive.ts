@@ -5,7 +5,12 @@ import { monitoringFreshnessMs, monitoringMbps } from "../shared/monitoring";
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const name = z.string().regex(/^[\w.:-]{1,96}$/);
 const nicSchema = z.object({ name, rx: count, tx: count, drops: count, errors: count, identity: z.string().regex(/^\d{1,12}$/).optional() });
+const protocolCounter = z.object({
+  rx: count, tx: count, packetsIn: count.optional(), packetsOut: count.optional(), errors: count.optional(),
+});
+const protocolFields = { tcp: protocolCounter.optional(), udp: protocolCounter.optional() };
 const ruleSchema = z.object({
+  ...protocolFields,
   id: z.number().int().positive(), rx: count, tx: count,
   source: z.enum(["gost-native-v1", "guard-native-v1", "fxp-entry-v1"]),
   epoch: z.string().regex(/^[a-f0-9]{64}$/),
@@ -19,6 +24,7 @@ const ruleSchema = z.object({
   }).optional(),
 });
 const kernelRuleSchema = ruleSchema.pick({ id: true, rx: true, tx: true, epoch: true }).extend({
+  ...protocolFields,
   source: z.enum(["native-nft-v1", "iptables-v1", "process-nft-v1", "process-iptables-v1"]),
 });
 const kernelBatchSchema = z.object({ tick: count, rules: z.array(kernelRuleSchema).max(512) });
@@ -43,20 +49,46 @@ const interfaceBatchSchema = payloadSchema.pick({ process: true, startedAt: true
 });
 
 type Counter = { rx: number; tx: number };
-type Rate = {
+type ProtocolSample = Counter & { tcp?: Counter; udp?: Counter };
+type ProtocolRate = Counter & { bytesRx: number; bytesTx: number };
+export type Rate = {
+  tcp?: ProtocolRate; udp?: ProtocolRate;
   at: number; intervalMs: number; rx: number; tx: number;
   bytesRx: number; bytesTx: number;
   rttMs?: number;
 };
+// An older Agent may supply only the aggregate. Never infer a missing
+// protocol from the panel configuration or from an active socket.
+function splitRate(row: ProtocolSample, prior: ProtocolSample, interval: number) {
+  const complete = (sample: ProtocolSample) => (sample.tcp || sample.udp)
+    && (sample.tcp?.rx ?? 0) + (sample.udp?.rx ?? 0) === sample.rx
+    && (sample.tcp?.tx ?? 0) + (sample.udp?.tx ?? 0) === sample.tx;
+  if (!complete(row) || !complete(prior)) return {};
+  const rates: Pick<Rate, "tcp" | "udp"> = {};
+  for (const kind of ["tcp", "udp"] as const) {
+    const next = row[kind], last = prior[kind];
+    if (!next && !last) continue;
+    if (!next || !last || next.rx < last.rx || next.tx < last.tx) return {};
+    const bytesRx = next.rx - last.rx, bytesTx = next.tx - last.tx;
+    rates[kind] = { bytesRx, bytesTx, rx: monitoringMbps(bytesRx, interval), tx: monitoringMbps(bytesTx, interval) };
+  }
+  return rates;
+}
+
+type Drop = { since: number; baseline: number; value: number; kind: "udp_drop" | "traffic_drop" | "session_idle" };
 type Burst = { direction: "rx" | "tx"; value: number; baseline: number; since: number; onset: "new_traffic" | "growth" };
 type Congestion = { since: number; signals: string[]; interfaceErrors?: number };
 type Detection = {
   hostId: number; instanceId: number; at: number;
-  type: "bandwidth_burst" | "bandwidth_recovered" | "tcp_congestion" | "tcp_recovered";
-  details: Burst | Congestion;
+  type: "bandwidth_burst" | "bandwidth_recovered" | "tcp_congestion" | "tcp_recovered" | Drop["kind"] | "traffic_restored";
+  details: Burst | Congestion | Drop;
 };
 type Series<T extends Counter> = {
   latest: T; epoch: string; tick: number; at: number; points: Rate[];
+  drop?: Drop;
+  dropSince?: Drop;
+  dropRecovery?: number;
+  dropCooldown?: number;
   burst?: Burst;
   warning?: Burst;
   cooldownUntil?: number;
@@ -187,7 +219,8 @@ export class MonitoringLive {
       && host.at - prior.at <= freshnessMs && row.rx >= prior.latest.rx && row.tx >= prior.latest.tx;
     const entry: Series<T> = { latest: row, epoch, tick: host.tick, at: host.at, points: contiguous ? prior.points : [] };
     if (contiguous) {
-      const point = {
+      const point: Rate = {
+        ...splitRate(row, prior.latest, intervalMs),
         at: host.at, intervalMs, rx: monitoringMbps(row.rx - prior.latest.rx, intervalMs),
         tx: monitoringMbps(row.tx - prior.latest.tx, intervalMs), bytesRx: row.rx - prior.latest.rx, bytesTx: row.tx - prior.latest.tx,
       };
@@ -203,6 +236,49 @@ export class MonitoringLive {
       setBounded(this.detections, ++this.eventId, { type, details, at: point.at, hostId, instanceId: entry.latest.id }, 1024);
     this.detectBurst(entry, prior, point, emit);
     this.detectCongestion(entry, prior, point, emit, interfaceErrors);
+    this.detectDrop(entry, prior, point, emit);
+  }
+
+  private detectDrop(entry: Series<z.infer<typeof ruleSchema>>, prior: Series<z.infer<typeof ruleSchema>>, point: Rate,
+    emit: (type: Detection["type"], details: Drop) => void) {
+    entry.dropCooldown = prior.dropCooldown;
+    if (point.at < (prior.dropCooldown ?? 0)) return;
+    const sum = (value: Counter) => value.rx + value.tx;
+    const traffic = sum(point);
+    const udp = point.udp && sum(point.udp);
+    const active = (entry.latest.currentTCP ?? 0) + (entry.latest.udpAssociations ?? 0) > 0;
+    if (prior.drop) {
+      const value = prior.drop.kind === "udp_drop" ? udp : traffic;
+      if (value === undefined) return;
+      const recovered = prior.drop.kind === "session_idle" ? value > 0 : value >= prior.drop.baseline * 0.7;
+      entry.dropRecovery = recovered ? (prior.dropRecovery ?? 0) + 1 : 0;
+      if (entry.dropRecovery >= 3) {
+        emit("traffic_restored", { ...prior.drop, value });
+        entry.dropCooldown = point.at + 30_000;
+      } else if (active || traffic > 0 || prior.drop.kind !== "session_idle") {
+        entry.drop = { ...prior.drop, value };
+      }
+      return;
+    }
+    const base = entry.points.filter(p => point.at - p.at >= 4000 && point.at - p.at <= 30000);
+    const median = (values: number[]) => values.length >= 5 ? values.sort((a,b) => a-b)[Math.floor(values.length / 2)] : 0;
+    const udpBase = median(base.flatMap(p => p.udp ? [sum(p.udp)] : []));
+    const totalBase = median(base.map(sum));
+    let drop: Drop | undefined;
+    if (udp !== undefined && udpBase >= 1 && udp < udpBase * 0.3) {
+      drop = { kind: "udp_drop", since: point.at, value: udp, baseline: udpBase };
+    } else if (totalBase >= 1 && traffic < totalBase * 0.3) {
+      drop = { kind: "traffic_drop", since: point.at, value: traffic, baseline: totalBase };
+    } else if (active && traffic === 0) {
+      drop = { kind: "session_idle", since: point.at, value: 0, baseline: totalBase };
+    }
+    if (!drop || entry.congestion) return;
+    if (prior.dropSince?.kind === drop.kind) drop = { ...prior.dropSince, value: drop.value };
+    entry.dropSince = drop;
+    if (point.at - drop.since >= (drop.kind === "session_idle" ? 15000 : 3000)) {
+      entry.drop = drop;
+      emit(drop.kind, drop);
+    }
   }
 
   private detectBurst<T extends Counter>(entry: Series<T>, prior: Series<T>, point: Rate, emit: (type: Detection["type"], details: Burst) => void) {
@@ -311,6 +387,7 @@ export class MonitoringLive {
       status, latest: entry?.latest ?? null, at: entry?.at ?? null,
       collectedAt: current ? host.collectedAt : null,
       rate: status === "fresh" ? entry!.points.at(-1)! : null,
+      drop: status === "fresh" ? entry?.drop ?? null : null,
       points: entry?.points ?? [], burst: status === "fresh" ? entry?.burst ?? null : null,
       warning: status === "fresh" ? entry?.warning ?? null : null,
       congestion: status === "fresh" ? entry?.congestion ?? null : null,

@@ -7,6 +7,7 @@ import { createQueryCache } from "../queryCache";
 import { withKeyedTaskLock } from "../keyedTaskLock";
 import { isHostStatusOnline } from "../hostStatusNotifier";
 import { trafficAccountingHostIds, shouldAccountForwardRuleTraffic } from "../agentReportRoutes";
+import { ProtocolHistory, protocolHistory } from "../monitoringProtocolHistory";
 import { monitoringLive } from "../monitoringLive";
 import { seamlessBackgroundPaused } from "../seamlessMigrationState";
 import { operationsDay } from "../../shared/operations";
@@ -226,6 +227,17 @@ function monitoredRules(data: Inventory, online: Set<number>) {
         const version = hosts.get(row.hostId)?.agentVersion;
         return /^2\.2\.(\d+)$/.test(String(version || "")) && Number(String(version).split(".").at(-1)) < 218;
       }) ? "unsupported" : "missing";
+    const latest = rate ? chosen?.sample.latest : null;
+    const protocolMismatch = !!latest && (rule.protocol === "tcp" && !!latest.udp
+      || rule.protocol === "udp" && !!latest.tcp || rule.protocol === "both" && !!latest.udp !== !!latest.tcp);
+    const metered = chosen && hosts.get(chosen.hostId)?.config;
+    const capacity = metered && evaluateMonitoringCapacity(metered, null, null);
+    const missingOnBusyHost = status === "missing" && bool(rule.isRunning) && unique.length === 1 && online.has(unique[0].hostId)
+      && (() => {
+        const id = unique[0].hostId;
+        const nic = monitoringLive.host(id, hosts.get(id)?.config.interface).rate;
+        return !!nic && nic.rx + nic.tx >= 1;
+      })();
     const observedTCPPeers = carrying.flatMap(row => (row.sample.latest?.tcpPeers ?? [])
       .map(address => ({ hostId: row.hostId, instanceId: row.instanceId, address })));
     const peers = tunnelIds.length === 1 ? data.exitPeers.get(tunnelIds[0]) : undefined;
@@ -247,6 +259,11 @@ function monitoredRules(data: Inventory, online: Set<number>) {
       source: rate ? chosen!.sample.latest?.source ?? null : null,
       bytesIn: rate ? chosen!.sample.latest!.rx : null, bytesOut: rate ? chosen!.sample.latest!.tx : null,
       rx: rate?.rx ?? null, tx: rate?.tx ?? null, intervalMs: rate?.intervalMs ?? null,
+      drop: rate ? chosen!.sample.drop : null,
+      missingOnBusyHost, protocolMismatch,
+      protocolRates: { tcp: rate?.tcp ?? null, udp: rate?.udp ?? null },
+      counters: { tcp: rate?.tcp ? latest?.tcp ?? null : null, udp: rate?.udp ? latest?.udp ?? null : null },
+      capacityIn: capacity?.rx.capacity ?? null, capacityOut: capacity?.tx.capacity ?? null,
       currentTCP: rate ? chosen?.sample.latest?.currentTCP ?? null : null,
       currentUDP: rate && chosen?.sample.latest?.source !== "gost-native-v1" ? chosen?.sample.latest?.udpAssociations ?? null : null,
       errorsTotal: rate ? chosen?.sample.latest?.errorsTotal ?? null : null,
@@ -261,6 +278,24 @@ function monitoredRules(data: Inventory, online: Set<number>) {
       points: rate ? chosen!.sample.points : [],
     };
   });
+}
+
+const history = new ProtocolHistory();
+let historyRunning = false;
+
+export async function collectProtocolHistory() {
+  if (historyRunning || seamlessBackgroundPaused()) return;
+  historyRunning = true;
+  try {
+    const data = await inventory();
+    const online = new Set(data.hosts.filter(isHostStatusOnline).map(host => host.id));
+    for (const rule of monitoredRules(data, online)) {
+      if (!rule.protocolMismatch && rule.status === "fresh") history.observe(rule.id, rule.points);
+    }
+    await history.flush(Date.now());
+  } finally {
+    historyRunning = false;
+  }
 }
 
 let eventFlushRunning = false;
@@ -301,6 +336,10 @@ export async function flushMonitoringDetections() {
 export function startMonitoringBackground() {
   if (eventLoopStarted) return;
   eventLoopStarted = true;
+  setInterval(() => {
+    void collectProtocolHistory().catch(error => console.warn("[Monitoring] protocol history failed",
+      error instanceof Error ? error.message : String(error)));
+  }, 10_000).unref();
   setInterval(() => {
     void flushMonitoringDetections().catch(error => console.warn("[Monitoring] event batch failed",
       error instanceof Error ? error.message : String(error)));
@@ -421,14 +460,14 @@ export async function getMonitoringSnapshot(view: "overview" | "hosts" | "rules"
       measured: measured.length, enabled: affectedRules.filter(rule => rule.isEnabled).length,
       active: scopedActive.length, businesses: new Set(scopedActive.flatMap(rule => rule.business ? [rule.business.id] : [])).size,
       bursts: affectedRules.filter(rule => rule.burst || rule.warning).length,
-      problems: affectedRules.filter(rule => rule.isEnabled && (rule.diagnostic || rule.congestion || rule.congestionWarning)).length,
+      problems: affectedRules.filter(rule => rule.isEnabled && (rule.diagnostic || rule.drop || rule.protocolMismatch || rule.missingOnBusyHost || rule.congestion || rule.congestionWarning)).length,
       hosts: hosts.length, online: online.size, capacityUnknown: hosts.filter(host => host.capacity.rx.capacity === null || host.capacity.tx.capacity === null).length,
       overloaded: hosts.filter(host => host.capacity.status === "critical" || host.capacity.status === "warning").length,
     },
     hosts: hostDetails ? hosts : hosts.map(({ id, name }) => ({ id, name })),
     overviewHosts: view === "overview" ? hosts.filter(host => host.capacity.peak !== null)
       .sort((a, b) => b.capacity.peak! - a.capacity.peak!).slice(0, 5) : [],
-    rules: view === "rules" || view === "events" ? (view === "events" ? affectedRules.filter(rule => rule.burst || rule.warning || rule.congestion || rule.congestionWarning || rule.diagnostic) : affectedRules)
+    rules: view === "rules" || view === "events" ? (view === "events" ? affectedRules.filter(rule => rule.burst || rule.warning || rule.congestion || rule.congestionWarning || rule.diagnostic || rule.drop || rule.protocolMismatch || rule.missingOnBusyHost) : affectedRules)
       .map(rule => ({ ...rule, points: focus?.ruleId === rule.id || focus?.businessId ? rule.points : rule.points.slice(-6), todayBytes: today.get(rule.id) ?? null })) : [],
     businesses: view === "rules" ? data.businesses : [],
     groups: view === "hosts" ? data.groups : [],
@@ -448,13 +487,14 @@ export async function getMonitoringHistory(ruleId: number, rangeHours: number) {
   const bucketMinutes = rangeHours <= 1 ? 1 : 30;
   return historyCache.get(`rule:${ruleId}:${rangeHours}`, { ttlMs: 30_000 }, async () => {
     const now = Date.now();
-    const [rows, day] = await Promise.all([
+    const [protocols, rows, day] = await Promise.all([
+      protocolHistory(ruleId, now - rangeHours * 3_600_000),
       db.getTrafficSeriesByRule(ruleId, { bucketMinutes, since: new Date(now - rangeHours * 3_600_000) }),
       db.getTrafficSummaryByRule({ ruleIds: [ruleId], since: new Date(now - 24 * 3_600_000), includeLatency: false }),
     ]);
     // The current bucket is incomplete and cannot use the full bucket denominator.
     return {
-      bucketMinutes, rows: rows.filter(row => row.bucket.getTime() + bucketMinutes * 60_000 <= now),
+      protocols, bucketMinutes, rows: rows.filter(row => row.bucket.getTime() + bucketMinutes * 60_000 <= now),
       dailyBytes: day.length ? day.reduce((sum, row) => sum + row.bytesIn + row.bytesOut, 0) : null,
     };
   });

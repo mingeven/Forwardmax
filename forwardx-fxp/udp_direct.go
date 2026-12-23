@@ -226,7 +226,7 @@ func serveEntryUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 	policy := defaultFXPUDPSessionPolicy()
 	var sessionsMu sync.Mutex
 	var workerWG sync.WaitGroup
-	counter := &trafficCounter{monitor: cfg.monitor}
+	counter := &trafficCounter{monitor: cfg.monitor, datagram: true}
 	stopReporting := startTrafficReporter(cfg, counter)
 	defer stopReporting()
 	queueBudget := newDefaultFXPUDPQueueRuleBudget()

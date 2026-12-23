@@ -3,6 +3,8 @@ import { randomBytes } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
+import dgram from "node:dgram";
+import { once } from "node:events";
 import { setTimeout as wait } from "node:timers/promises";
 
 // Run inside a disposable image against an empty SQLite database. Data plane
@@ -150,6 +152,65 @@ const startAgent = () => {
 startAgent();
 const targetPort = 49192;
 const sourcePort = 49193;
+const verifyProtocols = process.env.FORWARDMAX_VERIFY_PROTOCOLS === "1";
+
+// Measure the configured listener, not the loopback NIC. Keep the TCP test
+// below independent of this window so its burst thresholds are unchanged.
+async function measureDatagrams(ruleId, mixed) {
+  const sink = dgram.createSocket("udp4");
+  const sender = dgram.createSocket("udp4");
+  let receivedBytes = 0;
+  sink.on("message", data => { receivedBytes += data.length; });
+  sink.bind(targetPort, "127.0.0.1");
+  await once(sink, "listening");
+  const read = async () => (await get("monitoring.snapshot", { view: "rules", ruleId })).rules[0];
+  const packet = Buffer.alloc(1200, 0x41);
+  let timer;
+  try {
+    const before = await retry(async () => {
+      const row = await read();
+      assert.ok(row?.counters?.udp);
+      return row.counters.udp.rx;
+    }, 55, 500);
+    let sent = 0;
+    const start = performance.now();
+    timer = setInterval(() => {
+      const due = Math.floor((performance.now() - start) * 800 / packet.length);
+      while (sent < due * packet.length) {
+        sender.send(packet, sourcePort, "127.0.0.1");
+        sent += packet.length;
+      }
+    }, 6);
+    const points = new Map();
+    for (let i = 0; i < 16; i++) {
+      await wait(1000);
+      const row = await read();
+      if (i < 6 || !row.protocolRates?.udp || !row.protocolRates.tcp) continue;
+      const { tcp, udp } = row.protocolRates;
+      assert.ok(Math.abs(row.rx - tcp.rx - udp.rx) < 0.00001);
+      if (!mixed) assert.equal(tcp.rx, 0);
+      else assert.ok(tcp.rx > 0);
+      points.set(row.at, { at: row.at, udp: udp.rx, tcp: tcp.rx, total: row.rx, ms: row.intervalMs });
+    }
+    clearInterval(timer);
+    const values = [...points.values()];
+    assert.ok(values.length >= 3, "UDP samples missing");
+    const measured = values.reduce((n, p) => n + p.udp * p.ms, 0) / values.reduce((n, p) => n + p.ms, 0);
+    const row = await retry(async () => {
+      const snapshot = await read();
+      assert.equal(snapshot.counters.udp.rx - before, sent, "listener byte delta");
+      return snapshot;
+    });
+    console.log(JSON.stringify({ kind:"protocol-transfer", mixed, measured, sent, receivedBytes,
+      panelBytes:row.counters.udp.rx - before, points:values }));
+    assert.equal(receivedBytes, sent, "datagram delivery");
+    assert.ok(Math.abs(measured - 6.4) / 6.4 <= 0.05, "UDP stable window error");
+  } finally {
+    clearInterval(timer);
+    sender.close();
+    sink.close();
+  }
+}
 let received = 0;
 let backgroundAccepts = 0;
 const backgroundReceived = [];
@@ -184,7 +245,7 @@ try {
   });
   await serverListen(target, targetPort);
   const rule = await post("rules.create", {
-    hostId: host.id, name: "Loopback TCP stream", forwardType: "gost", protocol: "tcp", sourcePort, targetIp: "127.0.0.1", targetPort,
+    hostId: host.id, name: "Loopback TCP stream", forwardType: "gost", protocol: verifyProtocols ? "both" : "tcp", sourcePort, targetIp: "127.0.0.1", targetPort,
   });
   const ruleId = Number(rule.id);
   assert.ok(ruleId > 0);
@@ -213,6 +274,7 @@ try {
   }
   // Wait for GOST to bring up the configured listener.
   await get("monitoring.snapshot", { view: "rules" });
+  if (verifyProtocols) await measureDatagrams(ruleId, false);
   socket = await connect(sourcePort);
   for (const port of backgroundPorts) backgroundSockets.push(await connect(port));
   if (compareAtScale) {
@@ -359,6 +421,7 @@ try {
           recoveryMs: Date.now() - resumedAt, interruptedTCP: Number(socket.destroyed) }));
       }
     }
+    if (verifyProtocols) await measureDatagrams(ruleId, true);
     if (beforeFootprint) {
       const after = fixtureFootprint();
       if (compareResources) {

@@ -142,7 +142,7 @@ const (
 	fxpUDPIdleTimeout    = 5 * time.Minute
 	fxpProtocolSampleMax = 512
 	fxpMasterContext     = "forwardx-fxp-v2 master"
-	fxpRuntimeVersion    = "2.2.125"
+	fxpRuntimeVersion    = "2.2.126"
 	fxpFallbackRetry     = 5 * time.Second
 	fxpFallbackDial      = 3 * time.Second
 	fxpShutdownDrain     = 5 * time.Second
@@ -1542,7 +1542,7 @@ func serveEntryUDP(conn *net.UDPConn, cfg config, selector *exitEndpointSelector
 	policy := defaultFXPUDPSessionPolicy()
 	var sessionsMu sync.Mutex
 	var workerWG sync.WaitGroup
-	counter := &trafficCounter{monitor: cfg.monitor}
+	counter := &trafficCounter{monitor: cfg.monitor, datagram: true}
 	stopReporting := startTrafficReporter(cfg, counter)
 	defer stopReporting()
 	queueBudget := newDefaultFXPUDPQueueRuleBudget()

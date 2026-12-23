@@ -1246,15 +1246,16 @@ func collectTraffic(cfg Config) time.Duration {
 			nftMarkers:        map[int]bool{},
 			nftProcessMarkers: map[string]bool{},
 		}
+		nftSplit, processSplit, iptSplit := kernelSplit{}, kernelSplit{}, kernelSplit{}
 		if requirements.nativeNFT && !kernelUnavailable {
-			nftCounters, diagnostics.nftMarkers, diagnostics.nftBothDirections = nftablesCounterSnapshotWithDiagnostics()
+			nftCounters, diagnostics.nftMarkers, diagnostics.nftBothDirections = nftablesCounterSnapshotWithDiagnostics(nftSplit)
 		}
 		if requirements.processNFT && !kernelUnavailable {
-			nftProcessCounters, diagnostics.nftProcessMarkers = nftProcessCounterSnapshotWithDiagnostics()
+			nftProcessCounters, diagnostics.nftProcessMarkers = nftProcessCounterSnapshotWithDiagnostics(processSplit)
 		}
 		if !kernelUnavailable && (requirements.iptables || processTrafficNeedsIptablesFallback(states, diagnostics.nftProcessMarkers)) {
 			var iptablesDiagnostics trafficDiagnosticsSnapshot
-			iptablesCounters, iptablesDiagnostics = iptablesCounterSnapshotWithDiagnostics()
+			iptablesCounters, iptablesDiagnostics = iptablesCounterSnapshotWithDiagnostics(iptSplit)
 			diagnostics.iptablesMarkers = iptablesDiagnostics.iptablesMarkers
 			diagnostics.ip6tablesMarkers = iptablesDiagnostics.ip6tablesMarkers
 		}
@@ -1310,6 +1311,16 @@ func collectTraffic(cfg Config) time.Duration {
 				counters, byteSource, byteEpoch = nativeSample.counters, nativeSample.source, nativeSample.epoch
 			} else if !kernelUnavailable && len(kernelSample.Rules) < 512 {
 				if row, ok := kernelMonitoringRule(state, counters, byteSource, diagnostics); ok {
+					switch byteSource {
+					case "native-nft-v1":
+						nftSplit.attach(&row, strconv.Itoa(state.RuleID), state.Protocol)
+					case trafficConnectionSourceProcessNFT:
+						processSplit.attach(&row, state.Port, state.Protocol)
+					default:
+						if !diagnostics.ip6tablesMarkers[state.Port] {
+							iptSplit.attach(&row, state.Port, state.Protocol)
+						}
+					}
 					kernelSample.Rules = append(kernelSample.Rules, row)
 				}
 			}
@@ -2926,14 +2937,14 @@ func iptablesCounterSnapshot() map[string]trafficCounters {
 	return counters
 }
 
-func iptablesCounterSnapshotWithDiagnostics() (map[string]trafficCounters, trafficDiagnosticsSnapshot) {
+func iptablesCounterSnapshotWithDiagnostics(split ...kernelSplit) (map[string]trafficCounters, trafficDiagnosticsSnapshot) {
 	chainCounters := map[string]map[string]uint64{}
 	diagnostics := trafficDiagnosticsSnapshot{
 		iptablesMarkers:  map[string]bool{},
 		ip6tablesMarkers: map[string]bool{},
 		nftMarkers:       map[int]bool{},
 	}
-	parseIptablesCounterSnapshot("iptables", chainCounters, diagnostics.iptablesMarkers)
+	parseIptablesCounterSnapshot("iptables", chainCounters, diagnostics.iptablesMarkers, split...)
 	parseIptablesCounterSnapshot("ip6tables", chainCounters, diagnostics.ip6tablesMarkers)
 
 	out := map[string]trafficCounters{}
@@ -2962,7 +2973,7 @@ func iptablesCounterSnapshotWithDiagnostics() (map[string]trafficCounters, traff
 	return out, diagnostics
 }
 
-func parseIptablesCounterSnapshot(binary string, chainCounters map[string]map[string]uint64, markers map[string]bool) {
+func parseIptablesCounterSnapshot(binary string, chainCounters map[string]map[string]uint64, markers map[string]bool, split ...kernelSplit) {
 	raw, err := commandOutputWithTimeout(5*time.Second, binary, "-t", "mangle", "-nvxL")
 	if err != nil {
 		return
@@ -3008,6 +3019,11 @@ func parseIptablesCounterSnapshot(binary string, chainCounters map[string]map[st
 			chainCounters[marker] = map[string]uint64{}
 		}
 		chainCounters[marker][currentChain] += counterValue
+		if len(split) > 0 && direction != "conn" {
+			if packets, err := strconv.ParseUint(fields[0], 10, 64); err == nil {
+				split[0].add(port, nftProcessCounterProtocol(line), direction, counterValue, packets)
+			}
+		}
 	}
 }
 
@@ -3016,7 +3032,7 @@ func nftablesCounterSnapshot() map[int]trafficCounters {
 	return counters
 }
 
-func nftablesCounterSnapshotWithDiagnostics() (map[int]trafficCounters, map[int]bool, map[int]bool) {
+func nftablesCounterSnapshotWithDiagnostics(split ...kernelSplit) (map[int]trafficCounters, map[int]bool, map[int]bool) {
 	out := map[int]trafficCounters{}
 	markers := map[int]bool{}
 	observed := map[int]uint8{}
@@ -3059,6 +3075,11 @@ func nftablesCounterSnapshotWithDiagnostics() (map[int]trafficCounters, map[int]
 		}
 		if len(commentMatch) >= 3 {
 			ruleID, _ := strconv.Atoi(commentMatch[1])
+			if len(split) > 0 {
+				if packets, ok := nftCounterPackets(line); ok {
+					split[0].add(commentMatch[1], nftProcessCounterProtocol(line), commentMatch[2], bytesValue, packets)
+				}
+			}
 			counters := out[ruleID]
 			if commentMatch[2] == "in" {
 				counters.In += bytesValue
@@ -3086,17 +3107,17 @@ func nftablesCounterSnapshotWithDiagnostics() (map[int]trafficCounters, map[int]
 	return out, markers, complete
 }
 
-func nftProcessCounterSnapshotWithDiagnostics() (map[string]trafficCounters, map[string]bool) {
+func nftProcessCounterSnapshotWithDiagnostics(split ...kernelSplit) (map[string]trafficCounters, map[string]bool) {
 	out := map[string]trafficCounters{}
 	markers := map[string]bool{}
 	raw, err := commandOutputWithTimeout(5*time.Second, "nft", "-a", "list", "table", "inet", nftProcessTrafficTable)
 	if err != nil {
 		return out, markers
 	}
-	return parseNftProcessCounterSnapshot(string(raw))
+	return parseNftProcessCounterSnapshot(string(raw), split...)
 }
 
-func parseNftProcessCounterSnapshot(raw string) (map[string]trafficCounters, map[string]bool) {
+func parseNftProcessCounterSnapshot(raw string, split ...kernelSplit) (map[string]trafficCounters, map[string]bool) {
 	out := map[string]trafficCounters{}
 	markers := map[string]bool{}
 	markerDirections := map[string]uint8{}
@@ -3130,6 +3151,13 @@ func parseNftProcessCounterSnapshot(raw string) (map[string]trafficCounters, map
 			continue
 		}
 		markers[port+":"+protocol+":"+direction] = true
+		if len(split) > 0 && direction != "conn" {
+			bytes, ok := nftCounterBytes(line)
+			packets, valid := nftCounterPackets(line)
+			if ok && valid {
+				split[0].add(port, protocol, direction, bytes, packets)
+			}
+		}
 		if direction == "in" {
 			markerDirections[port] |= 1
 		} else if direction == "out" {

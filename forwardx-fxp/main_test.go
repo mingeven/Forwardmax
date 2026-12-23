@@ -305,6 +305,21 @@ func TestForwardXFallbackUsesBackupForTCPAndUDP(t *testing.T) {
 	if reply := udpRoundTrip(t, udpClient, []byte("fallback-udp")); string(reply) != "fallback-udp" {
 		t.Fatalf("unexpected udp reply %q", reply)
 	}
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		for _, row := range fxpMonitoringRows() {
+			if row.Rule != 72 || row.Port != entryPort || row.Datagrams == nil {
+				continue
+			}
+			d := row.Datagrams
+			if d.RX == 12 && d.TX == 12 && d.PacketsIn == 1 && d.PacketsOut == 1 && row.In == 24 && row.Out == 24 {
+				t.Logf("FXP TCP + UDP payload per direction: total=%d udp=%d", row.In, d.RX)
+				return
+			}
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("missing FXP mixed counters")
 }
 
 func TestForwardXTCPRoundTrip(t *testing.T) {

@@ -117,7 +117,7 @@ async function prepare() {
   await lab.startAgent(entry, (await response.json()).token);
   await retry(async () => {
     const host = (await rpc("monitoring.snapshot", { view: "hosts" })).hosts.find(row => row.name === entry.label && row.online);
-    assert.ok(host?.id && host.version === "2.2.232");
+    assert.ok(host?.id && host.version === "2.2.233");
     entry.id = host.id;
   }, 35, 600);
   await post("agentTokens.configureDiscovery", { enabled: false });

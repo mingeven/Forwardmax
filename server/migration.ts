@@ -217,6 +217,7 @@ export const ESSENTIAL_MIGRATION_OMITTED_TABLES = new Set<(typeof MIGRATION_TABL
   "forward_group_latency_stats",
   "traffic_stats",
   "traffic_stat_buckets",
+  "monitoring_protocol_history",
   "operations_traffic_daily",
   "operations_source_daily",
   "operations_source_status",
@@ -755,6 +756,7 @@ const IMPORT_TABLE_ORDER = [
   "forward_group_latency_stats",
   "traffic_stats",
   "traffic_stat_buckets",
+  "monitoring_protocol_history",
   "operations_traffic_daily",
   "operations_source_daily",
   "operations_source_status",
@@ -813,6 +815,7 @@ const BEST_EFFORT_MIGRATION_TABLES = new Set<MigrationTableName>([
   "forward_rule_traffic_counters",
   "traffic_stats",
   "traffic_stat_buckets",
+  "monitoring_protocol_history",
   "operations_traffic_daily",
   "operations_source_daily",
   "operations_source_status",
@@ -1288,6 +1291,10 @@ async function prepareImportRow(table: string, source: Record<string, any>, maps
     case "monitoring_businesses":
       if (!row.code) return null;
       return { row, existingWhere: { code: row.code } };
+
+    case "monitoring_protocol_history":
+      row.ruleId = mapRequiredId(maps, "forward_rules", source.ruleId);
+      return { row, existingWhere: { ruleId: row.ruleId, bucketAt: row.bucketAt } };
 
     case "monitoring_events":
       row.businessId = mapId(maps, "monitoring_businesses", source.businessId);

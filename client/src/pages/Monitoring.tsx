@@ -29,6 +29,7 @@ const marks = {
 } as const;
 const detectionLabels: Record<string, string> = {
   bandwidth_burst: "流量突增", bandwidth_recovered: "带宽恢复",
+  udp_drop: "UDP 持续掉速", traffic_drop: "综合带宽突降", session_idle: "会话持续无流量", traffic_restored: "业务流量恢复",
   tcp_congestion: "TCP 拥塞", tcp_recovered: "TCP 恢复",
 };
 const roles = { entry: "入口", exit: "出口", relay: "中转" } as const;
@@ -171,29 +172,63 @@ function Empty() {
 }
 
 const hourOptions = [[0, "60 秒"], [1 / 6, "10 分钟"], [1, "1 小时"], [24, "24 小时"], [168, "7 天"], [720, "30 天"]] as const;
+function measurementIssue(rule: Rule) {
+  if (rule.protocolMismatch) return t("运行时与配置协议不一致");
+  if (rule.missingOnBusyHost) return t("主机有流量，规则样本缺失");
+  return rule.drop ? t(detectionLabels[rule.drop.kind]) : null;
+}
+
 function RuleDetail({ rule, hostName, linkName }: { rule: Rule; hostName: (id: number) => string; linkName: (id: number) => string }) {
   const [hours, setHours] = useState<typeof hourOptions[number][0]>(0);
-  const history = trpc.monitoring.history.useQuery({ ruleId: rule.id, hours: hours || 24 }, { staleTime: 30_000 });
-  const rows = history.data?.rows;
+  const [protocol, setProtocol] = useState<"combined" | "tcp" | "udp">("combined");
+  const history = trpc.monitoring.history.useQuery({ ruleId: rule.id, hours: hours || 24 }, { staleTime: 30_000, refetchInterval: 60_000 });
   const bucket = history.data?.bucketMinutes;
-  const points = hours === 0 ? rule.points.slice(-34) : (rows ?? []).map(row => ({
+  const current = protocol === "combined" ? rule : rule.protocolRates[protocol];
+  const counter = protocol === "combined" ? null : rule.counters[protocol];
+  const recent = rule.points.slice(-34).map(row => {
+    const rate = protocol === "combined" ? row : row[protocol];
+    return { at: row.at, rx: rate?.rx ?? null, tx: rate?.tx ?? null };
+  });
+  const series = history.data?.protocols ?? [];
+  const recorded = protocol === "combined" ? [] : series.flatMap(row => {
+    const rate = row[protocol];
+    return rate ? [{ at: row.at, ...rate }] : [];
+  });
+  const points = hours === 0 ? recent : protocol === "combined" ? (history.data?.rows ?? []).map(row => ({
     at: row.bucket.getTime(), rx: monitoringMbps(row.bytesIn, bucket! * 60_000), tx: monitoringMbps(row.bytesOut, bucket! * 60_000),
-  }));
-  const values = rule.points.map(row => row.rx + row.tx).sort((a, b) => a - b);
+  })) : series.map(row => ({ at: row.at, rx: row[protocol]?.rx ?? null, tx: row[protocol]?.tx ?? null }));
+  const values = recent.flatMap(row => row.rx === null || row.tx === null ? [] : [row.rx + row.tx]).sort((a,b) => a-b);
+  const peaks = protocol === "combined" ? series : recorded;
+  const used = (value: number | null | undefined, cap: number | null) => value == null || !cap ? "—" : fixed(value * 100 / cap) + "%";
+  const coverage = rule.protocolMismatch ? "运行时与配置协议不一致"
+    : rule.status !== "fresh" ? statusLabels[rule.status]
+    : !current ? "当前协议不可测"
+    : current.rx === 0 && current.tx === 0 ? "暂无流量"
+    : !rule.protocolRates.tcp && !rule.protocolRates.udp ? "仅综合可测" : "已测量";
   const percent = (p: number) => values.length ? values[Math.ceil(values.length * p) - 1] : null;
   return <Card>
     <CardHeader className="gap-2 p-4 sm:flex-row sm:items-center sm:justify-between">
       <CardTitle className="text-base">{rule.name}</CardTitle>
+      <div className="flex flex-wrap gap-2">
+      <MonitoringSelect label="业务协议" value={protocol} onChange={value => setProtocol(value as typeof protocol)}
+        options={[["combined", t("综合")], ["tcp", "TCP"], ["udp", "UDP"]]} />
       <MonitoringSelect label="趋势范围" value={String(hours)} onChange={value => setHours(Number(value) as typeof hours)}
         options={hourOptions.map(([value, label]) => [String(value), t(label)])} />
+      </div>
     </CardHeader>
     <CardContent className="space-y-3 px-4 pb-4">
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <span>{t("业务上传")} {mbps(rule.rx)}</span><span>{t("业务下载")} {mbps(rule.tx)}</span>
-        <span>{t("今日累计")} {bytes(rule.todayBytes)}</span><span>{t("近 24 小时累计")} {bytes(history.data?.dailyBytes ?? null)}</span>
+        <span>{t("业务上传")} {mbps(current?.rx)}</span><span>{t("业务下载")} {mbps(current?.tx)}</span>
+        <span>{t("入口容量占比")} ↑ {used(current?.rx, rule.capacityIn)} ↓ {used(current?.tx, rule.capacityOut)}</span>
+        <Badge variant="outline">{t(coverage)}</Badge>
+        {protocol === "combined" && <><span>{t("今日累计")} {bytes(rule.todayBytes)}</span><span>{t("近 24 小时累计")} {bytes(history.data?.dailyBytes ?? null)}</span></>}
+        <span>{t("本次运行累计")} ↑ {bytes(protocol === "combined" ? rule.bytesIn : counter?.rx ?? null)} ↓ {bytes(protocol === "combined" ? rule.bytesOut : counter?.tx ?? null)}</span>
+        {protocol === "udp" && <span>{t("UDP 数据报")} ↑ {rule.counters.udp?.packetsIn ?? "—"} ↓ {rule.counters.udp?.packetsOut ?? "—"} · {t("本地错误")} {rule.counters.udp?.errors ?? "—"}</span>}
       </div>
       <p className="text-xs text-muted-foreground">{t("短窗分位与峰值")} · P50 {mbps(percent(0.5))} · P95 {mbps(percent(0.95))} · {t("峰值")} {mbps(values.at(-1))}</p>
-      {hours > 0 && <p className="text-xs text-muted-foreground">{t("历史曲线使用计费采样分桶平均值")}{bucket ? ` · ${bucket} min` : ""}</p>}
+      {hours > 0 && <p className="text-xs text-muted-foreground">{protocol === "combined" ? t("历史曲线使用计费采样分桶平均值") : t("协议历史只统计有效采样窗口")}
+        {" · "}{protocol === "combined" ? bucket : 5} min · {t("实测峰值")} {mbps(peaks.length ? Math.max(...peaks.map(row => row.peak)) : null)}
+        {protocol !== "combined" && (recorded.length ? " · " + t("已采样累计") + " " + bytes(recorded.reduce((n, row) => n + row.bytesRx + row.bytesTx, 0)) : " · " + t("无协议历史"))}</p>}
       {hours > 0 && history.error && <p className="text-sm text-destructive">{history.error.message}</p>}
       <Trend points={points} labels={["业务上传", "业务下载"]} />
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
@@ -222,6 +257,7 @@ function RuleDetail({ rule, hostName, linkName }: { rule: Rule; hostName: (id: n
       {(rule.congestion || rule.congestionWarning) && <p className="text-sm text-destructive">
         {rule.congestion ? t("TCP 拥塞") : t("TCP 拥塞预警")}
       </p>}
+      {measurementIssue(rule) && <p className="text-sm text-amber-700 dark:text-amber-300">{measurementIssue(rule)}</p>}
       {rule.diagnostic && <p className="text-sm text-destructive">{rule.diagnostic}</p>}
       {rule.business?.notes && <p className="whitespace-pre-wrap break-words text-sm">{t("备注")} · {rule.business.notes}</p>}
     </CardContent>
@@ -243,10 +279,10 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
   const rank = (row: Rule) => sort === "upload" ? row.rx ?? -1 : sort === "download" ? row.tx ?? -1
     : row.rx === null ? -1 : row.rx + (row.tx ?? 0);
   const needle = search.trim().toLowerCase();
-  const anomaly = (row: Rule) => row.congestion ? 4 : row.congestionWarning ? 3 : row.diagnostic || row.status === "offline" ? 2 : row.burst || row.warning ? 1 : 0;
+  const anomaly = (row: Rule) => row.congestion ? 4 : row.congestionWarning ? 3 : measurementIssue(row) || row.diagnostic || row.status === "offline" ? 2 : row.burst || row.warning ? 1 : 0;
   const rows = data.rules.filter(row => (!entry || row.entryIds.includes(Number(entry))) &&
     (!exit || (observedExitsOnly ? row.observedExitIds : row.exitIds).includes(Number(exit)))
-    && (!link || row.tunnelIds.includes(Number(link))) && (!mode || (mode === "burst" ? !!(row.burst || row.warning) : mode === "error" ? !!(row.diagnostic || row.congestion || row.congestionWarning) : (row.rx ?? 0) + (row.tx ?? 0) > 0))
+    && (!link || row.tunnelIds.includes(Number(link))) && (!mode || (mode === "burst" ? !!(row.burst || row.warning) : mode === "error" ? !!(measurementIssue(row) || row.diagnostic || row.congestion || row.congestionWarning) : (row.rx ?? 0) + (row.tx ?? 0) > 0))
     && [row.name, row.business?.name, row.business?.code, row.business?.studio, row.business?.notes].some(value => value?.toLowerCase().includes(needle)))
     .sort((a, b) => (sort === "anomaly" ? anomaly(b) - anomaly(a) : 0) || rank(b) - rank(a));
   const detail = focus.ruleId ? data.rules.find(rule => rule.id === focus.ruleId) : null;
@@ -298,7 +334,7 @@ function RuleView({ data, focus }: { data: Snapshot; focus: { ruleId?: number; b
             <td className="whitespace-nowrap px-3 py-2.5 font-mono">{mbps(rule.rx === null || rule.tx === null ? null : rule.rx + rule.tx)}</td>
             <td className="whitespace-nowrap px-3 py-2.5 font-mono">{rule.currentTCP ?? "—"} / {rule.currentUDP ?? "—"}</td>
             <td className="px-3 py-2.5 font-mono">{bytes(rule.todayBytes)}</td>
-            <td className="px-3 py-2.5"><Status value={rule.status} />
+            <td className="px-3 py-2.5"><Status value={rule.status} />{measurementIssue(rule) && <p className="text-xs text-amber-700 dark:text-amber-300">{measurementIssue(rule)}</p>}
               {(rule.burst || rule.warning) && <Badge variant="outline" className="ml-1 text-amber-600">{rule.burst ? t("流量突增") : t("带宽预警")}</Badge>}
               {(rule.congestion || rule.congestionWarning) && <Badge variant="outline" className="ml-1 text-destructive">{rule.congestion ? t("TCP 拥塞") : t("TCP 拥塞预警")}</Badge>}
             </td>
@@ -362,7 +398,7 @@ function EventView({ data }: { data: Snapshot }) {
       <CardContent className="space-y-2 px-4 pb-4">
         {data.rules.map(rule => <Link key={rule.id} href={monitorLink("rules", { ruleId: rule.id })} className="block rounded-lg border bg-muted/20 p-2.5 text-sm hover:bg-muted">
           <span className="font-medium">{rule.name}</span><span className="ml-2 text-xs text-amber-700 dark:text-amber-300">
-            {rule.congestion ? t("TCP 拥塞") : rule.congestionWarning ? t("TCP 拥塞预警") : rule.burst ? t("流量突增") : rule.warning ? t("带宽预警") : rule.diagnostic}
+            {rule.congestion ? t("TCP 拥塞") : rule.congestionWarning ? t("TCP 拥塞预警") : rule.burst ? t("流量突增") : rule.warning ? t("带宽预警") : measurementIssue(rule) ?? rule.diagnostic}
           </span>
         </Link>)}
         {events.data?.rows.map(event => {

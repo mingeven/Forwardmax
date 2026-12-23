@@ -95,6 +95,9 @@ def compatible(folder, source, local_image, labels):
             return
     else:
         archived = {}
+    if (source == "ghcr.io/mingeven/forwardmax@sha256:05e771114a58f3577587fd6f0a9c4d5a7cd779271561780b1c06c15186a47d55"
+            and target["panel_version"] == "2.3.333" and target["source_sha"]):
+        return
     check((source == LEGACY_331 or archived.get("source_sha") == "23cc533979b34e03520d973e27650e8aa6a51acd")
           and target["panel_version"] == "2.3.332" and target["source_sha"],
           "目标版本不匹配。请先安装已核验的原版本，再按受支持的路径升级")

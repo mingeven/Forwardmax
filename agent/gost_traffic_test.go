@@ -331,6 +331,9 @@ func TestGuardNativeTrafficCountsLiveUDP(t *testing.T) {
 	for server.trafficOut.Load() < 24 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
+	if server.monitoringUDPIn.Load() != 24 || server.monitoringUDPOut.Load() != 24 || server.monitoringPacketsIn.Load() != 3 || server.monitoringPacketsOut.Load() != 3 || server.monitoringUDPErrors.Load() != 0 {
+		t.Fatal("Guard UDP payload and packet counters diverged")
+	}
 	if in, out, conns := server.trafficIn.Load(), server.trafficOut.Load(), server.trafficConns.Load(); in != 24 || out != 24 || conns != 1 {
 		t.Fatalf("UDP counters %d/%d sessions=%d", in, out, conns)
 	}

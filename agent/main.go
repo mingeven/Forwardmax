@@ -39,7 +39,7 @@ import (
 	"os/signal"
 )
 
-var Version = "2.2.232"
+var Version = "2.2.233"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value
@@ -11669,27 +11669,30 @@ func stopProtocolGuardRateTimer(timer *time.Timer) {
 }
 
 type protocolGuardServer struct {
-	rule               guardRule
-	tcpLn              net.Listener
-	udpConn            net.PacketConn
-	done               chan struct{}
-	doneOnce           sync.Once
-	ctx                context.Context
-	cancel             context.CancelFunc
-	rateMu             sync.RWMutex
-	rateScope          string
-	rateIn             *protocolGuardSharedRateLimiter
-	rateOut            *protocolGuardSharedRateLimiter
-	rateChanged        chan struct{}
-	closed             bool
-	trafficIn          atomic.Uint64
-	trafficOut         atomic.Uint64
-	trafficConns       atomic.Uint64
-	trafficEpoch       string
-	monitoringTCP      atomic.Uint64
-	monitoringUDP      atomic.Uint64
-	monitoringFailures atomic.Uint64
-	monitoringClients  guardTCPMonitor
+	rule                                                   guardRule
+	tcpLn                                                  net.Listener
+	udpConn                                                net.PacketConn
+	done                                                   chan struct{}
+	doneOnce                                               sync.Once
+	ctx                                                    context.Context
+	cancel                                                 context.CancelFunc
+	rateMu                                                 sync.RWMutex
+	rateScope                                              string
+	rateIn                                                 *protocolGuardSharedRateLimiter
+	rateOut                                                *protocolGuardSharedRateLimiter
+	rateChanged                                            chan struct{}
+	closed                                                 bool
+	trafficIn                                              atomic.Uint64
+	trafficOut                                             atomic.Uint64
+	trafficConns                                           atomic.Uint64
+	trafficEpoch                                           string
+	monitoringTCP                                          atomic.Uint64
+	monitoringUDP                                          atomic.Uint64
+	monitoringTCPIn, monitoringTCPOut                      atomic.Uint64
+	monitoringUDPIn, monitoringUDPOut, monitoringUDPErrors atomic.Uint64
+	monitoringPacketsIn, monitoringPacketsOut              atomic.Uint64
+	monitoringFailures                                     atomic.Uint64
+	monitoringClients                                      guardTCPMonitor
 }
 
 func newProtocolGuardServer(rule guardRule) *protocolGuardServer {
@@ -13053,6 +13056,7 @@ func (s *protocolGuardServer) copyTCPToTargetWithGuard(ctx context.Context, cfg 
 		}
 		n, err := target.Write(chunk)
 		s.trafficIn.Add(uint64(n))
+		s.monitoringTCPIn.Add(uint64(n))
 		return err
 	}
 	if err := writeChunk(initial); err != nil {
@@ -13089,6 +13093,7 @@ func (s *protocolGuardServer) copyTCPToClientWithGuard(ctx context.Context, cfg 
 			}
 			written, writeErr := client.Write(chunk)
 			s.trafficOut.Add(uint64(written))
+			s.monitoringTCPOut.Add(uint64(written))
 			if writeErr != nil {
 				return writeErr
 			}
@@ -13204,6 +13209,12 @@ func (s *protocolGuardServer) serveUDP() {
 		target := session.target
 		sessionMu.Unlock()
 		written, err := target.Write(packet)
+		s.monitoringUDPIn.Add(uint64(written))
+		if err == nil {
+			s.monitoringPacketsIn.Add(1)
+		} else {
+			s.monitoringUDPErrors.Add(1)
+		}
 		s.trafficIn.Add(uint64(written))
 		if err != nil {
 			sessionMu.Lock()
@@ -13234,6 +13245,12 @@ func (s *protocolGuardServer) copyUDPToClient(key string, clientAddr net.Addr, t
 				break
 			}
 			written, err := s.udpConn.WriteTo(buf[:n], clientAddr)
+			s.monitoringUDPOut.Add(uint64(written))
+			if err == nil {
+				s.monitoringPacketsOut.Add(1)
+			} else {
+				s.monitoringUDPErrors.Add(1)
+			}
 			s.trafficOut.Add(uint64(written))
 			if err != nil {
 				if shouldLogAgentReport(fmt.Sprintf("protocol-guard-udp-reply:%d", s.rule.RuleID), agentReportLogInterval) {

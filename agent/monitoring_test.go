@@ -161,3 +161,37 @@ func TestKernelMonitoringRejectsIncompleteOrUnattributedCounters(t *testing.T) {
 		t.Fatal("GOST must continue using native listener accounting")
 	}
 }
+
+func TestKernelMixedProtocolByteBoundary(t *testing.T) {
+	split := kernelSplit{}
+	raw := `chain input {
+ tcp dport 8000 counter packets 3 bytes 1234 comment "fwx-stat-8000:in"
+ udp dport 8000 counter packets 5 bytes 700 comment "fwx-stat-8000:in"
+ }
+ chain output {
+ tcp sport 8000 counter packets 4 bytes 123 comment "fwx-stat-8000:out"
+ udp sport 8000 counter packets 1 bytes 234 comment "fwx-stat-8000:out"
+ }`
+	totals, _ := parseNftProcessCounterSnapshot(raw, split)
+	value := totals["8000"]
+	row := monitoringRule{RX: value.In, TX: value.Out}
+	split.attach(&row, "8000", "both")
+	if row.UDP == nil || row.TCP == nil || row.TCP.RX != 1234 || row.UDP.RX != 700 || row.TCP.TX != 123 || row.UDP.TX != 234 || *row.UDP.PacketsIn != 5 {
+		t.Fatalf("protocol mismatch %+v", row)
+	}
+	row = monitoringRule{RX: value.In, TX: value.Out}
+	split.add("8000", "udp", "in", 700, 5)
+	split.attach(&row, "8000", "both")
+	if row.UDP != nil || row.TCP != nil {
+		t.Fatal("duplicate chain must not be attributed")
+	}
+}
+
+func TestDatagramsWakeSamplingWithoutTCPSessions(t *testing.T) {
+	before := monitoringRule{ID: 9, Source: "gost-native-v1", Epoch: "epoch", RX: 100}
+	after := before
+	after.RX += 1200
+	if !monitoringHasActivity([]monitoringRule{before}, []monitoringRule{after}) {
+		t.Fatal("UDP-only activity was missed")
+	}
+}

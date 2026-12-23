@@ -48,6 +48,7 @@ export const MIGRATION_TABLES = [
   "monitoring_businesses",
   "forward_rules",
   "monitoring_events",
+  "monitoring_protocol_history",
   "rule_groups",
   "rule_group_members",
   "forward_groups",
@@ -652,6 +653,12 @@ const tables: TableDef[] = [
     c("studio", "text"), c("notes", "text"), c("normalMbps", "real"), c("peakMbps", "real"),
     c("enabled", "bool", { notNull: true, default: true }), c("priority", "int", { notNull: true, default: 0 }),
   ], unique: [["code"]] },
+  { name: "monitoring_protocol_history", columns: [
+    c("id", "id"), c("ruleId", "int", { notNull: true }), c("bucketAt", "bigint", { notNull: true }),
+    c("windowMs", "int", { notNull: true }), c("peakMbps", "real", { notNull: true }),
+    c("tcpIn", "bigint"), c("tcpOut", "bigint"), c("tcpPeak", "real"),
+    c("udpIn", "bigint"), c("udpOut", "bigint"), c("udpPeak", "real"),
+  ], unique: [["ruleId", "bucketAt"]], indexes: [["bucketAt"]] },
   { name: "monitoring_events", columns: [
     c("id", "id"), c("businessId", "int"), c("ruleId", "int"), c("hostId", "int"),
     c("type", "varchar", { length: 32, notNull: true }), c("details", "text"),

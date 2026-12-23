@@ -1,4 +1,4 @@
-// GitHub-hosted AMD64 runner only. Keep one isolated volume across the actual 331 -> 332 upgrade.
+// GitHub-hosted AMD64 runner only. Keep one isolated volume across the actual 332 -> 333 upgrade.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -10,9 +10,9 @@ import { retry } from "./phase031-workload.mjs";
 
 const [image, sha, evidence] = process.argv.slice(2);
 assert.ok(process.env.RUNNER_ENVIRONMENT === "github-hosted" && process.env.GITHUB_SHA === sha && image && evidence);
-const baseline = "ghcr.io/mingeven/forwardmax@sha256:68fa36b2c3f17ff8b281d708b2f8cc75c4e94f5bbb1d43f509d09e10960b957f";
+const baseline = "ghcr.io/mingeven/forwardmax@sha256:05e771114a58f3577587fd6f0a9c4d5a7cd779271561780b1c06c15186a47d55";
 const proxy = readFileSync("deploy/lab-panel.compose.yml", "utf8").match(/image: (docker.io\/library\/caddy@sha256:[a-f0-9]{64})/)[1];
-const tmp = mkdtempSync(join(tmpdir(), "ops332-"));
+const tmp = mkdtempSync(join(tmpdir(), "ops333-"));
 const id = "ops" + randomBytes(6).toString("hex");
 const oldVol = id + "-old-data";
 const newVol = id + "-new-data";
@@ -71,10 +71,10 @@ function compare(start, end) {
     rxTxBytes: end.bytes - start.bytes, rssKiB: end.rssKiB, initialRssKiB: start.rssKiB };
 }
 async function measure(ref, previous) {
-  stage = (previous ? "331" : "332") + " inspect image and start panel";
+  stage = (previous ? "332" : "333") + " inspect image and start panel";
   const identity = JSON.parse(docker("image","inspect",ref))[0];
   const revision = identity.Config.Labels["org.opencontainers.image.revision"];
-  assert.equal(revision, previous ? "23cc533979b34e03520d973e27650e8aa6a51acd" : sha);
+  assert.equal(revision, previous ? "1a7530e1750c8a41bf6856b858050522e13409c2" : sha);
   const panel = launch("panel", "-v", (previous ? oldVol : newVol) + ":/data", "-e", "DATABASE_TYPE=sqlite","-e","FORWARDX_TRUST_PROXY=1", ref);
   const origin = "http://" + networkIP(panel) + ":3000";
   let cookie;
@@ -86,14 +86,14 @@ async function measure(ref, previous) {
     cookie = response.headers.get("set-cookie")?.split(";",1)[0] ?? cookie;
     return (await response.json()).result.data.json;
   }
-  stage = (previous ? "331" : "332") + " check SQLite and original account";
+  stage = (previous ? "332" : "333") + " check SQLite and original account";
   const setup = await retry(() => rpc("setup.status"), 45, 500);
   assert.equal(setup.hasAdmin, !previous);
   if (previous || !setup.databaseConfigured) await rpc("setup.saveDatabase", {type:"sqlite", sqlite:{path:"/data/forwardx.db"}});
   if (previous) await rpc("setup.createAdmin", {email:username, password, name:"Ops fixture"});
   await rpc("auth.login",{username,password});
   if (previous) {
-    stage = "331 Agent registration";
+    stage = "332 Agent registration";
     const {key} = await rpc("agentTokens.configureDiscovery",{enabled:true});
     const discover = await fetch(origin + "/api/agent/discover", {method:"POST",
       headers:{"content-type":"application/json", authorization:"Bearer " + key},
@@ -105,7 +105,7 @@ async function measure(ref, previous) {
     await rpc("agentTokens.configureDiscovery",{enabled:false});
   }
   // A private CA and internal Docker bridge exercise actual TLS without public ACME or public DNS.
-  stage = (previous ? "331" : "332") + " create private Caddy TLS site";
+  stage = (previous ? "332" : "333") + " create private Caddy TLS site";
   const caddyfile = file("Caddyfile");
   writeFileSync(caddyfile, `{
   default_bind 0.0.0.0
@@ -124,14 +124,14 @@ ops.fixture.test {
 `);
   const caddy = launch("ops.fixture.test", "-v", file("Caddyfile") + ":/etc/caddy/Caddyfile:ro", proxy);
   const address = networkIP(caddy);
-  stage = (previous ? "331" : "332") + " verify certificate and HTTPS health";
+  stage = (previous ? "332" : "333") + " verify certificate and HTTPS health";
   await retry(async () => {
     docker("cp", caddy + ":/data/caddy/pki/authorities/local/root.crt",file("ca.crt"));
     const health = run("curl","-q","--noproxy","*","-4fsS","--max-time","4","--cacert",file("ca.crt"),
       "--resolve","ops.fixture.test:443:"+address,"https://ops.fixture.test/api/database-health");
     assert.equal(JSON.parse(health).state,"healthy");
   }, 20, 500);
-  stage = (previous ? "331" : "332") + " Agent heartbeat";
+  stage = (previous ? "332" : "333") + " Agent heartbeat";
   const agent = launch("agent","--add-host","ops.fixture.test:"+address,
     "-v",file("ca.crt")+":/tmp/root.crt:ro","-v",file("agent.json")+":/tmp/agent.json:ro",
     "-e","SSL_CERT_FILE=/tmp/root.crt", "--entrypoint","/bin/sh",baseline,"-ec",
@@ -154,7 +154,7 @@ ops.fixture.test {
   }, 35, 750);
   if (previous) expectedHostId = currentHost.id;
   assert.equal(currentHost.id, expectedHostId, "the restored Agent must keep the host identity");
-  stage = (previous ? "331" : "332") + " verify a real IPv4 TCP rule";
+  stage = (previous ? "332" : "333") + " verify a real IPv4 TCP rule";
   const forwards = () => query("SELECT id, name, \"sourcePort\" FROM forward_rules");
   if (previous) {
     const [host] = query("SELECT id FROM hosts");
@@ -179,7 +179,7 @@ ops.fixture.test {
   `,agentIP), 25, 700);
   await sleep(7000);
   const requests = () => Number(docker("exec", caddy,"wc","-l","/tmp/requests.log").split(/\s+/)[0]);
-  stage = (previous ? "331" : "332") + " resource sampling";
+  stage = (previous ? "332" : "333") + " resource sampling";
   const count = requests();
   const controlStart = controlRequests();
   const start = [panel,agent,caddy].map(sample);
@@ -205,7 +205,7 @@ ops.fixture.test {
   appendFileSync(evidence,JSON.stringify(record)+"\n");
   console.log(record);
   if (previous) {
-    stage = "stop 331 and seal a SQLite snapshot";
+    stage = "stop 332 and seal a SQLite snapshot";
     docker("stop",agent,panel);
     const old = file("sealed");
     const data = file("snapshot");
@@ -231,7 +231,7 @@ ops.fixture.test {
   close();
 }
 try {
-  stage = "pull the fixed 331 OCI image";
+  stage = "pull the fixed 332 OCI image";
   docker("pull",baseline);
   stage = "pull the fixed Caddy OCI image";
   docker("pull",proxy);

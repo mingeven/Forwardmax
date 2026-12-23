@@ -239,3 +239,72 @@ test("batched kernel counters keep their own clock, expire and never overwrite n
   now += 45_000;
   assert.equal(live.kernelRule(1, 9).status, "stale");
 });
+
+test("mixed protocol counters, resets and legacy agents never invent a split", () => {
+  let now = start;
+  const live = new MonitoringLive(() => now);
+  const send = (tick: number, tcp: number, udp: number, adjustment = 0) => {
+    now = start + tick;
+    const data = sample(tick, tcp + udp + adjustment, udp);
+    return live.record(1, { ...data, rules: [{ ...data.rules[0], tcp: { rx: tcp, tx: 0 }, udp: { rx: udp, tx: udp } }] });
+  };
+  send(0, 0, 0);
+  send(1000, 125000, 800000);
+  const mixed = live.rule(1, 8).rate!;
+  assert.equal(mixed.rx, 7.4);
+  assert.equal(mixed.tcp?.rx, 1);
+  assert.equal(mixed.udp?.rx, 6.4);
+  assert.equal(mixed.udp?.tx, 6.4);
+  assert.equal(send(1000, 125000, 800000), false);
+  send(2000, 0, 1600000);
+  assert.equal(live.rule(1, 8).rate?.udp, undefined);
+  send(3000, 0, 2400000, 1);
+  assert.equal(live.rule(1, 8).rate?.udp, undefined);
+  now += 1000;
+  live.record(1, sample(4000, 3200000, 3200000));
+  assert.ok(live.rule(1, 8).rate);
+  assert.equal(live.rule(1, 8).rate?.udp, undefined);
+  now += 15000;
+  assert.equal(live.rule(1, 8).rate, null);
+});
+
+test("UDP degradation and recovery emit once even without TCP sessions", () => {
+  for (const tcp of [0, 125000]) {
+    let now = start, rx = 0;
+    const live = new MonitoringLive(() => now);
+    for (let i = 0; i <= 29; i++) {
+      now = start + 1000*i;
+      rx += i >= 12 && i < 23 ? 1000 : 800000;
+      const data = sample(i*1000, rx + tcp*i, 0);
+      live.record(1, { ...data, rules: [{ ...data.rules[0], tcp: {rx: tcp*i, tx: 0}, udp: {rx, tx: 0} }] });
+    }
+    assert.deepEqual(live.pending().map(([, row]) => row.type), ["udp_drop", "traffic_restored"]);
+  }
+});
+
+test("protocol history records unique windows and preserves missing protocols", async t => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(tmpdir() + "/protocol-history-");
+  process.env.DATABASE_TYPE = "sqlite";
+  process.env.DATABASE_CONFIG_PATH = dir+"/database.json";
+  process.env.SQLITE_PATH = dir+"/db";
+  const db = await import("./dbRuntime");
+  const { ProtocolHistory, protocolHistory } = await import("./monitoringProtocolHistory");
+  t.after(async () => { await db.closeDatabase(); rmSync(dir, {recursive:true, force:true}); });
+  await db.connectDatabase({type:"sqlite",sqlite:{path:process.env.SQLITE_PATH}});
+  await (await import("./dbSchema")).ensureDatabaseSchema();
+  const history = new ProtocolHistory();
+  const udp = {rx: 6.4, tx: 0, bytesRx: 800000, bytesTx: 0};
+  const points = [1000,2000,3000].map(at => ({ at, intervalMs:1000, ...udp, udp }));
+  history.observe(7, points);
+  history.observe(7, points);
+  history.observe(8, [{ ...points[0], udp: undefined }]);
+  await history.flush(400000);
+  const [window] = await protocolHistory(7,0);
+  assert.equal(window.tcp,null);
+  assert.equal(window.udp?.bytesRx,2400000);
+  assert.equal(window.udp?.rx,6.4);
+  assert.ok(Math.abs(window.peak - 6.4) < 0.0001);
+  assert.deepEqual(await protocolHistory(8,0),[]);
+});

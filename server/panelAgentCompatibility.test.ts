@@ -5,12 +5,15 @@ import { PANEL_AGENT_COMPATIBILITY } from "../shared/versions";
 test("the previous candidate keeps its Agent mapping without becoming a stable rollback target", async t => {
   const previous = PANEL_AGENT_COMPATIBILITY[1];
   assert.deepEqual(previous, {
-    panelVersion: "2.3.331", agentVersion: "2.2.232", candidateTag: "v2.3.331-port-engines-rc.23cc5339",
+    panelVersion: "2.3.332", agentVersion: "2.2.232", candidateTag: "v2.3.332-ops-rc.1a7530e1",
   });
   assert.deepEqual(PANEL_AGENT_COMPATIBILITY[2], {
-    panelVersion: "2.3.330", agentVersion: "2.2.231", candidateTag: "v2.3.330-stability-rc.cd289cff",
+    panelVersion: "2.3.331", agentVersion: "2.2.232", candidateTag: "v2.3.331-port-engines-rc.23cc5339",
   });
   assert.deepEqual(PANEL_AGENT_COMPATIBILITY[3], {
+    panelVersion: "2.3.330", agentVersion: "2.2.231", candidateTag: "v2.3.330-stability-rc.cd289cff",
+  });
+  assert.deepEqual(PANEL_AGENT_COMPATIBILITY[4], {
     panelVersion: "2.3.329",
     agentVersion: "2.2.230",
     candidateTag: "v2.3.329-stability-rc.f643cd0c",
@@ -27,7 +30,7 @@ test("the previous candidate keeps its Agent mapping without becoming a stable r
   });
   const online = await caller.rollbackVersions({ force: true });
   assert.equal(online.error, undefined);
-  for (const item of PANEL_AGENT_COMPATIBILITY.slice(1, 4)) {
+  for (const item of PANEL_AGENT_COMPATIBILITY.slice(1, 5)) {
     const row = online.compatibility.find(row => row.panelVersion === item.panelVersion);
     assert.equal(row?.agentVersion, item.agentVersion);
     assert.equal(row?.releaseUrl, `${REPO_URL}/releases/tag/${item.candidateTag}`);

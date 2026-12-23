@@ -146,7 +146,17 @@ type monitoringNIC struct {
 	Errors   uint64 `json:"errors"`
 }
 
+type protocolCounter struct {
+	RX         uint64  `json:"rx"`
+	TX         uint64  `json:"tx"`
+	PacketsIn  *uint64 `json:"packetsIn,omitempty"`
+	PacketsOut *uint64 `json:"packetsOut,omitempty"`
+	Errors     *uint64 `json:"errors,omitempty"`
+}
+
 type monitoringRule struct {
+	TCP             *protocolCounter  `json:"tcp,omitempty"`
+	UDP             *protocolCounter  `json:"udp,omitempty"`
 	ID              int               `json:"id"`
 	RX              uint64            `json:"rx"`
 	TX              uint64            `json:"tx"`
@@ -286,7 +296,15 @@ func kernelMonitoringRule(state localRuleState, counters trafficCounters, source
 	}
 	identity := fmt.Sprintf("%d/%s/%s/%s/%d/%s/%s", state.RuleID, state.Port, state.ForwardType,
 		state.TargetIP, state.TargetPort, state.Protocol, source)
+	var tcp, udp *protocolCounter
+	switch strings.ToLower(state.Protocol) {
+	case "tcp":
+		tcp = &protocolCounter{RX: counters.In, TX: counters.Out}
+	case "udp":
+		udp = &protocolCounter{RX: counters.In, TX: counters.Out}
+	}
 	return monitoringRule{
+		TCP: tcp, UDP: udp,
 		ID: state.RuleID, RX: counters.In, TX: counters.Out, Source: source,
 		Epoch: fmt.Sprintf("%x", sha256.Sum256([]byte(identity))),
 	}, true
@@ -305,14 +323,25 @@ func collectMonitoringSample(states []localRuleState) map[string]any {
 		occurrences[state.RuleID]++
 	}
 	for _, state := range states {
-		counter, ok := native[state.Port]
-		if !ok {
-			counter, ok = guard[state.Port]
+		source := native
+		switch strings.ToLower(state.ForwardType) {
+		case "guard":
+			source = guard
+		case "fxp", "forwardx":
+			source = fxp
 		}
-		if !ok {
-			counter, ok = fxp[state.Port]
+		counter, ok := source[state.Port]
+		if counter.source == trafficSourceGuardNative {
+			// Keep billing counters independent. Sum the same two atomic snapshots sent on the wire.
+			counter.counters.In, counter.counters.Out = 0, 0
+			for _, part := range []*protocolCounter{counter.tcp, counter.udp} {
+				if part != nil {
+					counter.counters.In += part.RX
+					counter.counters.Out += part.TX
+				}
+			}
 		}
-		if !ok || occurrences[state.RuleID] != 1 ||
+		if !ok || counter.ruleID != state.RuleID || occurrences[state.RuleID] != 1 ||
 			counter.counters.In > 1<<53-1 || counter.counters.Out > 1<<53-1 {
 			continue
 		}
@@ -321,7 +350,7 @@ func collectMonitoringSample(states []localRuleState) map[string]any {
 			bindings[port] = append(bindings[port], monitoringTCPBinding{state.RuleID, port, counter.epoch})
 		}
 		rules = append(rules, monitoringRule{
-			ID: state.RuleID, RX: counter.counters.In, TX: counter.counters.Out,
+			TCP: counter.tcp, UDP: counter.udp, ID: state.RuleID, RX: counter.counters.In, TX: counter.counters.Out,
 			Source: counter.source, Epoch: counter.epoch,
 			CurrentTCP: counter.currentTCP, ErrorsTotal: counter.errorsTotal,
 			UDPAssociations: counter.udpAssociations, Failures: counter.failures, TCPPeers: counter.tcpPeers,

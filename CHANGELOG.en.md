@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.333] - 2026-12-23
+
+- Separate TCP and UDP rule counters with legacy aggregate reporting and independent billing.
+- Agent 2.2.233. ForwardX FXP runtime `v2.2.126`.
+
 ## [2.3.332] - 2026-12-15
 
 - Improve host location, client entry display and DNS consent. Add independent host quota alerts, manual exit replacement and deployment and recovery checks.

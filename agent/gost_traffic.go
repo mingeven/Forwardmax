@@ -57,6 +57,8 @@ func validTrafficByteIdentity(source, epoch string) bool {
 }
 
 type nativeTrafficSample struct {
+	ruleID          int
+	tcp, udp        *protocolCounter
 	counters        trafficCounters
 	epoch           string
 	source          string
@@ -113,7 +115,7 @@ func parseGostTrafficSnapshot(data []byte, states []localRuleState, runtimeEpoch
 		if strings.ToLower(strings.TrimSpace(state.ForwardType)) != "gost" || !shouldCollectRuleTraffic(state) {
 			continue // Never count FXP, probe, relay or exit services a second time.
 		}
-		sample := nativeTrafficSample{source: trafficSourceGostNative}
+		sample := nativeTrafficSample{source: trafficSourceGostNative, ruleID: state.RuleID}
 		epoch := runtimeEpoch
 		complete := true
 		errorTotal, errorsKnown := uint64(0), true
@@ -141,6 +143,9 @@ func parseGostTrafficSnapshot(data []byte, states []localRuleState, runtimeEpoch
 			// Its UDP counter cannot be used to infer active associations.
 			if protocol == "tcp" {
 				sample.currentTCP = stats.CurrentConns
+				sample.tcp = &protocolCounter{RX: stats.InputBytes, TX: stats.OutputBytes}
+			} else {
+				sample.udp = &protocolCounter{RX: stats.InputBytes, TX: stats.OutputBytes, Errors: stats.TotalErrs}
 			}
 			if stats.TotalErrs == nil || ^uint64(0)-errorTotal < *stats.TotalErrs {
 				errorsKnown = false
@@ -255,16 +260,19 @@ func guardNativeTrafficSnapshot(states []localRuleState) map[string]nativeTraffi
 		}
 		sample := nativeTrafficSample{
 			counters: trafficCounters{In: server.trafficIn.Load(), Out: server.trafficOut.Load(), Connections: server.trafficConns.Load()},
-			epoch:    server.trafficEpoch, source: trafficSourceGuardNative,
+			epoch:    server.trafficEpoch, source: trafficSourceGuardNative, ruleID: state.RuleID,
 		}
 		for _, protocol := range runtimeProtocols(state.Protocol) {
 			switch protocol {
 			case "tcp":
 				value := server.monitoringTCP.Load()
 				sample.currentTCP = &value
+				sample.tcp = &protocolCounter{RX: server.monitoringTCPIn.Load(), TX: server.monitoringTCPOut.Load()}
 			case "udp":
 				value := server.monitoringUDP.Load()
 				sample.udpAssociations = &value
+				in, out, errors := server.monitoringPacketsIn.Load(), server.monitoringPacketsOut.Load(), server.monitoringUDPErrors.Load()
+				sample.udp = &protocolCounter{RX: server.monitoringUDPIn.Load(), TX: server.monitoringUDPOut.Load(), PacketsIn: &in, PacketsOut: &out, Errors: &errors}
 			}
 		}
 		value := server.monitoringFailures.Load()

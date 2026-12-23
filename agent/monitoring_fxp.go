@@ -14,16 +14,17 @@ import (
 )
 
 type fxpMonitoringRow struct {
-	Rule     int      `json:"ruleId"`
-	Port     int      `json:"port"`
-	Tunnel   int      `json:"tunnelId"`
-	Epoch    string   `json:"epoch"`
-	In       uint64   `json:"rx"`
-	Out      uint64   `json:"tx"`
-	TCP      *uint64  `json:"currentTCP"`
-	UDP      *uint64  `json:"udpAssociations"`
-	Failures *uint64  `json:"failures"`
-	Peers    []string `json:"tcpPeers"`
+	Datagrams *protocolCounter `json:"udp,omitempty"`
+	Rule      int              `json:"ruleId"`
+	Port      int              `json:"port"`
+	Tunnel    int              `json:"tunnelId"`
+	Epoch     string           `json:"epoch"`
+	In        uint64           `json:"rx"`
+	Out       uint64           `json:"tx"`
+	TCP       *uint64          `json:"currentTCP"`
+	UDP       *uint64          `json:"udpAssociations"`
+	Failures  *uint64          `json:"failures"`
+	Peers     []string         `json:"tcpPeers"`
 }
 
 func readFXPMonitoring(ctx context.Context, socket string) []fxpMonitoringRow {
@@ -108,7 +109,33 @@ func fxpNativeMonitoring(states []localRuleState) map[string]nativeTrafficSample
 					peers = append(peers, addr)
 				}
 			}
+			var tcp, udp *protocolCounter
+			switch normalizeRuntimeProtocol(state.Protocol) {
+			case "udp":
+				if row.UDP == nil {
+					continue
+				}
+				udp = &protocolCounter{RX: row.In, TX: row.Out}
+				if row.Datagrams != nil && row.Datagrams.RX == row.In && row.Datagrams.TX == row.Out {
+					udp = row.Datagrams
+				}
+				row.TCP = nil
+			case "both":
+				if row.UDP == nil {
+					continue
+				}
+				if d := row.Datagrams; d != nil && d.RX <= row.In && d.TX <= row.Out {
+					udp = d
+					tcp = &protocolCounter{RX: row.In - d.RX, TX: row.Out - d.TX}
+				}
+			case "tcp":
+				if row.UDP != nil {
+					continue
+				}
+				tcp = &protocolCounter{RX: row.In, TX: row.Out}
+			}
 			result[state.Port] = nativeTrafficSample{
+				ruleID: row.Rule, tcp: tcp, udp: udp,
 				counters: trafficCounters{In: row.In, Out: row.Out}, epoch: row.Epoch,
 				source: "fxp-entry-v1", currentTCP: row.TCP, udpAssociations: row.UDP,
 				failures: row.Failures, tcpPeers: peers,

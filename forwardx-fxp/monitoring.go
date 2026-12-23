@@ -18,13 +18,14 @@ import (
 )
 
 type fxpEntryMonitor struct {
-	rule, port, tunnel int
-	epoch              string
-	in, out, tcp       atomic.Uint64
-	udp, failures      atomic.Uint64
-	hasUDP             bool
-	peersMu            sync.Mutex
-	peers              map[string]int
+	rule, port, tunnel                   int
+	epoch                                string
+	in, out, tcp                         atomic.Uint64
+	udp, failures                        atomic.Uint64
+	udpIn, udpOut, packetsIn, packetsOut atomic.Uint64
+	hasUDP                               bool
+	peersMu                              sync.Mutex
+	peers                                map[string]int
 }
 
 var fxpEntryMonitors = struct {
@@ -66,17 +67,25 @@ func (monitor *fxpEntryMonitor) addPeer(conn net.Conn) func() {
 	}
 }
 
+type fxpDatagrams struct {
+	RX         uint64 `json:"rx"`
+	TX         uint64 `json:"tx"`
+	PacketsIn  uint64 `json:"packetsIn"`
+	PacketsOut uint64 `json:"packetsOut"`
+}
+
 type fxpMonitorRow struct {
-	Rule     int      `json:"ruleId"`
-	Port     int      `json:"port"`
-	Tunnel   int      `json:"tunnelId"`
-	Epoch    string   `json:"epoch"`
-	In       uint64   `json:"rx"`
-	Out      uint64   `json:"tx"`
-	TCP      uint64   `json:"currentTCP"`
-	UDP      *uint64  `json:"udpAssociations,omitempty"`
-	Failures uint64   `json:"failures"`
-	Peers    []string `json:"tcpPeers,omitempty"`
+	Datagrams *fxpDatagrams `json:"udp,omitempty"`
+	Rule      int           `json:"ruleId"`
+	Port      int           `json:"port"`
+	Tunnel    int           `json:"tunnelId"`
+	Epoch     string        `json:"epoch"`
+	In        uint64        `json:"rx"`
+	Out       uint64        `json:"tx"`
+	TCP       uint64        `json:"currentTCP"`
+	UDP       *uint64       `json:"udpAssociations,omitempty"`
+	Failures  uint64        `json:"failures"`
+	Peers     []string      `json:"tcpPeers,omitempty"`
 }
 
 func fxpMonitoringRows() []fxpMonitorRow {
@@ -92,6 +101,9 @@ func fxpMonitoringRows() []fxpMonitorRow {
 		if monitor.hasUDP {
 			value := monitor.udp.Load()
 			row.UDP = &value
+			row.Datagrams = &fxpDatagrams{monitor.udpIn.Load(), monitor.udpOut.Load(), monitor.packetsIn.Load(), monitor.packetsOut.Load()}
+			row.In += row.Datagrams.RX
+			row.Out += row.Datagrams.TX
 		}
 		monitor.peersMu.Lock()
 		for peer := range monitor.peers {
