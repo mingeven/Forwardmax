@@ -1,0 +1,5 @@
+{"kind":"tcp","key":"rx","observed":8040000,"persisted":8040000}
+{"kind":"tcp","key":"tx","observed":8030000,"persisted":8030000}
+{"kind":"udp","key":"rx","observed":15120000,"persisted":15120000}
+{"kind":"udp","key":"tx","observed":15120000,"persisted":15120000}
+{"samples":32,"peak":17.434920634920637,"stored":17.434920634920637,"windows":[{"at":1798041300000,"peak":17.434920634920637,"tcp":{"rx":1.9723406212627639,"tx":1.969887461286069,"bytesRx":8040000,"bytesTx":8030000,"peak":5.396825396825396},"udp":{"rx":3.70917788476281,"tx":3.70917788476281,"bytesRx":15120000,"bytesTx":15120000,"peak":12.038095238095238}}]}
