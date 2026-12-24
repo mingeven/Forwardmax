@@ -1055,6 +1055,10 @@ jobs:
           path: ${{ runner.temp }}/operations-332.tap
           if-no-files-found: ignore
 
+  protocol-engines:
+    if: github.ref_name == 'feature/protocol-monitoring-333' && github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/port-forward-engines.yml
+
   publish:
     if: >-
       always() && needs.container.result == 'success' && (needs.compatibility.result == 'success' || github.ref_name == 'release/panel-help' || github.ref_name == 'release/simplified-operations' || (github.ref_name == 'feature/https-proxy-phase01' || github.ref_name == 'feature/https-proxy-v2rayn' || github.ref_name == 'feature/https-proxy-phase02' || github.ref_name == 'release/final-stabilization')) &&
@@ -1070,12 +1074,12 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == 'fix/stability-ux-330' && needs.database-stability.result == 'success' && needs.bandwidth-stability.result == 'success') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == 'feature/restore-port-forward-engines') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name == 'feature/protocol-monitoring-333' &&
-      needs.operations-332.result == 'success' && needs.operations-runtime.result == 'success' && needs.database-stability.result == 'success' && needs.https-proxy-phase01.result == 'success') ||
+      needs.protocol-engines.result == 'success' && needs.operations-332.result == 'success' && needs.operations-runtime.result == 'success' && needs.database-stability.result == 'success' && needs.https-proxy-phase01.result == 'success') ||
       (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref_name != 'feature/protocol-monitoring-333' && github.ref_name != 'fix/targeted-rollback-stability'  && github.ref_name != 'fix/stability-ux-330' && github.ref_name != 'feature/restore-port-forward-engines' && !startsWith(github.ref, 'refs/heads/release/phase-04-') && github.ref_name != 'feature/exit-smart-balancing' && github.ref_name != 'fix/exit-qualification' && github.ref_name != 'feature/phase-05-resilience' && github.ref_name != 'fix/phase-05-1-stability' && github.ref_name != 'feature/phase-06-delivery' && github.ref_name != 'release/production-exit' && github.ref_name != 'release/panel-help' && github.ref_name != 'release/simplified-operations' && github.ref_name != 'feature/https-proxy-phase01' && github.ref_name != 'feature/https-proxy-v2rayn' && github.ref_name != 'feature/https-proxy-phase02' && github.ref_name != 'release/final-stabilization') ||
       (github.event_name == 'push' &&
       (startsWith(github.ref, 'refs/heads/release/autonomy-') ||
       ((startsWith(github.ref, 'refs/heads/release/phase-03-1-') || startsWith(github.ref, 'refs/heads/release/phase-04-')) && needs.phase031.result == 'success'))))
-    needs: [operations-332, operations-runtime, container, compatibility, phase031, phase06-checks, phase06-artifacts, phase06-l3, production-exit-checks, panel-help, simplified-operations, https-proxy-phase01, database-stability, bandwidth-stability]
+    needs: [protocol-engines, operations-332, operations-runtime, container, compatibility, phase031, phase06-checks, phase06-artifacts, phase06-l3, production-exit-checks, panel-help, simplified-operations, https-proxy-phase01, database-stability, bandwidth-stability]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -1260,12 +1264,31 @@ jobs:
           name: port-engines-panel
           path: ${{ runner.temp }}/operations-evidence
 
+      - uses: actions/download-artifact@v4
+        if: github.ref_name == 'feature/protocol-monitoring-333'
+        with:
+          name: port-forward-engines-${{ github.sha }}
+          path: ${{ runner.temp }}/engine-evidence
+
+      - uses: actions/download-artifact@v4
+        if: github.ref_name == 'feature/protocol-monitoring-333'
+        with:
+          pattern: monitoring-live-*
+          path: ${{ runner.temp }}/operations-evidence
+          merge-multiple: true
+
       - name: Confirm candidate regression evidence
         if: github.ref_name == 'feature/protocol-monitoring-333'
         run: |
           set -euo pipefail
           test "$(node -p 'require("./package.json").version')" = 2.3.333
+          (cd "$RUNNER_TEMP/engine-evidence" && sha256sum --strict -c SHA256SUMS && grep -Fx "source=$GITHUB_SHA" source.txt)
           evidence="$RUNNER_TEMP/operations-evidence"
+          for arch in amd64 arm64; do
+            jq -es '[.[] | select(.kind == "protocol-transfer")] as $runs |
+              ($runs | length) == 2 and all($runs[]; .sent > 0 and .sent == .receivedBytes and .sent == .panelBytes and (.measured - 6.4 | fabs) <= 0.32)
+              and any(.[]; .kind == "udp-recovery")' "$evidence/monitoring-live-$arch.jsonl"
+          done
           grep -Fx '# fail 0' "$evidence/operations-332.tap"
           jq -es --arg source "$GITHUB_SHA" 'length == 2 and .[0].version == "2.3.332" and .[1].version == "2.3.333" and .[1].revision == $source and
             all(.[]; .originalAdmin and .tls and .actualTcp and .originalAgent == "2.2.232")' "$evidence/operations-footprint.jsonl"
@@ -1443,7 +1466,9 @@ jobs:
             "feature/protocol-monitoring-333")
               bash scripts/build-forwardmax-ops.sh > "$assets/forwardmax.sh"
               cp "$RUNNER_TEMP/operations-evidence/"{operations-332.tap,operations-footprint.jsonl,port-engines-panel.jsonl} "$assets/"
-              cp docs/project/OPERATIONS_332.md "$assets/"
+              cp docs/project/PROTOCOL_MONITORING_333.md "$assets/"
+              cp "$RUNNER_TEMP/operations-evidence"/monitoring-live-*.jsonl "$assets/"
+              cp "$RUNNER_TEMP/engine-evidence/results.txt" "$assets/engine-results.txt"
               cp scripts/{panel-release-upgrade,forwardmax-agent-delivery,agent-proxy,forwardmax-delivery}.sh "$assets/"
               ;;
             "release/autonomy-$version") ;;
@@ -1542,9 +1567,23 @@ jobs:
             [[ "$actual" == "$GITHUB_SHA" ]]
           fi
           notes="Image: $DEPLOYMENT_IMAGE. Source revision: $GITHUB_SHA. Review SHA256SUMS and the CI link in forwardmax-release.json."
+          if [[ "$GITHUB_REF_NAME" == feature/protocol-monitoring-333 ]]; then
+            [[ "$channel" == test && "$release_tag" == "v2.3.333-monitor-rc.${GITHUB_SHA:0:8}" ]]
+            (cd "$assets" && sha256sum --strict -c SHA256SUMS)
+            flags+=(--draft)
+          fi
           gh release create "$release_tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             "${flags[@]}" --title "Forwardmax $version ($channel)" \
             --notes "$notes" "$assets/"*
+          if [[ "$GITHUB_REF_NAME" == feature/protocol-monitoring-333 ]]; then
+            gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" --json apiUrl,isDraft,isPrerelease,targetCommitish > "$RUNNER_TEMP/draft.json"
+            rid=$(jq -er --arg sha "$GITHUB_SHA" 'select(.isDraft and .isPrerelease and .targetCommitish == $sha) | .apiUrl | split("/")[-1]' "$RUNNER_TEMP/draft.json")
+            (cd "$assets" && sha256sum -- * | LC_ALL=C sort) > "$RUNNER_TEMP/local.sha"
+            gh api "repos/$GITHUB_REPOSITORY/releases/$rid/assets?per_page=100" --jq '.[] | select(.state == "uploaded") | [.digest,.name] | @tsv' |
+              awk '{sub(/^sha256:/,"",$1); print $1 "  " $2}' | LC_ALL=C sort > "$RUNNER_TEMP/remote.sha"
+            diff -u "$RUNNER_TEMP/local.sha" "$RUNNER_TEMP/remote.sha"
+            gh release edit "$release_tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          fi
           actual="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$release_tag" --jq '.object | select(.type == "commit").sha')"
           [[ "$actual" == "$GITHUB_SHA" ]]
           gh release view "$release_tag" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease |
