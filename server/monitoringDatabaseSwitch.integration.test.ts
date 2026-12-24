@@ -62,6 +62,10 @@ for (const kind of ["mysql", "postgresql"] as const) {
         await r.insertAndGetId('https_proxies', {userId:1,hostId:10,name:'unchanged HTTPS',domain:'https.fixture.example',
           environment:'custom',publicIp:'192.0.2.10',resourceKey:'4'.repeat(32),port:18901,credential:'existing-https-secret'});
         await r.executeRaw("INSERT INTO monitoring_events (id,businessId,ruleId,hostId,type,details) VALUES (40,20,30,10,'bandwidth_burst',?)", ['{"instanceId":30}']);
+        await r.insertAndGetId('monitoring_protocol_history', {
+          ruleId:30, bucketAt:1790000100000, windowMs:1000, peakMbps:6.4,
+          udpIn:800000, udpOut:0, udpPeak:6.4,
+        });
         await saveBalancingConfig(balancingConfig.parse({mode:'shadow',
           groups:[{id:1,name:'entry',role:'entry',members:[{hostId:10}]},{id:2,name:'exit',role:'exit',members:[{hostId:11}]}],
           paths:[{id:50,name:'unknown path',entryGroupId:1,exitGroupId:2,entryHostId:10,exitHostId:11,tunnelId:50,
@@ -94,6 +98,23 @@ for (const kind of ["mysql", "postgresql"] as const) {
         assert.equal(config.type, process.env.FORWARDMAX_TEST_MONITORING_KIND);
         await r.connectDatabase(config);
         try {
+          const {protocolHistory, ProtocolHistory} = await import('./server/monitoringProtocolHistory.ts');
+          const history = new ProtocolHistory();
+          const udp = {rx:6.4,tx:0,bytesRx:800000,bytesTx:0};
+          const at = 1790000100000;
+          // Replay the imported interval and a new one through the actual target dialect.
+          history.observe(30, [at, at+300000].map(at => ({at, intervalMs:1000, ...udp, udp})));
+          const [imported] = await protocolHistory(30, at);
+          assert.equal(imported?.udp?.bytesRx, 800000);
+          await history.flush(at+700000);
+          const windows = await protocolHistory(30, at);
+          assert.equal(windows.length, 2);
+          for (const w of windows) {
+            assert.equal(w.tcp,null);
+            assert.equal(w.udp?.rx,6.4);
+            assert.equal(w.udp?.bytesTx,0);
+            assert.ok(Math.abs(w.peak-6.4)<0.001);
+          }
           assert.equal((await readBalancingConfig()).mode, 'shadow');
           const telemetry = await getBalancingTelemetry([10, 11], [50], [30]);
           assert.deepEqual(telemetry.hosts.map(host => host.id).sort(), [10, 11]);
