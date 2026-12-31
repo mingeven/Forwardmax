@@ -12498,22 +12498,40 @@ func (p *failoverProxy) handleConn(client net.Conn) {
 		}
 	}
 	defer upstream.Close()
-	copyDone := make(chan struct{}, 2)
-	go func() {
-		_, _ = io.Copy(upstream, client)
-		if c, ok := upstream.(*net.TCPConn); ok {
-			_ = c.CloseWrite()
+	relayTCP(context.Background(), nil, client, upstream,
+		func() error { _, err := io.Copy(upstream, client); return err },
+		func() error { _, err := io.Copy(client, upstream); return err })
+}
+
+// Only a clean FIN on a half-close capable pair can leave a reverse reply
+// pending. Policy blocks, errors and shutdown must also release rate waits.
+func relayTCP(ctx context.Context, cancel context.CancelFunc, client, upstream net.Conn, upload, download func() error) {
+	type halfCloser interface{ CloseWrite() error }
+	done := make(chan bool, 2)
+	pump := func(dst, src net.Conn, copyBytes func() error) {
+		err := copyBytes()
+		_, readable := src.(halfCloser)
+		writer, writable := dst.(halfCloser)
+		done <- (err == nil || err == io.EOF) && readable && writable && writer.CloseWrite() == nil
+	}
+	go pump(upstream, client, upload)
+	go pump(client, upstream, download)
+	if <-done {
+		timer := time.NewTimer(30 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-done:
+			return
+		case <-ctx.Done():
+		case <-timer.C:
 		}
-		copyDone <- struct{}{}
-	}()
-	go func() {
-		_, _ = io.Copy(client, upstream)
-		if c, ok := client.(*net.TCPConn); ok {
-			_ = c.CloseWrite()
-		}
-		copyDone <- struct{}{}
-	}()
-	<-copyDone
+	}
+	if cancel != nil {
+		cancel()
+	}
+	_ = client.Close()
+	_ = upstream.Close()
+	<-done
 }
 
 func guardID(rule guardRule) string {
@@ -12956,17 +12974,9 @@ func (s *protocolGuardServer) handleConn(cfg Config, client net.Conn) {
 		}
 	}
 	inspection := newProtocolGuardInspection(s.rule.Policy)
-	errCh := make(chan error, 2)
-	go func() { errCh <- s.copyTCPToTargetWithGuard(connCtx, cfg, client, target, first, inspection) }()
-	go func() { errCh <- s.copyTCPToClientWithGuard(connCtx, cfg, client, target, inspection) }()
-	<-errCh
-	// A failure, EOF, or policy block in either direction owns the whole
-	// connection. Cancel rate reservations and close both sockets so the other
-	// copy goroutine cannot remain blocked in WaitN or network I/O.
-	cancelConn()
-	_ = client.Close()
-	_ = target.Close()
-	<-errCh
+	relayTCP(connCtx, cancelConn, client, target,
+		func() error { return s.copyTCPToTargetWithGuard(connCtx, cfg, client, target, first, inspection) },
+		func() error { return s.copyTCPToClientWithGuard(connCtx, cfg, client, target, inspection) })
 }
 
 func (s *protocolGuardServer) copyTCPToTargetWithGuard(ctx context.Context, cfg Config, client net.Conn, target net.Conn, initial []byte, inspection *protocolGuardInspection) error {
