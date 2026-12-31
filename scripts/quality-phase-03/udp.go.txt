@@ -1,0 +1,458 @@
+// This overlay is a short diagnostic, never linked into a shipped binary.
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+type qaMap = map[string]any
+
+const size3 = 1250
+
+func must3(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+func log3(row qaMap)                      { b, e := json.Marshal(row); must3(e); fmt.Println(string(b)) }
+func addr3(ip string, p int) *net.UDPAddr { return &net.UDPAddr{IP: net.ParseIP(ip), Port: p} }
+func read3(path string) string            { b, _ := os.ReadFile(path); return string(b) }
+func resources3(pid int) qaMap {
+	p := fmt.Sprintf("/proc/%d/", pid)
+	s := strings.Fields(read3(p + "stat"))
+	if len(s) < 24 {
+		return nil
+	}
+	f, _ := os.ReadDir(p + "fd")
+	var sched [3]int64
+	threads, _ := os.ReadDir(p + "task")
+	for _, v := range threads {
+		for j, n := range strings.Fields(read3(p + "task/" + v.Name() + "/schedstat")) {
+			if j >= len(sched) {
+				break
+			}
+			x, _ := strconv.ParseInt(n, 10, 64)
+			sched[j] += x
+		}
+	}
+	return qaMap{"pid": pid, "userTicks": s[13], "sysTicks": s[14], "rssPages": s[23], "fd": len(f), "sched": sched}
+}
+func qaChild3(t *testing.T, name, bin string, args ...string) int {
+	c := exec.Command(bin, args...)
+	c.Stderr = os.Stderr
+	must3(c.Start())
+	t.Cleanup(func() { _ = c.Process.Kill(); _ = c.Wait() })
+	return c.Process.Pid
+}
+func TestGuardChild3(t *testing.T) {
+	if os.Getenv("QA_CHILD") != "1" {
+		t.Skip("child")
+	}
+	lim, _ := strconv.ParseInt(os.Getenv("QA_LIMIT"), 10, 64)
+	r := guardRule{RuleID: 1, ListenPort: 21000, Protocol: "udp", TargetIP: "127.0.0.4", TargetPort: 31000, LimitIn: lim}
+	s := newProtocolGuardServer(r)
+	defer s.close()
+	conn, e := net.ListenUDP("udp4", addr3("127.0.0.2", 21000))
+	must3(e)
+	s.udpConn = conn
+	go s.serveUDP()
+	for {
+		time.Sleep(50 * time.Millisecond)
+		b, _ := json.Marshal([]uint64{s.monitoringUDPIn.Load(), s.monitoringUDPOut.Load(), s.monitoringUDP.Load(), s.monitoringUDPErrors.Load()})
+		path := os.Getenv("QA_COUNTER")
+		must3(os.WriteFile(path+".tmp", b, 0600))
+		must3(os.Rename(path+".tmp", path))
+	}
+}
+func path3(t *testing.T, engine, dir string) (map[string]int, func() any) {
+	pids := map[string]int{"client+target+observer": os.Getpid()}
+	config := func(name string, x any) string {
+		p := dir + "/" + name
+		b, e := json.Marshal(x)
+		must3(e)
+		must3(os.WriteFile(p, b, 0600))
+		return p
+	}
+	switch engine {
+	case "guard":
+		t.Setenv("QA_CHILD", "1")
+		t.Setenv("QA_COUNTER", dir+"/meter")
+		pids[engine] = qaChild3(t, engine, os.Args[0], "-test.run=^TestGuardChild3$")
+		return pids, func() any { return json.RawMessage(read3(dir + "/meter")) }
+	case "gost":
+		sock := dir + "/g.sock"
+		svc := qaMap{"name": "fwx-1-udp", "addr": "127.0.0.2:21000", "handler": qaMap{"type": "udp"}, "listener": qaMap{"type": "udp", "metadata": qaMap{"keepalive": true, "ttl": "30s", "readBufferSize": "8192", "readQueueSize": "64", "backlog": "128"}}, "metadata": qaMap{"enableStats": true, "observer.resetTraffic": false}, "forwarder": qaMap{"nodes": []qaMap{{"name": "target", "addr": "127.0.0.4:31000", "connector": qaMap{"type": "udp"}, "dialer": qaMap{"type": "udp"}}}}}
+		file := config("g.json", qaMap{"services": []qaMap{svc}, "api": qaMap{"addr": "unix://" + sock}, "log": qaMap{"level": "error"}})
+		pids[engine] = qaChild3(t, engine, os.Getenv("D")+"/gost", "-C", file)
+		return pids, func() any {
+			api, closeIdle := localGostAPI(sock)
+			defer closeIdle()
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			b, e := api.request(ctx, "GET", "", nil)
+			must3(e)
+			rows, e := parseGostTrafficSnapshot(b, []localRuleState{{RuleID: 1, Port: "21000", ForwardType: "gost", Protocol: "udp"}}, "probe")
+			must3(e)
+			if v, ok := rows["21000"]; ok {
+				return []uint64{v.counters.In, v.counters.Out, v.counters.Connections}
+			}
+			return nil
+		}
+	case "fxp":
+		key := make([]byte, 32)
+		_, e := rand.Read(key)
+		must3(e)
+		for _, role := range []string{"exit", "entry"} {
+			x := qaMap{"role": role, "transportVersion": "v1", "tunnelId": 10, "ruleId": 1, "listenPort": 22000, "protocol": "udp", "key": hex.EncodeToString(key), "targetIp": "127.0.0.4", "targetPort": 31000, "udpTargets": []qaMap{{"ruleId": 1, "targetIp": "127.0.0.4", "targetPort": 31000}}}
+			if role == "entry" {
+				x["listenPort"] = 21000
+				x["exitHost"] = "127.0.0.1"
+				x["exitPort"] = 22000
+			}
+			pids[role] = qaChild3(t, role, os.Getenv("D")+"/fxp", "-config", config(role, x))
+		}
+		return pids, func() any { return readFXPMonitoring(context.Background(), dir+"/entry.monitor.sock") }
+	case "direct":
+	default:
+		t.Fatal("invalid engine")
+	}
+	return pids, func() any { return nil }
+}
+
+type sequence3 struct {
+	Set    []bool
+	N, Dup int
+}
+
+func (s *sequence3) put(i int) {
+	if i < 0 || i >= len(s.Set) {
+		panic("bad sequence")
+	}
+	if s.Set[i] {
+		s.Dup++
+	}
+	s.Set[i] = true
+	s.N++
+}
+func (s *sequence3) summary() any {
+	var missing [][2]int
+	for i := 0; i < len(s.Set); {
+		if s.Set[i] {
+			i++
+			continue
+		}
+		a := i
+		for i < len(s.Set) && !s.Set[i] {
+			i++
+		}
+		missing = append(missing, [2]int{a, i - 1})
+	}
+	return qaMap{"n": s.N, "duplicate": s.Dup, "missing": missing}
+}
+func pct3(xs []int64) []int64 {
+	if len(xs) == 0 {
+		return nil
+	}
+	sort.Slice(xs, func(i, j int) bool { return xs[i] < xs[j] })
+	return []int64{xs[len(xs)/2], xs[len(xs)*95/100], xs[len(xs)*99/100], xs[len(xs)-1]}
+}
+func TestPath3(t *testing.T) {
+	ifaces, e := net.Interfaces()
+	must3(e)
+	if len(ifaces) != 1 || ifaces[0].Name != "lo" {
+		t.Fatal("requires private namespace with only lo")
+	}
+	kind, profile := os.Getenv("QA_ENGINE"), os.Getenv("QA_PROFILE")
+	n, ticks := 12, 300
+	pause, large, one, burst := false, false, false, false
+	switch profile {
+	case "upload":
+		one = true
+	case "steady":
+	case "burst":
+		burst = true
+	case "hold-default":
+		pause = true
+		burst = true
+	case "hold-large":
+		pause = true
+		large = true
+		burst = true
+	case "sparse":
+		n = 1
+		ticks = 300
+	case "shape":
+		n = 2
+		t.Setenv("QA_LIMIT", "600000")
+	default:
+		t.Fatal("unknown profile")
+	}
+	total := ticks * 7
+	if burst {
+		total += 500
+	}
+	if profile == "shape" {
+		total = ticks * 7
+	}
+	stages := map[string]*sequence3{}
+	for _, k := range []string{"submit", "entryWire", "targetWire", "read", "reply", "returnWire", "clientWire", "receive"} {
+		stages[k] = &sequence3{Set: make([]bool, n*total)}
+	}
+	sink, e := net.ListenUDP("udp4", addr3("127.0.0.4", 31000))
+	must3(e)
+	defer sink.Close()
+	if large {
+		must3(sink.SetReadBuffer(2 << 20))
+	}
+	dst := addr3("127.0.0.2", 21000)
+	if kind == "direct" {
+		dst = addr3("127.0.0.4", 31000)
+	}
+	pids, meter := path3(t, kind, t.TempDir())
+	sample := func() map[string]qaMap {
+		r := map[string]qaMap{}
+		for k, p := range pids {
+			r[k] = resources3(p)
+		}
+		return r
+	}
+	time.Sleep(300 * time.Millisecond)
+	for _, p := range pids {
+		if resources3(p) == nil {
+			t.Fatal("child failed")
+		}
+	}
+	// AF_PACKET is bound only to the synthetic loopback; no payload is stored.
+	fd, e := unix.Socket(unix.AF_PACKET, unix.SOCK_DGRAM, 0)
+	must3(e)
+	defer unix.Close(fd)
+	must3(unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, 4<<20))
+	must3(unix.Bind(fd, &unix.SockaddrLinklayer{Ifindex: ifaces[0].Index, Protocol: 0x0008}))
+	must3(unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 100000}))
+	var workers sync.WaitGroup
+	done := make(chan struct{})
+	var wireErr int
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		b := make([]byte, 65536)
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			n, _, e := unix.Recvfrom(fd, b, 0)
+			if e == unix.EAGAIN || e == unix.EINTR {
+				continue
+			}
+			if e != nil {
+				wireErr++
+				return
+			}
+			if n != 28+size3 || b[9] != 17 || string(b[28:32]) != "FMQ3" {
+				continue
+			}
+			src, dest := binary.BigEndian.Uint16(b[20:]), binary.BigEndian.Uint16(b[22:])
+			seq := int(binary.BigEndian.Uint32(b[32:]))
+			if dest == 21000 {
+				stages["entryWire"].put(seq)
+			}
+			if dest == 31000 {
+				stages["targetWire"].put(seq)
+			}
+			if src == 31000 {
+				stages["returnWire"].put(seq)
+			}
+			if dest >= 24000 && dest < 24012 {
+				stages["clientWire"].put(seq)
+			}
+		}
+	}()
+	var lag, rtt, jitter [][]int64
+	lag = make([][]int64, n)
+	rtt = make([][]int64, n)
+	jitter = make([][]int64, n)
+	clients := make([]*net.UDPConn, n)
+	for i := range clients {
+		c, e := net.DialUDP("udp4", addr3("127.0.0.8", 24000+i), dst)
+		must3(e)
+		clients[i] = c
+		defer c.Close()
+	}
+	start := time.Now().Add(100 * time.Millisecond)
+	workers.Add(1)
+	var slow [2]int64
+	go func() {
+		defer workers.Done()
+		b := make([]byte, 2048)
+		for {
+			n, addr, e := sink.ReadFromUDP(b)
+			if e != nil {
+				return
+			}
+			if n != size3 || string(b[:4]) != "FMQ3" {
+				panic("bad payload")
+			}
+			seq := int(binary.BigEndian.Uint32(b[4:]))
+			stages["read"].put(seq)
+			if !one {
+				_, e = sink.WriteToUDP(b[:n], addr)
+				must3(e)
+				stages["reply"].put(seq)
+			}
+			if pause && time.Since(start) > 1300*time.Millisecond && slow[0] == 0 {
+				slow[0] = time.Since(start).Microseconds()
+				time.Sleep(65 * time.Millisecond)
+				slow[1] = time.Since(start).Microseconds()
+			}
+		}
+	}()
+	// Sampling /proc does not inject network traffic or open business connections.
+	queues := map[int][3]int{}
+	qdone := make(chan struct{})
+	go func() {
+		defer close(qdone)
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+			for _, line := range strings.Split(read3("/proc/net/udp"), "\n") {
+				f := strings.Fields(line)
+				if len(f) < 13 || !strings.Contains(f[1], ":") {
+					continue
+				}
+				p, _ := strconv.ParseInt(strings.Split(f[1], ":")[1], 16, 32)
+				var tx, rx int
+				fmt.Sscanf(f[4], "%X:%X", &tx, &rx)
+				d, _ := strconv.Atoi(f[len(f)-1])
+				a := queues[int(p)]
+				queues[int(p)] = [3]int{max(a[0], tx), max(a[1], rx), max(a[2], d)}
+			}
+		}
+	}()
+	initial := sample()
+	var senders sync.WaitGroup
+	for i, c := range clients {
+		if !one {
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				b := make([]byte, 2048)
+				var last int64
+				for {
+					nr, e := c.Read(b)
+					if e != nil {
+						return
+					}
+					if nr != size3 || string(b[:4]) != "FMQ3" {
+						panic("bad echo")
+					}
+					seq := int(binary.BigEndian.Uint32(b[4:]))
+					if seq/total != i {
+						panic("wrong client")
+					}
+					stages["receive"].putAt(seq)
+					u := time.Since(start).Microseconds() - int64(binary.BigEndian.Uint64(b[8:]))
+					if last > 0 {
+						jitter[i] = append(jitter[i], max(u-last, last-u))
+					}
+					last = u
+					rtt[i] = append(rtt[i], u)
+				}
+			}()
+		}
+		senders.Add(1)
+		go func() {
+			defer senders.Done()
+			b := make([]byte, size3)
+			copy(b, "FMQ3")
+			seq := i * total
+			for tick := 0; tick < ticks; tick++ {
+				due := start.Add(time.Duration(tick) * 10 * time.Millisecond)
+				time.Sleep(time.Until(due))
+				lag[i] = append(lag[i], time.Since(due).Microseconds())
+				count := 7
+				if burst && tick >= 100 && tick < 200 {
+					count = 12
+				}
+				for k := 0; k < count; k++ {
+					binary.BigEndian.PutUint32(b[4:], uint32(seq))
+					binary.BigEndian.PutUint64(b[8:], uint64(time.Since(start).Microseconds()))
+					_, e := c.Write(b)
+					must3(e)
+					stages["submit"].putAt(seq)
+					seq++
+				}
+			}
+		}()
+	}
+	senders.Wait()
+	drain := 650 * time.Millisecond
+	if profile == "shape" {
+		drain = 1300 * time.Millisecond
+	}
+	time.Sleep(drain)
+	final := sample()
+	counts := meter()
+	sock, e := exec.Command("ss", "-4", "-u", "-a", "-n", "-m", "-p").CombinedOutput()
+	must3(e)
+	for _, c := range clients {
+		must3(c.SetReadDeadline(time.Now()))
+	}
+	must3(sink.SetReadDeadline(time.Now()))
+	close(done)
+	workers.Wait()
+	<-qdone
+	stats, e := unix.GetsockoptTpacketStats(fd, unix.SOL_PACKET, unix.PACKET_STATISTICS)
+	must3(e)
+	summary := qaMap{}
+	for k, s := range stages {
+		if (one && (k == "reply" || k == "returnWire" || k == "clientWire" || k == "receive")) || (kind == "direct" && k == "entryWire") {
+			continue
+		}
+		summary[k] = s.summary()
+	}
+	flatten := func(xx [][]int64) []int64 {
+		var a []int64
+		for _, l := range xx {
+			a = append(a, l...)
+		}
+		return pct3(a)
+	}
+	per := [][]int64{}
+	for _, v := range rtt {
+		per = append(per, pct3(v))
+	}
+	log3(qaMap{"kind": kind, "profile": profile, "clients": n, "expected": n * total, "stages": summary, "rttUs": flatten(rtt), "perClient": per, "jitterUs": flatten(jitter), "startLagUs": flatten(lag), "holdUs": slow, "meter": counts, "queues": queues, "sockets": string(sock), "before": initial, "after": final, "captureDrops": stats.Drops, "captureErr": wireErr, "snmp": read3("/proc/net/snmp")})
+	if stats.Drops > 0 || wireErr > 0 {
+		t.Error("incomplete capture")
+	}
+	for k, s := range stages {
+		if summary[k] != nil && (s.N != total*n || s.Dup != 0) {
+			t.Errorf("stage %s received %d/%d duplicate %d", k, s.N, total*n, s.Dup)
+		}
+	}
+}
+
+var seqMu3 sync.Mutex
+
+func (s *sequence3) putAt(i int) { seqMu3.Lock(); defer seqMu3.Unlock(); s.put(i) }
