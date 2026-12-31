@@ -13161,10 +13161,30 @@ func (s *protocolGuardServer) serveUDP() {
 func (s *protocolGuardServer) copyUDPToClient(key string, clientAddr net.Addr, target net.Conn, sessions map[string]*protocolGuardUDPSession, sessionMu *sync.Mutex) {
 	buf := getAgentByteBuffer(65535)
 	defer putAgentByteBuffer(buf)
+	deadline := time.Now().Add(protocolGuardUDPIdleTimeout)
 	for {
-		_ = target.SetReadDeadline(time.Now().Add(protocolGuardUDPIdleTimeout))
+		if err := target.SetReadDeadline(deadline); err != nil {
+			break
+		}
 		n, err := target.Read(buf)
 		if err != nil {
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				// Uploads advance last without a syscall per packet. Retire a truly
+				// idle mapping under the same lock that admits new uploads.
+				sessionMu.Lock()
+				if session := sessions[key]; session != nil && session.target == target {
+					deadline = session.last.Add(protocolGuardUDPIdleTimeout)
+					if time.Now().Before(deadline) && s.ctx.Err() == nil {
+						sessionMu.Unlock()
+						continue
+					}
+					delete(sessions, key)
+					s.monitoringUDP.Add(^uint64(0))
+				}
+				sessionMu.Unlock()
+				_ = target.Close()
+				return
+			}
 			break
 		}
 		if n > 0 {
@@ -13189,6 +13209,7 @@ func (s *protocolGuardServer) copyUDPToClient(key string, clientAddr net.Addr, t
 		sessionMu.Lock()
 		if session := sessions[key]; session != nil && session.target == target {
 			session.last = time.Now()
+			deadline = session.last.Add(protocolGuardUDPIdleTimeout)
 		}
 		sessionMu.Unlock()
 	}
