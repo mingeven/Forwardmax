@@ -237,9 +237,10 @@ func TestV1EntryServerFirstWithoutClientPreread(t *testing.T) {
 	accepted := make(chan struct{})
 	exitResult := make(chan error, 1)
 	cfg := config{Key: "server-first-test", TunnelID: 27, TargetIP: "127.0.0.1", TargetPort: 80}
+	exitCfg := cfg
 	port, _ := v3TestListener(t, func(conn net.Conn) {
 		close(accepted)
-		sec, err := newServerSecureConn(conn, cfg)
+		sec, err := newServerSecureConn(conn, exitCfg)
 		if err == nil {
 			_, err = readSecureHello(sec)
 		}
@@ -305,8 +306,9 @@ func TestV1EntryServerFirstWithoutClientPreread(t *testing.T) {
 func TestV1EntryStillBlocksHTTPWithoutPreread(t *testing.T) {
 	cfg := config{Key: "blocked-protocol-test", TunnelID: 28, TargetIP: "127.0.0.1", TargetPort: 80, BlockHTTP: true}
 	exitResult := make(chan error, 1)
+	exitCfg := cfg
 	port, _ := v3TestListener(t, func(conn net.Conn) {
-		sec, err := newServerSecureConn(conn, cfg)
+		sec, err := newServerSecureConn(conn, exitCfg)
 		if err == nil {
 			_, err = readSecureHello(sec)
 		}
