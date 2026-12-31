@@ -42,9 +42,13 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/probe"
+          # UID 0 inside the nested user namespace cannot execute mode-0700 runner files.
+          scratch=$(sudo mktemp -d /tmp/fmq3.XXXXXXXX)
+          sudo install -m 0700 "$out"/{fxp,agent.test} "$scratch/"
+          if [ "$ENGINE" = gost ]; then sudo install -m 0700 "$out/gost" "$scratch/"; fi
           status=0
           sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=1G -p MemorySwapMax=0 \
-            env D="$out" ENGINES="$ENGINE" QA_PRIMARY=1 GOMAXPROCS=2 bash -euc '
+            env D="$scratch" ENGINES="$ENGINE" QA_PRIMARY=1 GOMAXPROCS=2 bash -euc '
               g=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
               grep -qx "200000 100000" "$g/cpu.max"
               grep -qx 1073741824 "$g/memory.max"
@@ -55,6 +59,7 @@ jobs:
               exit "$failed"
             ' || status=$?
           cd "$out"
+          sudo mv "$scratch/records" ./records
           sudo chown -R "$(id -u):$(id -g)" records
           tar -czf logs.tgz records
           echo "::notice title=digest::$(sha256sum logs.tgz|cut -d' ' -f1)"
