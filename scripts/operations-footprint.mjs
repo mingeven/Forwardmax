@@ -70,12 +70,16 @@ function compare(start, end) {
   return { seconds: sec, cpuPctOneCore: (end.cpu - start.cpu) / (10000 * sec),
     rxTxBytes: end.bytes - start.bytes, rssKiB: end.rssKiB, initialRssKiB: start.rssKiB };
 }
-async function measure(ref, previous) {
+const qa = process.env.FORWARDMAX_QUALITY_UPGRADE === "1";
+let originalIdentity;
+async function measure(ref, previous, mode = "original") {
+  const revert = mode === "rollback";
+  const upgraded = mode === "node";
   stage = (previous ? "332" : "333") + " inspect image and start panel";
   const identity = JSON.parse(docker("image","inspect",ref))[0];
   const revision = identity.Config.Labels["org.opencontainers.image.revision"];
-  assert.equal(revision, previous ? "1a7530e1750c8a41bf6856b858050522e13409c2" : sha);
-  const panel = launch("panel", "-v", (previous ? oldVol : newVol) + ":/data", "-e", "DATABASE_TYPE=sqlite","-e","FORWARDX_TRUST_PROXY=1", ref);
+  assert.equal(revision, previous || revert ? "1a7530e1750c8a41bf6856b858050522e13409c2" : sha);
+  const panel = launch("panel", "-v", (previous || revert ? oldVol : newVol) + ":/data", "-e", "DATABASE_TYPE=sqlite","-e","FORWARDX_TRUST_PROXY=1", ref);
   const origin = "http://" + networkIP(panel) + ":3000";
   let cookie;
   async function rpc(route, data) {
@@ -132,10 +136,34 @@ ops.fixture.test {
     assert.equal(JSON.parse(health).state,"healthy");
   }, 20, 500);
   stage = (previous ? "332" : "333") + " Agent heartbeat";
+  const pins = upgraded ? docker("exec",panel,"sh","-ec",
+    "cd /app/dist/agent && sha256sum forwardx-agent-linux-amd64 forwardx-fxp-linux-amd64 forwardx-runtime-linux-amd64") : "";
+  if(upgraded) {
+    assert.equal(pins.split("\n").length,3);
+    writeFileSync(file("pins"),pins+"\n",{mode:0o600});
+  }
   const agent = launch("agent","--add-host","ops.fixture.test:"+address,
     "-v",file("ca.crt")+":/tmp/root.crt:ro","-v",file("agent.json")+":/tmp/agent.json:ro",
+    ...(qa ? ["-v",file("identity")+":/qa"] : []),
+    ...(upgraded ? ["-v",file("pins")+":/pins:ro"] : []),
     "-e","SSL_CERT_FILE=/tmp/root.crt", "--entrypoint","/bin/sh",baseline,"-ec",
-    "ln -sf /app/dist/agent/forwardx-runtime-linux-amd64 /usr/local/bin/forwardx-runtime; exec /app/dist/agent/forwardx-agent-linux-amd64 -config /tmp/agent.json");
+    qa ? `
+      umask 077
+      cp /tmp/agent.json /qa/agent.json
+      bin=/app/dist/agent
+      if [ -f /pins ]; then
+        cd /qa
+        bin=/qa
+        while read -r sha name; do
+          curl -q -4fsS --proto '=https' --cacert /tmp/root.crt --max-time 20 "https://ops.fixture.test/api/agent/assets/v2.3.333/$name" -o "$name"
+        done </pins
+        sha256sum -c /pins
+        chmod 700 forwardx-*-linux-amd64
+      fi
+      ln -sf "$bin/forwardx-runtime-linux-amd64" /usr/local/bin/forwardx-runtime
+      ln -sf "$bin/forwardx-fxp-linux-amd64" /usr/local/bin/forwardx-fxp
+      exec "$bin/forwardx-agent-linux-amd64" -config /qa/agent.json
+    ` : "ln -sf /app/dist/agent/forwardx-runtime-linux-amd64 /usr/local/bin/forwardx-runtime; exec /app/dist/agent/forwardx-agent-linux-amd64 -config /tmp/agent.json");
   const query = sql => JSON.parse(docker("exec",panel,"node","-e",
     'console.log(JSON.stringify(require("better-sqlite3")("/data/forwardx.db",{readonly:true}).prepare(process.argv[1]).all()))',sql));
   const agentIP = networkIP(agent);
@@ -147,7 +175,7 @@ ops.fixture.test {
     const rows = query('SELECT id,"lastHeartbeat","agentVersion" FROM hosts WHERE "lastHeartbeat" IS NOT NULL');
     assert.equal(rows.length, 1);
     const [host] = rows;
-    assert.equal(host.agentVersion, "2.2.232");
+    assert.equal(host.agentVersion, upgraded ? "2.2.233" : "2.2.232");
     assert.ok(Number(host.lastHeartbeat) > 0 && inspect(agent,"{{.State.Running}}") === "true");
     assert.ok(controlRequests() >= 1, "Agent must complete an authenticated envelope through TLS");
     return host;
@@ -199,8 +227,16 @@ ops.fixture.test {
     const fs=require("node:fs"),files=fs.readdirSync("/data",{recursive:true}).map(x=>"/data/"+x).map(f=>fs.statSync(f));
     console.log(JSON.stringify({dbBytes:fs.statSync("/data/forwardx.db").size,dataBytes:files.reduce((s,f)=>s+(f.isFile()?f.size:0),0)}))
   `));
-  const record = { revision, version:identity.Config.Labels["org.opencontainers.image.version"],
-    tls:true, originalAdmin:true, originalAgent:"2.2.232", actualTcp:true, cgroups:{cpu:2,memory:1073741824,swap:0}, imageBytes:identity.Size, ...sizes,
+  if (qa) {
+    const curr = docker("exec",agent,"sha256sum","/qa/installation.json").split(" ")[0];
+    if (previous) originalIdentity=curr;
+    assert.equal(curr,originalIdentity);
+    assert.equal(docker("network","inspect",id,"--format","{{.Internal}}"),"true");
+    assert.equal(docker("network","inspect",id,"--format","{{.EnableIPv6}}"),"false");
+    assert.equal(docker("exec",agent,"sh","-ec",`awk '$2=="00000000" {print $1}' /proc/net/route`),"");
+  }
+  const record = { revision, ...(qa ? {mode,agentVersion:currentHost.agentVersion,identityPreserved:true,internalIPv4:true,viaPanelAssets:upgraded}:{}), version:identity.Config.Labels["org.opencontainers.image.version"],
+    tls:true, originalAdmin:true, originalAgent:currentHost.agentVersion, actualTcp:true, cgroups:{cpu:2,memory:1073741824,swap:0}, imageBytes:identity.Size, ...sizes,
     backgroundRequests, controlDuringSample, heartbeatAgeSeconds, panel:panelCost, agent:agentCost, caddy:caddyCost };
   appendFileSync(evidence,JSON.stringify(record)+"\n");
   console.log(record);
@@ -243,8 +279,13 @@ try {
     docker("volume","create",volume);
     volumes.push(volume);
   }
+  if (qa) mkdirSync(file("identity"),{mode:0o700});
   await measure(baseline,true);
   await measure(image,false);
+  if (qa) {
+    await measure(image,false,"node");
+    await measure(baseline,false,"rollback");
+  }
 } catch (error) {
   logFailure(error);
   process.exitCode = 1;
