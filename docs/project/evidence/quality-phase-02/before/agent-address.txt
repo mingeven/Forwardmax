@@ -1,0 +1,24 @@
+=== RUN   TestQualityIPv4DNS
+    ipv4_quality_test.go:73: v4.invalid [{127.0.0.1 }]
+    ipv4_quality_test.go:63: unsafe dial tcp 127.0.0.1:36637
+    ipv4_quality_test.go:76: host=v4.invalid ok=false selected= calls=1
+    ipv4_quality_test.go:78: wrong family or result
+    ipv4_quality_test.go:73: both.invalid [{::1 } {127.0.0.1 }]
+    ipv4_quality_test.go:63: unsafe dial tcp [::1]:36637
+    ipv4_quality_test.go:63: unsafe dial tcp 127.0.0.1:36637
+    ipv4_quality_test.go:76: host=both.invalid ok=false selected= calls=2
+    ipv4_quality_test.go:78: wrong family or result
+    ipv4_quality_test.go:73: v6.invalid [{::1 }]
+    ipv4_quality_test.go:63: unsafe dial tcp [::1]:36637
+    ipv4_quality_test.go:76: host=v6.invalid ok=false selected= calls=1
+    ipv4_quality_test.go:78: wrong family or result
+    ipv4_quality_test.go:63: unsafe dial tcp [::1]:36637
+    ipv4_quality_test.go:76: host=::1 ok=false selected= calls=1
+    ipv4_quality_test.go:78: wrong family or result
+--- FAIL: TestQualityIPv4DNS (0.01s)
+=== RUN   TestSpeedIPv4Only
+    ipv4_quality_test.go:87: IPv6 speed target accepted
+--- FAIL: TestSpeedIPv4Only (0.00s)
+FAIL
+FAIL	github.com/poouo/Forwardx/agent	0.033s
+FAIL

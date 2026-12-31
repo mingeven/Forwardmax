@@ -1,0 +1,62 @@
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.01s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+--- PASS: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+PASS
+ok  	github.com/poouo/Forwardx/forwardx-fxp/internal/v3	1.125s

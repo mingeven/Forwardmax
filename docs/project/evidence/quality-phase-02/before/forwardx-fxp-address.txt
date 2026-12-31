@@ -1,0 +1,6 @@
+=== RUN   TestControlIPv4Transport
+    control_ipv4_test.go:12: default transport may dial IPv6
+--- FAIL: TestControlIPv4Transport (0.00s)
+FAIL
+FAIL	github.com/poouo/Forwardx/forwardx-fxp	0.011s
+FAIL

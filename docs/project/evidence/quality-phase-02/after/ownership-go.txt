@@ -1,0 +1,8 @@
+=== RUN   TestManagedPortCleanupCoversAllRealmServiceVariants
+--- PASS: TestManagedPortCleanupCoversAllRealmServiceVariants (0.00s)
+=== RUN   TestIptablesTargetCleanupUsesStoredProtocol
+--- PASS: TestIptablesTargetCleanupUsesStoredProtocol (0.00s)
+=== RUN   TestLegacyCleanupKeepsUnmarkedDNAT
+--- PASS: TestLegacyCleanupKeepsUnmarkedDNAT (0.00s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	0.021s

@@ -1,0 +1,126 @@
+package main
+
+import (
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"runtime"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func recordOpenFiles(t *testing.T, label string) {
+	fds, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	types := map[string]int{}
+	for _, fd := range fds {
+		s, err := os.Readlink("/proc/self/fd/" + fd.Name())
+		if err != nil {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(s, "pipe:"):
+			types["pipe"]++
+		case strings.HasPrefix(s, "socket:"):
+			types["socket"]++
+		default:
+			types["other"]++
+		}
+	}
+	t.Log(label, types, "goroutines", runtime.NumGoroutine())
+}
+
+func TestObserveReclaim(t *testing.T) {
+	recordOpenFiles(t, "start")
+	for i := 0; i < 3; i++ {
+		t.Run(fmt.Sprint(i), TestQualityLoad)
+		recordOpenFiles(t, "cleanup")
+		runtime.GC()
+		runtime.GC()
+		time.Sleep(100 * time.Millisecond)
+		recordOpenFiles(t, "two more GC")
+	}
+}
+
+// Every destination is a closed IPv4 loopback port. Count scheduled probe
+// calls independently of client attempts. No periodic worker is started.
+func TestObserveFullOutage(t *testing.T) {
+	targets := []failoverTarget{}
+	var reserved []net.Listener
+	for i := 0; i < 2; i++ {
+		ln, e := net.Listen("tcp4", "127.0.0.1:0")
+		if e != nil {
+			t.Fatal(e)
+		}
+		reserved = append(reserved, ln)
+		targets = append(targets, failoverTarget{TargetIP: "127.0.0.1", TargetPort: ln.Addr().(*net.TCPAddr).Port})
+	}
+	for _, ln := range reserved {
+		ln.Close()
+	}
+	var probes atomic.Int32
+	orig := dialNetworkTimeout
+	defer func() { dialNetworkTimeout = orig }()
+	dialNetworkTimeout = func(netw, addr string, d time.Duration) (net.Conn, error) { probes.Add(1); return orig(netw, addr, d) }
+	p := &failoverProxy{spec: failoverSpec{Strategy: "fallback", Targets: targets}}
+	for i := 0; i < 12; i++ {
+		a, b := net.Pipe()
+		p.handleConn(a)
+		b.Close()
+	}
+	t.Logf("new clients=12 targets=2 extra health dials=%d", probes.Load())
+}
+
+// Close the primary listener, hold the accepted connection, open a second
+// client, verify both identities and payload continuity.
+func TestObserveFailover(t *testing.T) {
+	var ts []failoverTarget
+	ls := []net.Listener{}
+	for i := 0; i < 2; i++ {
+		ln, e := net.Listen("tcp4", "127.0.0.1:0")
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer ln.Close()
+		ls = append(ls, ln)
+		ts = append(ts, failoverTarget{TargetIP: "127.0.0.1", TargetPort: ln.Addr().(*net.TCPAddr).Port})
+		go func() {
+			for {
+				c, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func() { defer c.Close(); c.Write([]byte{byte(i)}); io.Copy(c, c) }()
+			}
+		}()
+	}
+	p := &failoverProxy{spec: failoverSpec{Strategy: "fallback", Targets: ts}}
+	var held []net.Conn
+	for i := 0; i < 2; i++ {
+		a, b := net.Pipe()
+		defer b.Close()
+		b.SetDeadline(time.Now().Add(3 * time.Second))
+		go p.handleConn(a)
+		var id [1]byte
+		if _, err := io.ReadFull(b, id[:]); err != nil || id[0] != byte(i) {
+			t.Fatal(i, id, err)
+		}
+		held = append(held, b)
+		ls[i].Close()
+	}
+	for _, b := range held {
+		if _, e := b.Write([]byte("kept")); e != nil {
+			t.Fatal(e)
+		}
+		back := make([]byte, 4)
+		if _, e := io.ReadFull(b, back); e != nil || string(back) != "kept" {
+			t.Fatal(string(back), e)
+		}
+	}
+	t.Log("existing primary and new fallback echoed after primary listener closed")
+}

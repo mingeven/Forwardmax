@@ -1,0 +1,98 @@
+=== RUN   TestObserveReclaim
+    observe_test.go:35: start map[other:5] goroutines 3
+=== RUN   TestObserveReclaim/0
+=== RUN   TestObserveReclaim/0/mixed
+    quality_load_test.go:103: before rssKiB=17604 fd=6 go=5
+    quality_load_test.go:67: echo=127.0.0.4:38883 receiveBuffer=4194304
+    quality_load_test.go:67: echo=127.0.0.5:40669 receiveBuffer=4194304
+    quality_load_test.go:119: retry duplicate fixture port 35755
+    quality_load_test.go:228: phase=mixed second=1 records=120 rxMbps=168.00 sampleUs=14143 gzipB64=7432 rssKiB=26656 fd=346 go=477
+    quality_load_test.go:228: phase=mixed second=2 records=120 rxMbps=168.00 sampleUs=22543 gzipB64=7436 rssKiB=28196 fd=346 go=477
+    quality_load_test.go:228: phase=mixed second=3 records=120 rxMbps=288.00 sampleUs=12745 gzipB64=7456 rssKiB=33580 fd=346 go=477
+    quality_load_test.go:228: phase=mixed second=4 records=120 rxMbps=168.00 sampleUs=25713 gzipB64=7360 rssKiB=37632 fd=346 go=429
+    quality_load_test.go:246: phase=mixed echoDrops=0 otherDrops=0
+    quality_load_test.go:266: phase=mixed rx=99000000/99000000 cpuOneCorePct=32.80 rttP50us=748 rttP95us=2598 rttP99us=4667 maxUs=22373 jitterP95us=308
+    quality_load_test.go:108: closed rssKiB=39112 fd=30 go=5
+=== NAME  TestObserveReclaim
+    observe_test.go:35: cleanup map[other:5 pipe:24] goroutines 3
+    observe_test.go:35: two more GC map[other:5] goroutines 3
+=== RUN   TestObserveReclaim/1
+=== RUN   TestObserveReclaim/1/mixed
+    quality_load_test.go:103: before rssKiB=28656 fd=6 go=5
+    quality_load_test.go:67: echo=127.0.0.4:34701 receiveBuffer=4194304
+    quality_load_test.go:67: echo=127.0.0.5:41035 receiveBuffer=4194304
+    quality_load_test.go:119: retry duplicate fixture port 43661
+    quality_load_test.go:228: phase=mixed second=1 records=120 rxMbps=169.12 sampleUs=12072 gzipB64=7400 rssKiB=33776 fd=346 go=477
+    quality_load_test.go:228: phase=mixed second=2 records=120 rxMbps=166.88 sampleUs=33227 gzipB64=7368 rssKiB=37804 fd=346 go=477
+    quality_load_test.go:228: phase=mixed second=3 records=120 rxMbps=288.00 sampleUs=12709 gzipB64=7516 rssKiB=39428 fd=346 go=477
+    quality_load_test.go:228: phase=mixed second=4 records=120 rxMbps=168.00 sampleUs=13658 gzipB64=7384 rssKiB=39496 fd=346 go=429
+    quality_load_test.go:246: phase=mixed echoDrops=0 otherDrops=0
+    quality_load_test.go:266: phase=mixed rx=99000000/99000000 cpuOneCorePct=37.97 rttP50us=816 rttP95us=3311 rttP99us=13452 maxUs=30509 jitterP95us=430
+    quality_load_test.go:108: closed rssKiB=44856 fd=30 go=5
+=== NAME  TestObserveReclaim
+    observe_test.go:35: cleanup map[other:5 pipe:24] goroutines 3
+    observe_test.go:35: two more GC map[other:5] goroutines 3
+=== RUN   TestObserveReclaim/2
+=== RUN   TestObserveReclaim/2/mixed
+    quality_load_test.go:103: before rssKiB=34412 fd=6 go=5
+    quality_load_test.go:67: echo=127.0.0.4:43621 receiveBuffer=4194304
+    quality_load_test.go:67: echo=127.0.0.5:42537 receiveBuffer=4194304
+    quality_load_test.go:119: retry duplicate fixture port 40663
+    quality_load_test.go:228: phase=mixed second=1 records=120 rxMbps=168.00 sampleUs=1343 gzipB64=7272 rssKiB=34440 fd=346 go=477
+    quality_load_test.go:228: phase=mixed second=2 records=120 rxMbps=168.00 sampleUs=10276 gzipB64=7336 rssKiB=36632 fd=346 go=477
+    quality_load_test.go:228: phase=mixed second=3 records=120 rxMbps=288.00 sampleUs=6006 gzipB64=7420 rssKiB=42204 fd=346 go=477
+    quality_load_test.go:228: phase=mixed second=4 records=120 rxMbps=168.00 sampleUs=18896 gzipB64=7320 rssKiB=42268 fd=346 go=429
+    quality_load_test.go:246: phase=mixed echoDrops=0 otherDrops=0
+    quality_load_test.go:266: phase=mixed rx=99000000/99000000 cpuOneCorePct=31.27 rttP50us=739 rttP95us=2059 rttP99us=5887 maxUs=21783 jitterP95us=309
+    quality_load_test.go:108: closed rssKiB=45160 fd=30 go=5
+=== NAME  TestObserveReclaim
+    observe_test.go:35: cleanup map[other:5 pipe:24] goroutines 3
+    observe_test.go:35: two more GC map[other:5] goroutines 3
+--- PASS: TestObserveReclaim (13.53s)
+    --- PASS: TestObserveReclaim/0 (4.43s)
+        --- PASS: TestObserveReclaim/0/mixed (4.43s)
+    --- PASS: TestObserveReclaim/1 (4.39s)
+        --- PASS: TestObserveReclaim/1/mixed (4.39s)
+    --- PASS: TestObserveReclaim/2 (4.40s)
+        --- PASS: TestObserveReclaim/2/mixed (4.39s)
+=== RUN   TestObserveFullOutage
+2026-12-31T11:49:36Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:36327 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover switch rule=0 source=0 0->1 target=127.0.0.1:35977 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:35977 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35977: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35977: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35977: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35977: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35977: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35977: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35977: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35977: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35977: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35977: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35977: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35977: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+    observe_test.go:76: new clients=12 targets=2 extra health dials=24
+--- PASS: TestObserveFullOutage (0.01s)
+=== RUN   TestObserveFailover
+2026-12-31T11:49:36Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:34673 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T11:49:36Z failover switch rule=0 source=0 0->1 target=127.0.0.1:44379 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+    observe_test.go:125: existing primary and new fallback echoed after primary listener closed
+--- PASS: TestObserveFailover (0.00s)
+PASS

@@ -1,0 +1,30 @@
+=== RUN   TestGuardNativeTrafficCountsLiveUDP
+--- PASS: TestGuardNativeTrafficCountsLiveUDP (0.00s)
+=== RUN   TestAuditGuardUpload
+    guard_audit_test.go:48: second=0 client=127.0.0.1:41672 backend-peer=127.0.0.1:49544 cumulativeSessions=1
+    guard_audit_test.go:52: packets=125 cumulativeSessions=1
+--- PASS: TestAuditGuardUpload (124.00s)
+=== RUN   TestGuardUDPTimeoutRechecksActivityAndOwner
+=== RUN   TestGuardUDPTimeoutRechecksActivityAndOwner/upload
+=== RUN   TestGuardUDPTimeoutRechecksActivityAndOwner/idle
+=== RUN   TestGuardUDPTimeoutRechecksActivityAndOwner/replaced
+=== RUN   TestGuardUDPTimeoutRechecksActivityAndOwner/cancelled
+--- PASS: TestGuardUDPTimeoutRechecksActivityAndOwner (0.00s)
+    --- PASS: TestGuardUDPTimeoutRechecksActivityAndOwner/upload (0.00s)
+    --- PASS: TestGuardUDPTimeoutRechecksActivityAndOwner/idle (0.00s)
+    --- PASS: TestGuardUDPTimeoutRechecksActivityAndOwner/replaced (0.00s)
+    --- PASS: TestGuardUDPTimeoutRechecksActivityAndOwner/cancelled (0.00s)
+=== RUN   TestProtocolGuardUDPMultiIPReplySource
+=== RUN   TestProtocolGuardUDPMultiIPReplySource/IPv4_wildcard
+=== RUN   TestProtocolGuardUDPMultiIPReplySource/dual_stack_wildcard
+=== RUN   TestProtocolGuardUDPMultiIPReplySource/explicit_IPv4_bind
+=== RUN   TestProtocolGuardUDPMultiIPReplySource/explicit_IPv6_bind
+--- PASS: TestProtocolGuardUDPMultiIPReplySource (0.01s)
+    --- PASS: TestProtocolGuardUDPMultiIPReplySource/IPv4_wildcard (0.00s)
+    --- PASS: TestProtocolGuardUDPMultiIPReplySource/dual_stack_wildcard (0.01s)
+    --- PASS: TestProtocolGuardUDPMultiIPReplySource/explicit_IPv4_bind (0.00s)
+    --- PASS: TestProtocolGuardUDPMultiIPReplySource/explicit_IPv6_bind (0.00s)
+=== RUN   TestProtocolGuardUDPReplyMetadataSessionLifecycle
+--- PASS: TestProtocolGuardUDPReplyMetadataSessionLifecycle (0.00s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	125.110s

@@ -1,0 +1,72 @@
+TAP version 13
+# Subtest: installation IDs reject malformed or non-string values
+ok 1 - installation IDs reject malformed or non-string values
+  ---
+  duration_ms: 14.56567
+  type: 'test'
+  ...
+# Subtest: registration drains old reports and blocks later reports until the switch completes
+ok 2 - registration drains old reports and blocks later reports until the switch completes
+  ---
+  duration_ms: 2.252995
+  type: 'test'
+  ...
+# Subtest: same-token registration, Realm recovery and stale-agent fencing survive restart
+ok 3 - same-token registration, Realm recovery and stale-agent fencing survive restart
+  ---
+  duration_ms: 8943.418371
+  type: 'test'
+  ...
+# Subtest: network presence stays live throughout a three-minute runtime reconciliation stall
+ok 4 - network presence stays live throughout a three-minute runtime reconciliation stall
+  ---
+  duration_ms: 61.517241
+  type: 'test'
+  ...
+# Subtest: duplicate/delayed samples do not erase a good baseline; reboot/reset and staleness stay unknown
+ok 5 - duplicate/delayed samples do not erase a good baseline; reboot/reset and staleness stay unknown
+  ---
+  duration_ms: 1.289141
+  type: 'test'
+  ...
+# Subtest: network cache is bounded and cannot replace a newer database sample
+ok 6 - network cache is bounded and cannot replace a newer database sample
+  ---
+  duration_ms: 0.919454
+  type: 'test'
+  ...
+# Subtest: host management and public monitoring exclude offline historic speeds without hiding counters
+ok 7 - host management and public monitoring exclude offline historic speeds without hiding counters
+  ---
+  duration_ms: 12072.462441
+  type: 'test'
+  ...
+# [Database] SQLite opened at /tmp/forwardx-link-speed-3WdfGi/test.db
+# Subtest: speed paths preserve multi-hop transports and the job coordinates/cleans every Agent
+ok 8 - speed paths preserve multi-hop transports and the job coordinates/cleans every Agent
+  ---
+  duration_ms: 4769.976497
+  type: 'test'
+  ...
+# Subtest: runtime does not send periodic business connections to an offline primary
+ok 9 - runtime does not send periodic business connections to an offline primary
+  ---
+  duration_ms: 7153.51616
+  type: 'test'
+  ...
+# 101 new connections succeeded; offline primary attempts=1
+# Subtest: traffic reports batch raw samples and counters without losing totals
+ok 10 - traffic reports batch raw samples and counters without losing totals
+  ---
+  duration_ms: 2594.053934
+  type: 'test'
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 24290.782043

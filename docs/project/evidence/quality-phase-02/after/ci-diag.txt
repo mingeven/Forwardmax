@@ -1,0 +1,8 @@
+=== RUN   TestMonitoringTCPReadsAnEstablishedIPv4Listener
+=== RUN   TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp4
+=== RUN   TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp
+--- PASS: TestMonitoringTCPReadsAnEstablishedIPv4Listener (0.03s)
+    --- PASS: TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp4 (0.02s)
+    --- PASS: TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp (0.01s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	0.037s

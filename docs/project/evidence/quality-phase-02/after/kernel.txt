@@ -1,0 +1,10 @@
+-P PREROUTING ACCEPT
+-A PREROUTING -p tcp -m tcp --dport 22022 -j DNAT --to-destination 192.0.2.1:443
+-A PREROUTING -p tcp -m tcp --dport 22022 -m comment --comment fwx-port-rule-420-22022 -j DNAT --to-destination 192.0.2.1:443
+-A PREROUTING -p tcp -m tcp --dport 22022 -m comment --comment fwx-port-rule-42-22022-other -j DNAT --to-destination 192.0.2.1:443
+-A PREROUTING -p tcp -m tcp --dport 22022 -m comment --comment fwx-port-rule-42-22022 -j DNAT --to-destination 192.0.2.1:443
+-P PREROUTING ACCEPT
+-A PREROUTING -p tcp -m tcp --dport 22022 -j DNAT --to-destination 192.0.2.1:443
+-A PREROUTING -p tcp -m tcp --dport 22022 -m comment --comment fwx-port-rule-420-22022 -j DNAT --to-destination 192.0.2.1:443
+-A PREROUTING -p tcp -m tcp --dport 22022 -m comment --comment fwx-port-rule-42-22022-other -j DNAT --to-destination 192.0.2.1:443
+PASS

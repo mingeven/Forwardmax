@@ -1,0 +1,183 @@
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:35817 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:35817 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35817: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35817: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35817: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35817: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35817: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:35121 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:35121 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35121: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35121: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35121: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35121: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+==================
+WARNING: DATA RACE
+Write at 0x00c0001ea3b0 by goroutine 41:
+  github.com/poouo/Forwardx/agent.TestAuditTargets.func1()
+      /tmp/fm2/agent/phase1_race_test.go:27 +0x20c
+
+Previous read at 0x00c0001ea3b0 by goroutine 40:
+  github.com/poouo/Forwardx/agent.(*failoverProxy).handleConn()
+      /tmp/fm2/agent/main.go:12551 +0x35d
+  github.com/poouo/Forwardx/agent.TestAuditTargets()
+      /tmp/fm2/agent/phase1_race_test.go:35 +0x3be
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.(*T).Run.gowrap1()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x44
+
+Goroutine 41 (running) created at:
+  github.com/poouo/Forwardx/agent.TestAuditTargets()
+      /tmp/fm2/agent/phase1_race_test.go:22 +0x393
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.(*T).Run.gowrap1()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x44
+
+Goroutine 40 (running) created at:
+  testing.(*T).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x8f2
+  testing.runTests.func1()
+      /tmp/fmaudit/go/src/testing/testing.go:2279 +0x85
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.runTests()
+      /tmp/fmaudit/go/src/testing/testing.go:2277 +0x96c
+  testing.(*M).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:2142 +0xeea
+  main.main()
+      _testmain.go:1335 +0x164
+==================
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:35121: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- FAIL: TestAuditTargets (0.04s)
+    testing.go:1490: race detected during execution of test
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:39429 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:39429 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:39429: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:39429: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:39429: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:39429: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:39429: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:38427 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:38427 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:38427: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:38427: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:38427: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:38427: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:38427: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:41603 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:41603 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:41603: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:41603: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:41603: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:41603: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:41603: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:43539 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:43539 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:43539: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:43539: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:43539: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:43539: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:43539: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:43271 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:43271 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:43271: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:43271: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:43271: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:43271: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:43271: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:42391 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:42391 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:42391: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:42391: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:42391: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:42391: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:42391: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:33887 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:33887 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:33887: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:33887: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:33887: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:33887: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:33887: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:44131 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:44131 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:44131: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:44131: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:44131: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:44131: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:01:02Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:44131: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+FAIL
+FAIL	github.com/poouo/Forwardx/agent	0.399s
+FAIL

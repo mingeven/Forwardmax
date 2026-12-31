@@ -1,0 +1,130 @@
+TAP version 13
+# Subtest: shell command builders reject unsafe targets even outside rule-schema paths
+ok 1 - shell command builders reject unsafe targets even outside rule-schema paths
+  ---
+  duration_ms: 9.676502
+  type: 'test'
+  ...
+# Subtest: GOST incremental sync uses root-only Unix APIs with legacy restart fallback
+ok 2 - GOST incremental sync uses root-only Unix APIs with legacy restart fallback
+  ---
+  duration_ms: 4.905784
+  type: 'test'
+  ...
+# Subtest: nft rule comments keep nft string quotes after shell parsing
+ok 3 - nft rule comments keep nft string quotes after shell parsing
+  ---
+  duration_ms: 1.334235
+  type: 'test'
+  ...
+# Subtest: process runtime actions leave counter reconciliation to the Agent
+ok 4 - process runtime actions leave counter reconciliation to the Agent
+  ---
+  duration_ms: 0.467534
+  type: 'test'
+  ...
+# Subtest: port-only counter cleanup retains IPv4, IPv6 and historical chain cleanup
+ok 5 - port-only counter cleanup retains IPv4, IPv6 and historical chain cleanup
+  ---
+  duration_ms: 0.462334
+  type: 'test'
+  ...
+# Subtest: managed port cleanup keeps protocol isolation after removing unused target arguments
+ok 6 - managed port cleanup keeps protocol isolation after removing unused target arguments
+  ---
+  duration_ms: 0.743059
+  type: 'test'
+  ...
+# Subtest: iptables forwarding gets only conntrack-scoped DNAT counters
+ok 7 - iptables forwarding gets only conntrack-scoped DNAT counters
+  ---
+  duration_ms: 1.122752
+  type: 'test'
+  ...
+# Subtest: native nft counters count every packet in forward, isolated by original listener port
+ok 8 - native nft counters count every packet in forward, isolated by original listener port
+  ---
+  duration_ms: 0.961518
+  type: 'test'
+  ...
+# Subtest: nft forwarding has compatibility fallbacks for selector and masquerade failures
+ok 9 - nft forwarding has compatibility fallbacks for selector and masquerade failures
+  ---
+  duration_ms: 5.409443
+  type: 'test'
+  ...
+# Subtest: kernel transition cleanup removes both nftables and iptables state
+ok 10 - kernel transition cleanup removes both nftables and iptables state
+  ---
+  duration_ms: 1.951311
+  type: 'test'
+  ...
+# Subtest: native backend transitions clean only the opposite backend
+ok 11 - native backend transitions clean only the opposite backend
+  ---
+  duration_ms: 0.348046
+  type: 'test'
+  ...
+# Subtest: nft cleanup without a rule id avoids synthetic chains
+ok 12 - nft cleanup without a rule id avoids synthetic chains
+  ---
+  duration_ms: 2.690039
+  type: 'test'
+  ...
+# Subtest: process counters do not attribute shared target traffic to every listener
+ok 13 - process counters do not attribute shared target traffic to every listener
+  ---
+  duration_ms: 0.175066
+  type: 'test'
+  ...
+# Subtest: forward-hook counters isolate listeners that share one DNAT target
+ok 14 - forward-hook counters isolate listeners that share one DNAT target
+  ---
+  duration_ms: 0.423406
+  type: 'test'
+  ...
+# Subtest: iptables counters use ip6tables for IPv6 targets
+ok 15 - iptables counters use ip6tables for IPv6 targets
+  ---
+  duration_ms: 16.395451
+  type: 'test'
+  ...
+# Subtest: iptables additions are skipped when the target is not a resolved IP
+ok 16 - iptables additions are skipped when the target is not a resolved IP
+  ---
+  duration_ms: 1.312961
+  type: 'test'
+  ...
+# Subtest: self-reported and native nft modes only clean legacy fwx-stat rules
+ok 17 - self-reported and native nft modes only clean legacy fwx-stat rules
+  ---
+  duration_ms: 0.24343
+  type: 'test'
+  ...
+# Subtest: Mimic service reconciliation cleans stale hooks and has an skb fallback
+ok 18 - Mimic service reconciliation cleans stale hooks and has an skb fallback
+  ---
+  duration_ms: 0.702979
+  type: 'test'
+  ...
+# Subtest: managed kernel plans use exact rule and listener ownership and leave host settings alone
+ok 19 - managed kernel plans use exact rule and listener ownership and leave host settings alone
+  ---
+  duration_ms: 3.952245
+  type: 'test'
+  ...
+# Subtest: legacy forwarding tags every iptables action and never sweeps orphan DNAT by port
+ok 20 - legacy forwarding tags every iptables action and never sweeps orphan DNAT by port
+  ---
+  duration_ms: 0.663541
+  type: 'test'
+  ...
+1..20
+# tests 20
+# suites 0
+# pass 20
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 856.825538

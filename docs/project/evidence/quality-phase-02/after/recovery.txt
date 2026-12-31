@@ -1,0 +1,5 @@
+[ERROR] 备份文件 SHA256 不匹配
+[ERROR] 归档路径不安全
+[ERROR] 归档路径不安全
+[ERROR] 不允许链接、特殊文件或超出磁盘容量的文件
+PASS: Independent restore directory, SQLite rows, corrupted inventory, unsafe paths and links.

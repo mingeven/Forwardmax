@@ -1,0 +1,186 @@
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:41:03 exit endpoint setup index=0 endpoint=127.0.0.1:44251 setupMs=1
+2026/12/31 11:41:03 traffic report skipped role="" tunnel=27 rule=0 listen=0 missing=panelUrl,token,ruleId
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.06s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:41:03 exit endpoint setup index=0 endpoint=127.0.0.1:39579 setupMs=4
+2026/12/31 11:41:03 protocol blocked rule=0 tunnel=28 protocol=http
+2026/12/31 11:41:03 traffic report skipped role="" tunnel=28 rule=0 listen=0 missing=panelUrl,token,ruleId
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.01s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:41:03 exit endpoint setup index=0 endpoint=127.0.0.1:44021 setupMs=60
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:41:03 exit endpoint setup index=0 endpoint=127.0.0.1:40495 setupMs=10
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:41:03 exit endpoint setup index=0 endpoint=127.0.0.1:45801 setupMs=119
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.85s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.25s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.21s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.39s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:35071 setupMs=3
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.01s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:44899 setupMs=0
+2026/12/31 11:41:04 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.03s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:40439 setupMs=16
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:35957 setupMs=34
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:37781 setupMs=29
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.40s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.10s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.11s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.18s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:45523 setupMs=2
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.01s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:36275 setupMs=0
+2026/12/31 11:41:04 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.00s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:34927 setupMs=11
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:44009 setupMs=13
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:34447 setupMs=33
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.31s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.05s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.08s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.18s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:39317 setupMs=2
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.01s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:44301 setupMs=9
+2026/12/31 11:41:04 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.01s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:41:04 exit endpoint setup index=0 endpoint=127.0.0.1:37511 setupMs=12
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:41:05 exit endpoint setup index=0 endpoint=127.0.0.1:37417 setupMs=24
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:41:05 exit endpoint setup index=0 endpoint=127.0.0.1:37943 setupMs=27
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.35s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.11s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.08s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.16s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:41:05 exit endpoint setup index=0 endpoint=127.0.0.1:43181 setupMs=5
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.01s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:41:05 exit endpoint setup index=0 endpoint=127.0.0.1:33431 setupMs=5
+2026/12/31 11:41:05 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.01s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:41:05 exit endpoint setup index=0 endpoint=127.0.0.1:34977 setupMs=6
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:41:05 exit endpoint setup index=0 endpoint=127.0.0.1:39741 setupMs=49
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:41:05 exit endpoint setup index=0 endpoint=127.0.0.1:36775 setupMs=32
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.53s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.15s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.17s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.20s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:41:05 exit endpoint setup index=0 endpoint=127.0.0.1:40751 setupMs=3
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.01s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:41:05 exit endpoint setup index=0 endpoint=127.0.0.1:45587 setupMs=0
+2026/12/31 11:41:05 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.00s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:41:05 exit endpoint setup index=0 endpoint=127.0.0.1:44985 setupMs=7
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:41:05 exit endpoint setup index=0 endpoint=127.0.0.1:39761 setupMs=23
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:41:06 exit endpoint setup index=0 endpoint=127.0.0.1:37957 setupMs=37
+    v3_session_test.go:220: io: read/write on closed pipe
+--- FAIL: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.38s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.11s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.09s)
+    --- FAIL: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.18s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:41:06 exit endpoint setup index=0 endpoint=127.0.0.1:38851 setupMs=3
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.01s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:41:06 exit endpoint setup index=0 endpoint=127.0.0.1:33295 setupMs=0
+2026/12/31 11:41:06 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.01s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:41:06 exit endpoint setup index=0 endpoint=127.0.0.1:38395 setupMs=2
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:41:06 exit endpoint setup index=0 endpoint=127.0.0.1:38671 setupMs=14
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:41:06 exit endpoint setup index=0 endpoint=127.0.0.1:40045 setupMs=78
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.48s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.08s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.09s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.31s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:41:06 exit endpoint setup index=0 endpoint=127.0.0.1:37095 setupMs=0
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.01s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:41:06 exit endpoint setup index=0 endpoint=127.0.0.1:42569 setupMs=7
+2026/12/31 11:41:06 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.01s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:41:06 exit endpoint setup index=0 endpoint=127.0.0.1:37931 setupMs=1
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:41:06 exit endpoint setup index=0 endpoint=127.0.0.1:34593 setupMs=15
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:41:06 exit endpoint setup index=0 endpoint=127.0.0.1:35827 setupMs=24
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.39s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.14s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.09s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.15s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:41:07 exit endpoint setup index=0 endpoint=127.0.0.1:39165 setupMs=0
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.05s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:41:07 exit endpoint setup index=0 endpoint=127.0.0.1:46275 setupMs=3
+2026/12/31 11:41:07 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.02s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:41:07 exit endpoint setup index=0 endpoint=127.0.0.1:38129 setupMs=16
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:41:07 exit endpoint setup index=0 endpoint=127.0.0.1:42281 setupMs=20
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:41:07 exit endpoint setup index=0 endpoint=127.0.0.1:45069 setupMs=34
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.31s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.08s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.09s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.14s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:41:07 exit endpoint setup index=0 endpoint=127.0.0.1:44129 setupMs=6
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.01s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:41:07 exit endpoint setup index=0 endpoint=127.0.0.1:43119 setupMs=3
+2026/12/31 11:41:07 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.01s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:41:07 exit endpoint setup index=0 endpoint=127.0.0.1:36255 setupMs=15
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:41:07 exit endpoint setup index=0 endpoint=127.0.0.1:46543 setupMs=2
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:41:07 exit endpoint setup index=0 endpoint=127.0.0.1:37163 setupMs=26
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.18s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.07s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.03s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.09s)
+FAIL
+FAIL	github.com/poouo/Forwardx/forwardx-fxp	4.636s
+FAIL

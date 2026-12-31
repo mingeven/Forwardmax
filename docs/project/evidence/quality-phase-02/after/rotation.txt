@@ -1,0 +1,23 @@
+=== RUN   TestMonitoringFXPSocketRotation
+    monitoring_window_test.go:52: round=1 sockets=65 returned=64 covered=64 duration=398.741468ms
+    monitoring_window_test.go:52: round=2 sockets=65 returned=64 covered=65 duration=354.04925ms
+    monitoring_window_test.go:52: round=3 sockets=65 returned=37 covered=65 duration=422.667901ms
+--- PASS: TestMonitoringFXPSocketRotation (1.34s)
+=== RUN   TestMonitoringInventoryPages
+--- PASS: TestMonitoringInventoryPages (0.00s)
+=== RUN   TestMonitoringFXPSocketRotation
+    monitoring_window_test.go:52: round=1 sockets=65 returned=58 covered=58 duration=418.593236ms
+    monitoring_window_test.go:52: round=2 sockets=65 returned=62 covered=65 duration=416.989198ms
+    monitoring_window_test.go:52: round=3 sockets=65 returned=56 covered=65 duration=415.998291ms
+--- PASS: TestMonitoringFXPSocketRotation (1.39s)
+=== RUN   TestMonitoringInventoryPages
+--- PASS: TestMonitoringInventoryPages (0.06s)
+=== RUN   TestMonitoringFXPSocketRotation
+    monitoring_window_test.go:52: round=1 sockets=65 returned=64 covered=64 duration=373.629749ms
+    monitoring_window_test.go:52: round=2 sockets=65 returned=43 covered=65 duration=451.901133ms
+    monitoring_window_test.go:52: round=3 sockets=65 returned=48 covered=65 duration=482.849864ms
+--- PASS: TestMonitoringFXPSocketRotation (1.41s)
+=== RUN   TestMonitoringInventoryPages
+--- PASS: TestMonitoringInventoryPages (0.03s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	5.700s

@@ -1,0 +1,8 @@
+sudo forwardmax cleanup [--apply]
+/tmp/tmp.jms3aJFhES/forwardmax-ops/.work.abc012AB
+/tmp/tmp.jms3aJFhES/forwardmax-lab/backups/.partial-20261215T010203Z-abc012
+已保留数据库、配置、证书、有效备份和所有 Docker 镜像。
+/tmp/tmp.jms3aJFhES/forwardmax-ops/.work.abc012AB
+/tmp/tmp.jms3aJFhES/forwardmax-lab/backups/.partial-20261215T010203Z-abc012
+已保留数据库、配置、证书、有效备份和所有 Docker 镜像。
+PASS: Read-only cleanup preview and scope; foreign resources and rollback data preserved.

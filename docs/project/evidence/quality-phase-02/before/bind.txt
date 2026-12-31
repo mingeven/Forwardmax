@@ -1,0 +1,2 @@
+implicit listen { address: '::', family: 'IPv6', port: 39697 }
+legacy nft IPv4 produces IPv6 sysctl true

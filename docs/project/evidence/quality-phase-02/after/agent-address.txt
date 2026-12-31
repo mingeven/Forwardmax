@@ -1,0 +1,82 @@
+=== RUN   TestQualityIPv4DNS
+    ipv4_quality_test.go:73: v4.invalid [{127.0.0.1 }]
+    ipv4_quality_test.go:76: host=v4.invalid ok=true selected=127.0.0.1 calls=1
+    ipv4_quality_test.go:73: both.invalid [{::1 } {127.0.0.1 }]
+    ipv4_quality_test.go:76: host=both.invalid ok=true selected=127.0.0.1 calls=1
+    ipv4_quality_test.go:73: v6.invalid [{::1 }]
+    ipv4_quality_test.go:76: host=v6.invalid ok=false selected= calls=0
+    ipv4_quality_test.go:76: host=::1 ok=false selected= calls=0
+--- PASS: TestQualityIPv4DNS (0.02s)
+=== RUN   TestSpeedIPv4Only
+--- PASS: TestSpeedIPv4Only (0.00s)
+=== RUN   TestLinkSpeedTCPTraversesEveryHopAndReportsReceiverBytes
+--- PASS: TestLinkSpeedTCPTraversesEveryHopAndReportsReceiverBytes (2.02s)
+=== RUN   TestLinkSpeedUDPTraversesEveryHopInBothDirections
+--- PASS: TestLinkSpeedUDPTraversesEveryHopInBothDirections (3.55s)
+=== RUN   TestLinkSpeedSampleBatchesFlushInOrderAndAtEnd
+--- PASS: TestLinkSpeedSampleBatchesFlushInOrderAndAtEnd (0.00s)
+=== RUN   TestLinkSpeedSampleBatchesFlushWhileRunning
+--- PASS: TestLinkSpeedSampleBatchesFlushWhileRunning (0.01s)
+=== RUN   TestLinkSpeedUDPCountsDuplicatesReorderingAndLoss
+--- PASS: TestLinkSpeedUDPCountsDuplicatesReorderingAndLoss (0.00s)
+=== RUN   TestLinkSpeedRejectsInvalidLeaseAndLimits
+--- PASS: TestLinkSpeedRejectsInvalidLeaseAndLimits (0.00s)
+=== RUN   TestLinkSpeedV2NormalizesUDPPortsBeforePreparingWireGuard
+=== RUN   TestLinkSpeedV2NormalizesUDPPortsBeforePreparingWireGuard/tcp
+2026-12-31T08:05:29Z wireguard runtime started tunnel=98712 address=100.119.0.1 listen=:0 peers=0 mtu=1380
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:05:29Z wireguard inbound proxy started tunnel=98712 address=100.119.0.1 tcp=32875 udp=32875 backend=127.0.0.1
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:05:29Z wireguard inbound proxy stopped tunnel=98712 target=32875:32875
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:05:29Z wireguard runtime stopped tunnel=98712
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+=== RUN   TestLinkSpeedV2NormalizesUDPPortsBeforePreparingWireGuard/udp
+2026-12-31T08:05:29Z wireguard runtime started tunnel=98712 address=100.119.0.1 listen=:0 peers=0 mtu=1380
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:05:29Z wireguard inbound proxy started tunnel=98712 address=100.119.0.1 tcp=33471 udp=33471 backend=127.0.0.1
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:05:29Z wireguard inbound proxy stopped tunnel=98712 target=33471:33471
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:05:29Z wireguard runtime stopped tunnel=98712
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestLinkSpeedV2NormalizesUDPPortsBeforePreparingWireGuard (0.09s)
+    --- PASS: TestLinkSpeedV2NormalizesUDPPortsBeforePreparingWireGuard/tcp (0.05s)
+    --- PASS: TestLinkSpeedV2NormalizesUDPPortsBeforePreparingWireGuard/udp (0.04s)
+=== RUN   TestLinkSpeedActualRuntimePaths
+    link_speed_test.go:208: set FORWARDX_SPEED_FIXTURES_DIR to run planner/runtime integration tests
+--- SKIP: TestLinkSpeedActualRuntimePaths (0.00s)
+=== RUN   TestLinkSpeedFrameSizeFollowsRateLimit
+--- PASS: TestLinkSpeedFrameSizeFollowsRateLimit (0.00s)
+=== RUN   TestTCPLatencyWithProbesPreservesPartialTCPFailures
+--- PASS: TestTCPLatencyWithProbesPreservesPartialTCPFailures (0.00s)
+=== RUN   TestTCPLatencyWithProbesBoundsAttemptCount
+--- PASS: TestTCPLatencyWithProbesBoundsAttemptCount (0.00s)
+=== RUN   TestTCPingDynamicBatchLimitScalesWithoutUnboundedRuns
+--- PASS: TestTCPingDynamicBatchLimitScalesWithoutUnboundedRuns (0.00s)
+=== RUN   TestTCPingDueIntervalScalesWithWorkAndServiceRequirements
+--- PASS: TestTCPingDueIntervalScalesWithWorkAndServiceRequirements (0.00s)
+=== RUN   TestTCPLatencyUsesOneDeadlineAcrossResolvedAddresses
+--- PASS: TestTCPLatencyUsesOneDeadlineAcrossResolvedAddresses (0.05s)
+=== RUN   TestTCPingCounterPreservesSuppressedSuccessesAndHealth
+--- PASS: TestTCPingCounterPreservesSuppressedSuccessesAndHealth (0.08s)
+=== RUN   TestTCPingCountersSeparateEpochsAndBoundMemory
+--- PASS: TestTCPingCountersSeparateEpochsAndBoundMemory (1.74s)
+=== RUN   TestTCPingCountersConcurrentCollections
+--- PASS: TestTCPingCountersConcurrentCollections (0.01s)
+=== RUN   TestTCPingCountersDoNotCountSyntheticSelfHops
+--- PASS: TestTCPingCountersDoNotCountSyntheticSelfHops (0.00s)
+=== RUN   TestTCPingReportGateSuppressesStableAutoProbesButKeepsServices
+--- PASS: TestTCPingReportGateSuppressesStableAutoProbesButKeepsServices (0.00s)
+=== RUN   TestTCPingReportGateSendsWholeTopologyOnFailureAndRecovery
+--- PASS: TestTCPingReportGateSendsWholeTopologyOnFailureAndRecovery (0.00s)
+=== RUN   TestTCPingReportGateSendsAgentHealthDecisionWithUnchangedRawTimeout
+--- PASS: TestTCPingReportGateSendsAgentHealthDecisionWithUnchangedRawTimeout (0.00s)
+=== RUN   TestTCPingReportGateRetriesFailedPostsAndSendsFiveMinuteSnapshots
+--- PASS: TestTCPingReportGateRetriesFailedPostsAndSendsFiveMinuteSnapshots (0.00s)
+=== RUN   TestTCPingReportGateSendsPacketLossRecoveryWithoutWaiting
+--- PASS: TestTCPingReportGateSendsPacketLossRecoveryWithoutWaiting (0.00s)
+=== RUN   TestTCPingReportGateForceAndTunnelRulesBypassSuppression
+--- PASS: TestTCPingReportGateForceAndTunnelRulesBypassSuppression (0.00s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	8.645s

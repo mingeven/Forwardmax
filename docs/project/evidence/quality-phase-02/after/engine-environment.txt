@@ -1,0 +1,11 @@
+kernel=7.0.0-1020-azure
+cpu.max=200000 100000
+memory.max=1073741824
+memory.swap.max=0
+232a3bd87722085d213f716358ead57ae08e64b903e35b7b520d2f4402547b41  /home/runner/work/_temp/port-engines/forwardx-runtime-linux-amd64
+0888f1cc639f889a4730242732a3981cf526a8885386cfd9733bace51778cd8b  /home/runner/work/_temp/port-engines/realm
+nftables v1.0.9 (Old Doc Yak #3)
+iptables v1.8.10 (nf_tables)
+nginx version: nginx/1.24.0 (Ubuntu)
+socat by Gerhard Rieger and contributors - see www.dest-unreach.org
+socat version 1.8.0.0 on 03 Jul 2026 12:45:49

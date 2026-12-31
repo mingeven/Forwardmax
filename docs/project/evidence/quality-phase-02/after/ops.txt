@@ -1,0 +1,597 @@
+versions ok: panel=2.3.333 android=2.4.22 ios=2.4.22 apkRelease=2.3.333 agent=2.2.233 fxp=2.2.126
+TAP version 13
+# Subtest: compact cards share inline entry/exit readouts while full cards retain their original layout
+ok 1 - compact cards share inline entry/exit readouts while full cards retain their original layout
+  ---
+  duration_ms: 4.101565
+  type: 'test'
+  ...
+# Subtest: cards and table share separate address, port and full endpoint copy controls
+ok 2 - cards and table share separate address, port and full endpoint copy controls
+  ---
+  duration_ms: 9.678178
+  type: 'test'
+  ...
+# Subtest: compact and standard endpoint labels share standard typography independently of layout
+ok 3 - compact and standard endpoint labels share standard typography independently of layout
+  ---
+  duration_ms: 0.395933
+  type: 'test'
+  ...
+# Subtest: compact and standard card addresses share font family, size, weight and line height
+ok 4 - compact and standard card addresses share font family, size, weight and line height
+  ---
+  duration_ms: 22.771014
+  type: 'test'
+  ...
+# Subtest: IPv4/domain preference and directly copyable IPv6-only entries match the previous version
+ok 5 - IPv4/domain preference and directly copyable IPv6-only entries match the previous version
+  ---
+  duration_ms: 8.224658
+  type: 'test'
+  ...
+# Subtest: only standard cards opt into IPv6 alternatives and label individually copyable addresses
+ok 6 - only standard cards opt into IPv6 alternatives and label individually copyable addresses
+  ---
+  duration_ms: 0.679193
+  type: 'test'
+  ...
+# Subtest: standard cards share native row tracks for headers, entries, exits and statistics
+ok 7 - standard cards share native row tracks for headers, entries, exits and statistics
+  ---
+  duration_ms: 1.307154
+  type: 'test'
+  ...
+# Subtest: ordinary host and tunnel cards retain their preferred entry and add only enabled entry-host IPv6
+ok 8 - ordinary host and tunnel cards retain their preferred entry and add only enabled entry-host IPv6
+  ---
+  duration_ms: 851.041818
+  type: 'test'
+  ...
+# Subtest: failover group IPv6 alternatives follow the active member rather than an inactive host
+ok 9 - failover group IPv6 alternatives follow the active member rather than an inactive host
+  ---
+  duration_ms: 165.271584
+  type: 'test'
+  ...
+# Subtest: chain alternatives come from the entry group and never later relay members
+ok 10 - chain alternatives come from the entry group and never later relay members
+  ---
+  duration_ms: 542.564822
+  type: 'test'
+  ...
+# Subtest: manual rule and tunnel aliases take priority while an empty override follows the entry
+ok 11 - manual rule and tunnel aliases take priority while an empty override follows the entry
+  ---
+  duration_ms: 426.447691
+  type: 'test'
+  ...
+# Subtest: a replacement registration bypasses the previous recovery cooldown
+ok 12 - a replacement registration bypasses the previous recovery cooldown
+  ---
+  duration_ms: 14.956416
+  type: 'test'
+  ...
+# Subtest: coalesces same-host recovery and applies cooldown after success
+ok 13 - coalesces same-host recovery and applies cooldown after success
+  ---
+  duration_ms: 0.544433
+  type: 'test'
+  ...
+# Subtest: does not commit cooldown when recovery fails
+ok 14 - does not commit cooldown when recovery fails
+  ---
+  duration_ms: 2.062957
+  type: 'test'
+  ...
+# Subtest: a duplicate request can retry after an in-flight recovery fails
+ok 15 - a duplicate request can retry after an in-flight recovery fails
+  ---
+  duration_ms: 27.276144
+  type: 'test'
+  ...
+# Subtest: full recovery is not hidden by a recent light recovery
+ok 16 - full recovery is not hidden by a recent light recovery
+  ---
+  duration_ms: 7.008275
+  type: 'test'
+  ...
+# Subtest: a stronger request waits for a light recovery and then runs
+ok 17 - a stronger request waits for a light recovery and then runs
+  ---
+  duration_ms: 0.661362
+  type: 'test'
+  ...
+# Subtest: database pool capacity scales automatically with the host count
+ok 18 - database pool capacity scales automatically with the host count
+  ---
+  duration_ms: 15.811622
+  type: 'test'
+  ...
+# Subtest: MySQL pool tiers retain opened connections and bound queued work
+ok 19 - MySQL pool tiers retain opened connections and bound queued work
+  ---
+  duration_ms: 0.557196
+  type: 'test'
+  ...
+# Subtest: MySQL pool does not start the rapid excess-idle connection reaper
+ok 20 - MySQL pool does not start the rapid excess-idle connection reaper
+  ---
+  duration_ms: 1.57509
+  type: 'test'
+  ...
+# Subtest: PostgreSQL pool retains opened clients without synchronized lifetime rotation
+ok 21 - PostgreSQL pool retains opened clients without synchronized lifetime rotation
+  ---
+  duration_ms: 7.957673
+  type: 'test'
+  ...
+# Subtest: database checks allow user-provided loopback MySQL and PostgreSQL hosts
+ok 22 - database checks allow user-provided loopback MySQL and PostgreSQL hosts
+  ---
+  duration_ms: 252.006526
+  type: 'test'
+  ...
+# Subtest: SQLite billing transactions roll back and serialize concurrent updates
+ok 23 - SQLite billing transactions roll back and serialize concurrent updates
+  ---
+  duration_ms: 11988.667583
+  type: 'test'
+  ...
+# Subtest: forward resource renames propagate without restarting unchanged runtimes
+ok 24 - forward resource renames propagate without restarting unchanged runtimes
+  ---
+  duration_ms: 16551.226945
+  type: 'test'
+  ...
+# Subtest: forward-group test history matches the exact group id
+ok 25 - forward-group test history matches the exact group id
+  ---
+  duration_ms: 14538.663274
+  type: 'test'
+  ...
+# Subtest: deduplicates in-flight updates per host
+ok 26 - deduplicates in-flight updates per host
+  ---
+  duration_ms: 11.503724
+  type: 'test'
+  ...
+# Subtest: coalesced reruns wait for an existing failure backoff
+ok 27 - coalesced reruns wait for an existing failure backoff
+  ---
+  duration_ms: 0.349093
+  type: 'test'
+  ...
+# Subtest: defers reconcile after failure until the retry window expires
+ok 28 - defers reconcile after failure until the retry window expires
+  ---
+  duration_ms: 0.124555
+  type: 'test'
+  ...
+# Subtest: backs off repeated failures exponentially up to the maximum
+ok 29 - backs off repeated failures exponentially up to the maximum
+  ---
+  duration_ms: 0.266363
+  type: 'test'
+  ...
+# Subtest: success clears the retry window
+ok 30 - success clears the retry window
+  ---
+  duration_ms: 0.131901
+  type: 'test'
+  ...
+# Subtest: explicit updates bypass retry backoff but still deduplicate in-flight work
+ok 31 - explicit updates bypass retry backoff but still deduplicate in-flight work
+  ---
+  duration_ms: 0.201254
+  type: 'test'
+  ...
+# Subtest: forced reruns clear backoff after an in-flight update finishes
+ok 32 - forced reruns clear backoff after an in-flight update finishes
+  ---
+  duration_ms: 0.193452
+  type: 'test'
+  ...
+# Subtest: DDNS retry timers deduplicate the same deadline and replace changed deadlines
+ok 33 - DDNS retry timers deduplicate the same deadline and replace changed deadlines
+  ---
+  duration_ms: 74.413115
+  type: 'test'
+  ...
+# Subtest: DDNS retry timers can be cancelled when a host converges or is disabled
+ok 34 - DDNS retry timers can be cancelled when a host converges or is disabled
+  ---
+  duration_ms: 0.480534
+  type: 'test'
+  ...
+# [Security] Using a generated persistent cookie secret.
+# [Database] SQLite opened at /tmp/forwardmax-geo-Q5AnKR/panel.db
+# Subtest: persisted IPv4 geolocation cache stays fresh and disabling blocks further lookups
+ok 35 - persisted IPv4 geolocation cache stays fresh and disabling blocks further lookups
+  ---
+  duration_ms: 13149.009781
+  type: 'test'
+  ...
+# [Database] SQLite opened at /tmp/forwardmax-geo-332-dc134H/test.db
+# Subtest: rate limit falls back over IPv4 and manual location wins across address edits
+ok 36 - rate limit falls back over IPv4 and manual location wins across address edits
+  ---
+  duration_ms: 899.35204
+  type: 'test'
+  ...
+# Subtest: address lists validate, canonicalize, deduplicate and retain the primary within limits
+ok 37 - address lists validate, canonicalize, deduplicate and retain the primary within limits
+  ---
+  duration_ms: 9.508004
+  type: 'test'
+  ...
+# Subtest: selected primaries survive full, compact, restart and legacy reports; removed preferences fall back
+ok 38 - selected primaries survive full, compact, restart and legacy reports; removed preferences fall back
+  ---
+  duration_ms: 0.926056
+  type: 'test'
+  ...
+# Subtest: dual-stack DDNS distinguishes primary-only and complete inventory
+ok 39 - dual-stack DDNS distinguishes primary-only and complete inventory
+  ---
+  duration_ms: 17.04094
+  type: 'test'
+  ...
+# Subtest: secondary IPv4 and canonical IPv6 are included in self-forward loop checks
+ok 40 - secondary IPv4 and canonical IPv6 are included in self-forward loop checks
+  ---
+  duration_ms: 18.062845
+  type: 'test'
+  ...
+# Subtest: SQLite upgrade, primary selection permissions and DDNS replacement/retry
+ok 41 - SQLite upgrade, primary selection permissions and DDNS replacement/retry
+  ---
+  duration_ms: 18801.78039
+  type: 'test'
+  ...
+# Subtest: host quota is opt-in and uses the configured direction and exact threshold
+ok 42 - host quota is opt-in and uses the configured direction and exact threshold
+  ---
+  duration_ms: 1.116794
+  type: 'test'
+  ...
+# Subtest: forwardx runtime excludes quota hosts and promotes an exit without mutating stored ports
+ok 43 - forwardx runtime excludes quota hosts and promotes an exit without mutating stored ports
+  ---
+  duration_ms: 19.331984
+  type: 'test'
+  ...
+# Subtest: tls runtime excludes quota hosts and promotes an exit without mutating stored ports
+ok 44 - tls runtime excludes quota hosts and promotes an exit without mutating stored ports
+  ---
+  duration_ms: 0.156708
+  type: 'test'
+  ...
+# Subtest: nginx_stream runtime excludes quota hosts and promotes an exit without mutating stored ports
+ok 45 - nginx_stream runtime excludes quota hosts and promotes an exit without mutating stored ports
+  ---
+  duration_ms: 0.414002
+  type: 'test'
+  ...
+# Subtest: quota does not alter standalone rules, or silently bypass a chain transit
+ok 46 - quota does not alter standalone rules, or silently bypass a chain transit
+  ---
+  duration_ms: 0.327679
+  type: 'test'
+  ...
+# Subtest: relay failover removes only exhausted candidates and retains their authentication sequence
+ok 47 - relay failover removes only exhausted candidates and retains their authentication sequence
+  ---
+  duration_ms: 0.240241
+  type: 'test'
+  ...
+# Subtest: SQLite quota state survives restart; resets/configuration/rollback retain membership
+ok 48 - SQLite quota state survives restart; resets/configuration/rollback retain membership
+  ---
+  duration_ms: 16158.638289
+  type: 'test'
+  ...
+# Subtest: real Agent heartbeat routes grouped exits away from exhausted hosts
+ok 49 - real Agent heartbeat routes grouped exits away from exhausted hosts
+  ---
+  duration_ms: 17690.122053
+  type: 'test'
+  ...
+# [Security] Using a generated persistent cookie secret.
+# [Database] SQLite opened at /tmp/forwardx-traffic-shutdown-h991xc/shutdown.db
+# Subtest: legacy hosts and new hosts default to shutdown disabled with a 100% threshold
+ok 50 - legacy hosts and new hosts default to shutdown disabled with a 100% threshold
+  ---
+  duration_ms: 14252.930239
+  type: 'test'
+  ...
+# Subtest: only administrators may enable shutdown; allowance and threshold are validated
+ok 51 - only administrators may enable shutdown; allowance and threshold are validated
+  ---
+  duration_ms: 228.736022
+  type: 'test'
+  ...
+# Subtest: threshold uses the selected measurement mode and requires fresh real samples
+ok 52 - threshold uses the selected measurement mode and requires fresh real samples
+  ---
+  duration_ms: 430.548478
+  type: 'test'
+  ...
+# [Database] SQLite opened at /tmp/forwardx-traffic-shutdown-h991xc/shutdown.db
+# Subtest: concurrent claims authorize exactly once and the latch survives reconnects
+ok 53 - concurrent claims authorize exactly once and the latch survives reconnects
+  ---
+  duration_ms: 250.939657
+  type: 'test'
+  ...
+# Subtest: reset atomically rearms the next traffic cycle; usage corrections do not rearm
+ok 54 - reset atomically rearms the next traffic cycle; usage corrections do not rearm
+  ---
+  duration_ms: 311.013196
+  type: 'test'
+  ...
+# Subtest: saving an unchanged switch preserves the latch; disabling and saving rearms it
+ok 55 - saving an unchanged switch preserves the latch; disabling and saving rearms it
+  ---
+  duration_ms: 244.543735
+  type: 'test'
+  ...
+# Subtest: both heartbeat lanes advertise and handle the shutdown check before early returns
+ok 56 - both heartbeat lanes advertise and handle the shutdown check before early returns
+  ---
+  duration_ms: 18.579815
+  type: 'test'
+  ...
+# Subtest: HTTP shutdown claims use the authenticated host, not request IDs; old Agents are not instructed
+ok 57 - HTTP shutdown claims use the authenticated host, not request IDs; old Agents are not instructed
+  ---
+  duration_ms: 966.843734
+  type: 'test'
+  ...
+# [Security] Using a generated persistent cookie secret.
+# [Database] SQLite opened at /tmp/forwardmax-phase02-5q3ttu/panel.db
+# [HttpsProxyDns] resource=99999999999999999999999999999999 cleanup=false status=dns_a_mismatch
+# [Database] SQLite opened at /tmp/forwardmax-phase02-5q3ttu/panel.db
+# [Database] SQLite opened at /tmp/forwardmax-phase02-5q3ttu/panel.db
+# [HostEmail] event=d12f4f82ff806f37ec83fce64d7e1c9f68eddd5c8b2b68b57e356a9396892c2f attempt=1 status=retry reason=SMTP_451
+# [HostEmail] event=d12f4f82ff806f37ec83fce64d7e1c9f68eddd5c8b2b68b57e356a9396892c2f attempt=2 status=retry reason=SMTP_451
+# [HostEmail] event=d12f4f82ff806f37ec83fce64d7e1c9f68eddd5c8b2b68b57e356a9396892c2f attempt=3 status=failed reason=SMTP_451
+# Subtest: Phase 02 database, public-domain roles, traffic and persistent mail reservations
+ok 58 - Phase 02 database, public-domain roles, traffic and persistent mail reservations
+  ---
+  duration_ms: 16514.117097
+  type: 'test'
+  ...
+# [Security] Using a generated persistent cookie secret.
+# [Database] SQLite opened at /tmp/fmx-retirement-m8IilP/panel.db
+# Subtest: legacy retirement reserves ports until the correct Agent reports the delete revision
+ok 59 - legacy retirement reserves ports until the correct Agent reports the delete revision
+  ---
+  duration_ms: 13285.010684
+  type: 'test'
+  ...
+# [Database] SQLite opened at /tmp/forwardx-management-permissions-VpO0FS/permissions.db
+# Subtest: live monitoring rejects anonymous, ordinary and impersonated sessions
+ok 60 - live monitoring rejects anonymous, ordinary and impersonated sessions
+  ---
+  duration_ms: 24382.618897
+  type: 'test'
+  ...
+# [UserEntry] action adminId=1 targetId=1 path=save status=failed
+# Subtest: shadow scheduling is administrator-only and persists unknown evidence in the isolated SQLite database
+ok 61 - shadow scheduling is administrator-only and persists unknown evidence in the isolated SQLite database
+  ---
+  duration_ms: 660.008376
+  type: 'test'
+  ...
+# Subtest: ordinary users cannot mint infrastructure or recover tokens, even when they own legacy resources
+ok 62 - ordinary users cannot mint infrastructure or recover tokens, even when they own legacy resources
+  ---
+  duration_ms: 81.792569
+  type: 'test'
+  ...
+# Subtest: administrators retain management access; anonymous and disabled sessions cannot create resources
+ok 63 - administrators retain management access; anonymous and disabled sessions cannot create resources
+  ---
+  duration_ms: 418.646758
+  type: 'test'
+  ...
+# Subtest: old ordinary-user tokens cannot register or recreate a host; administrator Agent registration still works
+ok 64 - old ordinary-user tokens cannot register or recreate a host; administrator Agent registration still works
+  ---
+  duration_ms: 2252.165715
+  type: 'test'
+  ...
+# Subtest: all Agent auth lanes reject untrusted credentials and revocation invalidates a warm cache
+ok 65 - all Agent auth lanes reject untrusted credentials and revocation invalidates a warm cache
+  ---
+  duration_ms: 790.079824
+  type: 'test'
+  ...
+# Subtest: uses actual monotonic elapsed time and accepts a measured zero
+ok 66 - uses actual monotonic elapsed time and accepts a measured zero
+  ---
+  duration_ms: 186.326264
+  type: 'test'
+  ...
+# Subtest: rejects duplicates, reordering and stale delivery while handling resets
+ok 67 - rejects duplicates, reordering and stale delivery while handling resets
+  ---
+  duration_ms: 6.232053
+  type: 'test'
+  ...
+# Subtest: detects sustained directional growth from 7 to 12 Mbps and recovers
+ok 68 - detects sustained directional growth from 7 to 12 Mbps and recovers
+  ---
+  duration_ms: 67.42141
+  type: 'test'
+  ...
+# Subtest: separates contracted capacity from limits and shared usable headroom
+ok 69 - separates contracted capacity from limits and shared usable headroom
+  ---
+  duration_ms: 3.165593
+  type: 'test'
+  ...
+# Subtest: legacy UDP connection claims are ignored while native TCP counts remain available
+ok 70 - legacy UDP connection claims are ignored while native TCP counts remain available
+  ---
+  duration_ms: 29.512441
+  type: 'test'
+  ...
+# Subtest: warns on the first large sample and records independent growth and new-traffic events
+ok 71 - warns on the first large sample and records independent growth and new-traffic events
+  ---
+  duration_ms: 49.148157
+  type: 'test'
+  ...
+# Subtest: requires attributable TCP evidence for congestion and confirms and recovers on consecutive samples
+ok 72 - requires attributable TCP evidence for congestion and confirms and recovers on consecutive samples
+  ---
+  duration_ms: 16.70546
+  type: 'test'
+  ...
+# Subtest: corroborated moderate congestion warns early but needs two strong samples to confirm
+ok 73 - corroborated moderate congestion warns early but needs two strong samples to confirm
+  ---
+  duration_ms: 1.6962
+  type: 'test'
+  ...
+# Subtest: stable new traffic becomes a baseline for the next growth event
+ok 74 - stable new traffic becomes a baseline for the next growth event
+  ---
+  duration_ms: 69.031621
+  type: 'test'
+  ...
+# Subtest: physical samples use actual elapsed time, retain a burst and reject replay
+ok 75 - physical samples use actual elapsed time, retain a burst and reject replay
+  ---
+  duration_ms: 87.519486
+  type: 'test'
+  ...
+# Subtest: batched kernel counters keep their own clock, expire and never overwrite native rule samples
+ok 76 - batched kernel counters keep their own clock, expire and never overwrite native rule samples
+  ---
+  duration_ms: 11.093897
+  type: 'test'
+  ...
+# Subtest: mixed protocol counters, resets and legacy agents never invent a split
+ok 77 - mixed protocol counters, resets and legacy agents never invent a split
+  ---
+  duration_ms: 1.274394
+  type: 'test'
+  ...
+# Subtest: UDP degradation and recovery emit once even without TCP sessions
+ok 78 - UDP degradation and recovery emit once even without TCP sessions
+  ---
+  duration_ms: 125.704253
+  type: 'test'
+  ...
+# [Security] Using a generated persistent cookie secret.
+# [Database] SQLite opened at /tmp/protocol-history-DccFIz/db
+# Subtest: protocol history records unique windows and preserves missing protocols
+ok 79 - protocol history records unique windows and preserves missing protocols
+  ---
+  duration_ms: 11680.958743
+  type: 'test'
+  ...
+# Subtest: SQLite monitoring migration preserves the host, rule and existing traffic quota
+ok 80 - SQLite monitoring migration preserves the host, rule and existing traffic quota
+  ---
+  duration_ms: 403.520169
+  type: 'test'
+  ...
+# Subtest: entry selection prefers configured DNS and follows the host until overridden
+ok 81 - entry selection prefers configured DNS and follows the host until overridden
+  ---
+  duration_ms: 68.304013
+  type: 'test'
+  ...
+# Subtest: quota handles local month end, counter generations and calibration
+ok 82 - quota handles local month end, counter generations and calibration
+  ---
+  duration_ms: 56.803065
+  type: 'test'
+  ...
+# [Security] Using a generated persistent cookie secret.
+# [Database] SQLite opened at /tmp/forwardmax-332-exit-EA44S0/test.db
+# Subtest: an administrator can replace and restore one fixed exit while preserving independent rules
+ok 83 - an administrator can replace and restore one fixed exit while preserving independent rules
+  ---
+  duration_ms: 17379.31948
+  type: 'test'
+  ...
+# Subtest: a late SQLite error rolls back DDL and leaves the previous setup retryable
+ok 84 - a late SQLite error rolls back DDL and leaves the previous setup retryable
+  ---
+  duration_ms: 628.485545
+  type: 'test'
+  ...
+# Subtest: SQLite cannot silently accept a missing column after ALTER TABLE fails
+ok 85 - SQLite cannot silently accept a missing column after ALTER TABLE fails
+  ---
+  duration_ms: 372.093278
+  type: 'test'
+  ...
+# Subtest: the previous candidate keeps its Agent mapping without becoming a stable rollback target
+ok 86 - the previous candidate keeps its Agent mapping without becoming a stable rollback target
+  ---
+  duration_ms: 10340.038028
+  type: 'test'
+  ...
+# Subtest: direct port resources fan out to an entry group and preserve unrelated listeners
+ok 87 - direct port resources fan out to an entry group and preserve unrelated listeners
+  ---
+  duration_ms: 18094.347417
+  type: 'test'
+  ...
+# Subtest: revoked resource grants stop owned rules without hiding or deleting them
+ok 88 - revoked resource grants stop owned rules without hiding or deleting them
+  ---
+  duration_ms: 13515.105505
+  type: 'test'
+  ...
+# Subtest: normalizes exit-group strategies without enabling unknown values
+ok 89 - normalizes exit-group strategies without enabling unknown values
+  ---
+  duration_ms: 4.6183
+  type: 'test'
+  ...
+# Subtest: maps shared exit strategies to GOST and ForwardX selectors
+ok 90 - maps shared exit strategies to GOST and ForwardX selectors
+  ---
+  duration_ms: 4.441283
+  type: 'test'
+  ...
+# Subtest: enables fast dialing for every multi-exit strategy
+ok 91 - enables fast dialing for every multi-exit strategy
+  ---
+  duration_ms: 0.849482
+  type: 'test'
+  ...
+# Subtest: reorders exit-group endpoints without changing ports already assigned to a host
+ok 92 - reorders exit-group endpoints without changing ports already assigned to a host
+  ---
+  duration_ms: 0.342663
+  type: 'test'
+  ...
+# Subtest: leaves a new exit-group member without a port so the repository can allocate one
+ok 93 - leaves a new exit-group member without a port so the repository can allocate one
+  ---
+  duration_ms: 0.314094
+  type: 'test'
+  ...
+# Subtest: treats string database false values as disabled exit members
+ok 94 - treats string database false values as disabled exit members
+  ---
+  duration_ms: 0.252708
+  type: 'test'
+  ...
+1..94
+# tests 94
+# suites 0
+# pass 94
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 125374.787121

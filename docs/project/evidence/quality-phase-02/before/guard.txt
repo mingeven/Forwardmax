@@ -1,0 +1,22 @@
+=== RUN   TestAuditGuardUpload
+    phase1_guard_test.go:48: second=0 client=127.0.0.1:51036 backend-peer=127.0.0.1:51069 cumulativeSessions=1
+    phase1_guard_test.go:48: second=120 client=127.0.0.1:51036 backend-peer=127.0.0.1:53299 cumulativeSessions=2
+    phase1_guard_test.go:52: packets=125 cumulativeSessions=2
+    phase1_guard_test.go:54: active upload-only session recreated
+--- FAIL: TestAuditGuardUpload (124.00s)
+=== RUN   TestAuditHalfClose
+=== RUN   TestAuditHalfClose/direct
+    phase1_guard_test.go:117: server read=request/<nil> client read="response" err=<nil>
+=== RUN   TestAuditHalfClose/guard
+    phase1_guard_test.go:117: server read=request/<nil> client read="" err=<nil>
+    phase1_guard_test.go:122: missing response after CloseWrite
+=== RUN   TestAuditHalfClose/failover
+    phase1_guard_test.go:117: server read=request/<nil> client read="" err=<nil>
+    phase1_guard_test.go:122: missing response after CloseWrite
+--- FAIL: TestAuditHalfClose (0.04s)
+    --- PASS: TestAuditHalfClose/direct (0.04s)
+    --- FAIL: TestAuditHalfClose/guard (0.00s)
+    --- FAIL: TestAuditHalfClose/failover (0.00s)
+FAIL
+FAIL	github.com/poouo/Forwardx/agent	124.140s
+FAIL

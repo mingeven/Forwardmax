@@ -1,0 +1,87 @@
+=== RUN   TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation
+--- PASS: TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation (0.00s)
+=== RUN   TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait
+--- PASS: TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait (0.00s)
+=== RUN   TestProtocolGuardCloseReapsIdleTCPConnection
+--- PASS: TestProtocolGuardCloseReapsIdleTCPConnection (0.00s)
+=== RUN   TestRelayTCPHalfClose
+=== RUN   TestRelayTCPHalfClose/direct
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+=== RUN   TestRelayTCPHalfClose/guard
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+=== RUN   TestRelayTCPHalfClose/failover
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+--- PASS: TestRelayTCPHalfClose (0.10s)
+    --- PASS: TestRelayTCPHalfClose/direct (0.03s)
+    --- PASS: TestRelayTCPHalfClose/guard (0.03s)
+    --- PASS: TestRelayTCPHalfClose/failover (0.03s)
+=== RUN   TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation
+--- PASS: TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation (0.00s)
+=== RUN   TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait
+--- PASS: TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait (0.00s)
+=== RUN   TestProtocolGuardCloseReapsIdleTCPConnection
+--- PASS: TestProtocolGuardCloseReapsIdleTCPConnection (0.00s)
+=== RUN   TestRelayTCPHalfClose
+=== RUN   TestRelayTCPHalfClose/direct
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+=== RUN   TestRelayTCPHalfClose/guard
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+=== RUN   TestRelayTCPHalfClose/failover
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+--- PASS: TestRelayTCPHalfClose (0.10s)
+    --- PASS: TestRelayTCPHalfClose/direct (0.03s)
+    --- PASS: TestRelayTCPHalfClose/guard (0.03s)
+    --- PASS: TestRelayTCPHalfClose/failover (0.03s)
+=== RUN   TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation
+--- PASS: TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation (0.00s)
+=== RUN   TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait
+--- PASS: TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait (0.00s)
+=== RUN   TestProtocolGuardCloseReapsIdleTCPConnection
+--- PASS: TestProtocolGuardCloseReapsIdleTCPConnection (0.00s)
+=== RUN   TestRelayTCPHalfClose
+=== RUN   TestRelayTCPHalfClose/direct
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+=== RUN   TestRelayTCPHalfClose/guard
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+=== RUN   TestRelayTCPHalfClose/failover
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+--- PASS: TestRelayTCPHalfClose (0.10s)
+    --- PASS: TestRelayTCPHalfClose/direct (0.03s)
+    --- PASS: TestRelayTCPHalfClose/guard (0.03s)
+    --- PASS: TestRelayTCPHalfClose/failover (0.03s)
+=== RUN   TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation
+--- PASS: TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation (0.00s)
+=== RUN   TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait
+--- PASS: TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait (0.00s)
+=== RUN   TestProtocolGuardCloseReapsIdleTCPConnection
+--- PASS: TestProtocolGuardCloseReapsIdleTCPConnection (0.00s)
+=== RUN   TestRelayTCPHalfClose
+=== RUN   TestRelayTCPHalfClose/direct
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+=== RUN   TestRelayTCPHalfClose/guard
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+=== RUN   TestRelayTCPHalfClose/failover
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+--- PASS: TestRelayTCPHalfClose (0.10s)
+    --- PASS: TestRelayTCPHalfClose/direct (0.03s)
+    --- PASS: TestRelayTCPHalfClose/guard (0.03s)
+    --- PASS: TestRelayTCPHalfClose/failover (0.03s)
+=== RUN   TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation
+--- PASS: TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation (0.00s)
+=== RUN   TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait
+--- PASS: TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait (0.00s)
+=== RUN   TestProtocolGuardCloseReapsIdleTCPConnection
+--- PASS: TestProtocolGuardCloseReapsIdleTCPConnection (0.00s)
+=== RUN   TestRelayTCPHalfClose
+=== RUN   TestRelayTCPHalfClose/direct
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+=== RUN   TestRelayTCPHalfClose/guard
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+=== RUN   TestRelayTCPHalfClose/failover
+    relay_tcp_quality_test.go:71: server read=request/<nil> client read="response" err=<nil>
+--- PASS: TestRelayTCPHalfClose (0.10s)
+    --- PASS: TestRelayTCPHalfClose/direct (0.03s)
+    --- PASS: TestRelayTCPHalfClose/guard (0.03s)
+    --- PASS: TestRelayTCPHalfClose/failover (0.03s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	1.602s

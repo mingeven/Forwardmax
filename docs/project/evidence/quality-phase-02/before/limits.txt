@@ -1,0 +1,16 @@
+=== RUN   TestAuditFXPReadCoverage
+    phase1_coverage_test.go:41: round=1 valid_sockets=65 returned=64 last=false
+    phase1_coverage_test.go:43: tail missing
+    phase1_coverage_test.go:41: round=2 valid_sockets=65 returned=64 last=false
+    phase1_coverage_test.go:43: tail missing
+    phase1_coverage_test.go:41: round=3 valid_sockets=65 returned=64 last=false
+    phase1_coverage_test.go:43: tail missing
+--- FAIL: TestAuditFXPReadCoverage (0.15s)
+=== RUN   TestAuditProbeAddressFamily
+    phase1_family_test.go:19: intercepted tcp [2001:db8::10]:443
+    phase1_family_test.go:21: non-IPv4 address reached dial boundary
+    phase1_family_test.go:19: intercepted tcp 192.0.2.1:443
+--- FAIL: TestAuditProbeAddressFamily (0.00s)
+FAIL
+FAIL	github.com/poouo/Forwardx/agent	0.180s
+FAIL

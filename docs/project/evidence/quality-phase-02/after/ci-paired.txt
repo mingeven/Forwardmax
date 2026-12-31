@@ -1,0 +1,108 @@
+side=before base=4144fae399d93c0109146b8f9b0e3df8cba4d3aa head=2ceacdfa6bfc522669c2d56ac7e2e01499f2e351
+cpu.max=200000 100000
+memory.max=1073741824
+memory.swap.max=0
+local 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1
+local 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1
+broadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1
+=== RUN   TestQualityLoad
+=== RUN   TestQualityLoad/tcp
+    quality_load_test.go:103: before rssKiB=14560 fd=6 go=4
+    quality_load_test.go:67: echo=127.0.0.4:41557 receiveBuffer=4194304
+    quality_load_test.go:67: echo=127.0.0.5:45609 receiveBuffer=4194304
+    quality_load_test.go:228: phase=tcp second=1 records=120 rxMbps=7.00 sampleUs=3601 gzipB64=6964 rssKiB=21816 fd=256 go=374
+    quality_load_test.go:228: phase=tcp second=2 records=120 rxMbps=7.00 sampleUs=1620 gzipB64=6988 rssKiB=23916 fd=256 go=374
+    quality_load_test.go:228: phase=tcp second=3 records=120 rxMbps=7.00 sampleUs=1664 gzipB64=6984 rssKiB=26560 fd=256 go=374
+    quality_load_test.go:228: phase=tcp second=4 records=120 rxMbps=7.00 sampleUs=1733 gzipB64=6988 rssKiB=29208 fd=256 go=372
+    quality_load_test.go:246: phase=tcp echoDrops=0 otherDrops=0
+    quality_load_test.go:266: phase=tcp rx=3500000/3500000 cpuOneCorePct=1.92 rttP50us=43 rttP95us=90 rttP99us=111 maxUs=356 jitterP95us=40
+    quality_load_test.go:108: closed rssKiB=32376 fd=8 go=4
+=== RUN   TestQualityLoad/udp
+    quality_load_test.go:103: before rssKiB=32396 fd=8 go=4
+    quality_load_test.go:67: echo=127.0.0.4:37631 receiveBuffer=4194304
+    quality_load_test.go:67: echo=127.0.0.5:44691 receiveBuffer=4194304
+    quality_load_test.go:228: phase=udp second=1 records=120 rxMbps=84.00 sampleUs=3392 gzipB64=6980 rssKiB=33840 fd=274 go=404
+    quality_load_test.go:228: phase=udp second=2 records=120 rxMbps=84.00 sampleUs=1332 gzipB64=6964 rssKiB=35536 fd=274 go=404
+    quality_load_test.go:228: phase=udp second=3 records=120 rxMbps=84.00 sampleUs=1943 gzipB64=7000 rssKiB=39112 fd=274 go=404
+    quality_load_test.go:228: phase=udp second=4 records=120 rxMbps=84.00 sampleUs=2215 gzipB64=6964 rssKiB=41660 fd=274 go=380
+    quality_load_test.go:246: phase=udp echoDrops=0 otherDrops=0
+    quality_load_test.go:266: phase=udp rx=42000000/42000000 cpuOneCorePct=11.33 rttP50us=387 rttP95us=520 rttP99us=560 maxUs=1059 jitterP95us=116
+    quality_load_test.go:108: closed rssKiB=41940 fd=6 go=4
+=== RUN   TestQualityLoad/mixed
+    quality_load_test.go:103: before rssKiB=41940 fd=6 go=4
+    quality_load_test.go:67: echo=127.0.0.4:39989 receiveBuffer=4194304
+    quality_load_test.go:67: echo=127.0.0.5:36425 receiveBuffer=4194304
+    quality_load_test.go:228: phase=mixed second=1 records=120 rxMbps=168.00 sampleUs=2757 gzipB64=7404 rssKiB=35464 fd=346 go=476
+    quality_load_test.go:228: phase=mixed second=2 records=120 rxMbps=168.00 sampleUs=1365 gzipB64=7480 rssKiB=36712 fd=346 go=476
+    quality_load_test.go:228: phase=mixed second=3 records=120 rxMbps=288.00 sampleUs=1588 gzipB64=7456 rssKiB=42280 fd=346 go=476
+    quality_load_test.go:228: phase=mixed second=4 records=120 rxMbps=168.00 sampleUs=3685 gzipB64=7344 rssKiB=45280 fd=346 go=428
+    quality_load_test.go:246: phase=mixed echoDrops=0 otherDrops=0
+    quality_load_test.go:266: phase=mixed rx=99000000/99000000 cpuOneCorePct=18.26 rttP50us=615 rttP95us=1018 rttP99us=1133 maxUs=1387 jitterP95us=159
+    quality_load_test.go:108: closed rssKiB=45632 fd=30 go=4
+--- PASS: TestQualityLoad (12.99s)
+    --- PASS: TestQualityLoad/tcp (4.33s)
+    --- PASS: TestQualityLoad/udp (4.32s)
+    --- PASS: TestQualityLoad/mixed (4.33s)
+PASS
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 0
+side=after base=4144fae399d93c0109146b8f9b0e3df8cba4d3aa head=2ceacdfa6bfc522669c2d56ac7e2e01499f2e351
+cpu.max=200000 100000
+memory.max=1073741824
+memory.swap.max=0
+local 127.0.0.0/8 dev lo table local proto kernel scope host src 127.0.0.1
+local 127.0.0.1 dev lo table local proto kernel scope host src 127.0.0.1
+broadcast 127.255.255.255 dev lo table local proto kernel scope link src 127.0.0.1
+=== RUN   TestQualityLoad
+=== RUN   TestQualityLoad/tcp
+    quality_load_test.go:103: before rssKiB=14808 fd=6 go=4
+    quality_load_test.go:67: echo=127.0.0.4:45349 receiveBuffer=4194304
+    quality_load_test.go:67: echo=127.0.0.5:41457 receiveBuffer=4194304
+    quality_load_test.go:119: retry duplicate fixture port 34037
+    quality_load_test.go:228: phase=tcp second=1 records=120 rxMbps=7.00 sampleUs=3670 gzipB64=6968 rssKiB=22516 fd=256 go=374
+    quality_load_test.go:228: phase=tcp second=2 records=120 rxMbps=7.00 sampleUs=1913 gzipB64=6992 rssKiB=25436 fd=256 go=374
+    quality_load_test.go:228: phase=tcp second=3 records=120 rxMbps=7.00 sampleUs=1650 gzipB64=6988 rssKiB=28072 fd=256 go=374
+    quality_load_test.go:228: phase=tcp second=4 records=120 rxMbps=7.00 sampleUs=1898 gzipB64=6988 rssKiB=30696 fd=256 go=372
+    quality_load_test.go:246: phase=tcp echoDrops=0 otherDrops=0
+    quality_load_test.go:266: phase=tcp rx=3500000/3500000 cpuOneCorePct=1.97 rttP50us=44 rttP95us=92 rttP99us=265 maxUs=329 jitterP95us=40
+    quality_load_test.go:108: closed rssKiB=33008 fd=8 go=4
+=== RUN   TestQualityLoad/udp
+    quality_load_test.go:103: before rssKiB=33052 fd=8 go=4
+    quality_load_test.go:67: echo=127.0.0.4:45997 receiveBuffer=4194304
+    quality_load_test.go:67: echo=127.0.0.5:37675 receiveBuffer=4194304
+    quality_load_test.go:228: phase=udp second=1 records=120 rxMbps=84.00 sampleUs=2369 gzipB64=7044 rssKiB=34284 fd=274 go=404
+    quality_load_test.go:228: phase=udp second=2 records=120 rxMbps=84.00 sampleUs=1003 gzipB64=7060 rssKiB=34492 fd=274 go=404
+    quality_load_test.go:228: phase=udp second=3 records=120 rxMbps=84.00 sampleUs=1670 gzipB64=7024 rssKiB=38092 fd=274 go=404
+    quality_load_test.go:228: phase=udp second=4 records=120 rxMbps=84.00 sampleUs=2839 gzipB64=7012 rssKiB=42304 fd=274 go=380
+    quality_load_test.go:246: phase=udp echoDrops=0 otherDrops=0
+    quality_load_test.go:266: phase=udp rx=42000000/42000000 cpuOneCorePct=11.13 rttP50us=379 rttP95us=520 rttP99us=582 maxUs=984 jitterP95us=119
+    quality_load_test.go:108: closed rssKiB=42616 fd=6 go=4
+=== RUN   TestQualityLoad/mixed
+    quality_load_test.go:103: before rssKiB=42648 fd=6 go=4
+    quality_load_test.go:67: echo=127.0.0.4:41553 receiveBuffer=4194304
+    quality_load_test.go:67: echo=127.0.0.5:33673 receiveBuffer=4194304
+    quality_load_test.go:119: retry duplicate fixture port 39331
+    quality_load_test.go:228: phase=mixed second=1 records=120 rxMbps=168.00 sampleUs=2004 gzipB64=7268 rssKiB=35676 fd=346 go=476
+    quality_load_test.go:228: phase=mixed second=2 records=120 rxMbps=168.00 sampleUs=1097 gzipB64=7348 rssKiB=36500 fd=346 go=476
+    quality_load_test.go:228: phase=mixed second=3 records=120 rxMbps=288.00 sampleUs=1679 gzipB64=7340 rssKiB=42024 fd=346 go=476
+    quality_load_test.go:228: phase=mixed second=4 records=120 rxMbps=168.00 sampleUs=3664 gzipB64=7352 rssKiB=45056 fd=346 go=428
+    quality_load_test.go:246: phase=mixed echoDrops=0 otherDrops=0
+    quality_load_test.go:266: phase=mixed rx=99000000/99000000 cpuOneCorePct=17.73 rttP50us=586 rttP95us=1030 rttP99us=1188 maxUs=2216 jitterP95us=159
+    quality_load_test.go:108: closed rssKiB=45292 fd=30 go=4
+--- PASS: TestQualityLoad (12.99s)
+    --- PASS: TestQualityLoad/tcp (4.34s)
+    --- PASS: TestQualityLoad/udp (4.32s)
+    --- PASS: TestQualityLoad/mixed (4.33s)
+PASS
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+sock_throttled 0

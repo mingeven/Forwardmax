@@ -1,0 +1,183 @@
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+==================
+WARNING: DATA RACE
+Read at 0x00c000192108 by goroutine 13:
+  github.com/poouo/Forwardx/forwardx-fxp.TestV1EntryServerFirstWithoutClientPreread.func1()
+      /tmp/fm2/forwardx-fxp/frame_reader_test.go:242 +0x88
+  github.com/poouo/Forwardx/forwardx-fxp.v3TestListener.func1.1()
+      /tmp/fm2/forwardx-fxp/v3_session_test.go:44 +0x147
+
+Previous write at 0x00c000192108 by goroutine 8:
+  github.com/poouo/Forwardx/forwardx-fxp.TestV1EntryServerFirstWithoutClientPreread()
+      /tmp/fm2/forwardx-fxp/frame_reader_test.go:271 +0x208
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.(*T).Run.gowrap1()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x44
+
+Goroutine 13 (running) created at:
+  github.com/poouo/Forwardx/forwardx-fxp.v3TestListener.func1()
+      /tmp/fm2/forwardx-fxp/v3_session_test.go:44 +0x184
+
+Goroutine 8 (running) created at:
+  testing.(*T).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x8f2
+  testing.runTests.func1()
+      /tmp/fmaudit/go/src/testing/testing.go:2279 +0x85
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.runTests()
+      /tmp/fmaudit/go/src/testing/testing.go:2277 +0x96c
+  testing.(*M).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:2142 +0xeea
+  main.main()
+      _testmain.go:349 +0x164
+==================
+2026/12/31 11:40:19 exit endpoint setup index=0 endpoint=127.0.0.1:42173 setupMs=10
+2026/12/31 11:40:19 traffic report skipped role="" tunnel=27 rule=0 listen=0 missing=panelUrl,token,ruleId
+    testing.go:1490: race detected during execution of test
+--- FAIL: TestV1EntryServerFirstWithoutClientPreread (0.02s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+==================
+WARNING: DATA RACE
+Read at 0x00c000192588 by goroutine 24:
+  github.com/poouo/Forwardx/forwardx-fxp.TestV1EntryStillBlocksHTTPWithoutPreread.func1()
+      /tmp/fm2/forwardx-fxp/frame_reader_test.go:309 +0x6f
+  github.com/poouo/Forwardx/forwardx-fxp.v3TestListener.func1.1()
+      /tmp/fm2/forwardx-fxp/v3_session_test.go:44 +0x147
+
+Previous write at 0x00c000192588 by goroutine 19:
+  github.com/poouo/Forwardx/forwardx-fxp.TestV1EntryStillBlocksHTTPWithoutPreread()
+      /tmp/fm2/forwardx-fxp/frame_reader_test.go:323 +0x1ba
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.(*T).Run.gowrap1()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x44
+
+Goroutine 24 (running) created at:
+  github.com/poouo/Forwardx/forwardx-fxp.v3TestListener.func1()
+      /tmp/fm2/forwardx-fxp/v3_session_test.go:44 +0x184
+
+Goroutine 19 (running) created at:
+  testing.(*T).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x8f2
+  testing.runTests.func1()
+      /tmp/fmaudit/go/src/testing/testing.go:2279 +0x85
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.runTests()
+      /tmp/fmaudit/go/src/testing/testing.go:2277 +0x96c
+  testing.(*M).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:2142 +0xeea
+  main.main()
+      _testmain.go:349 +0x164
+==================
+2026/12/31 11:40:19 exit endpoint setup index=0 endpoint=127.0.0.1:39521 setupMs=0
+2026/12/31 11:40:19 protocol blocked rule=0 tunnel=28 protocol=http
+2026/12/31 11:40:19 traffic report skipped role="" tunnel=28 rule=0 listen=0 missing=panelUrl,token,ruleId
+    testing.go:1490: race detected during execution of test
+--- FAIL: TestV1EntryStillBlocksHTTPWithoutPreread (0.01s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:40:19 exit endpoint setup index=0 endpoint=127.0.0.1:45849 setupMs=2
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:40:20 exit endpoint setup index=0 endpoint=127.0.0.1:36753 setupMs=6
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:40:20 exit endpoint setup index=0 endpoint=127.0.0.1:38879 setupMs=41
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.38s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.13s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.08s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.16s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:40:20 exit endpoint setup index=0 endpoint=127.0.0.1:44717 setupMs=2
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.01s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:40:20 exit endpoint setup index=0 endpoint=127.0.0.1:34151 setupMs=5
+2026/12/31 11:40:20 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.01s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:40:20 exit endpoint setup index=0 endpoint=127.0.0.1:45279 setupMs=18
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:40:20 exit endpoint setup index=0 endpoint=127.0.0.1:35461 setupMs=18
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:40:20 exit endpoint setup index=0 endpoint=127.0.0.1:40647 setupMs=25
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.59s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.28s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.17s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.14s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:40:20 exit endpoint setup index=0 endpoint=127.0.0.1:46069 setupMs=2
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.01s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:40:20 exit endpoint setup index=0 endpoint=127.0.0.1:39117 setupMs=7
+2026/12/31 11:40:20 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.01s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:40:20 exit endpoint setup index=0 endpoint=127.0.0.1:40831 setupMs=12
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:39341 setupMs=8
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:36011 setupMs=15
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.30s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.07s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.06s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.16s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:43685 setupMs=32
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.04s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:43009 setupMs=2
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.00s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:40:21 protocol blocked rule=0 tunnel=28 protocol=http
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:42527 setupMs=5
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:38171 setupMs=4
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:39841 setupMs=32
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.19s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.03s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.06s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.09s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:46001 setupMs=6
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.01s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:41565 setupMs=3
+2026/12/31 11:40:21 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.00s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:36353 setupMs=4
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:37595 setupMs=9
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:41369 setupMs=35
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.33s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.10s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.11s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.12s)
+=== RUN   TestV1EntryServerFirstWithoutClientPreread
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:35145 setupMs=6
+--- PASS: TestV1EntryServerFirstWithoutClientPreread (0.01s)
+=== RUN   TestV1EntryStillBlocksHTTPWithoutPreread
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:42275 setupMs=6
+2026/12/31 11:40:21 protocol blocked rule=0 tunnel=28 protocol=http
+--- PASS: TestV1EntryStillBlocksHTTPWithoutPreread (0.01s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 11:40:21 exit endpoint setup index=0 endpoint=127.0.0.1:35113 setupMs=16
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 11:40:22 exit endpoint setup index=0 endpoint=127.0.0.1:41489 setupMs=8
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 11:40:22 exit endpoint setup index=0 endpoint=127.0.0.1:45093 setupMs=86
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.43s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.09s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.10s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.24s)
+FAIL
+FAIL	github.com/poouo/Forwardx/forwardx-fxp	2.467s
+FAIL

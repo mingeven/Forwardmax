@@ -1,0 +1,107 @@
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:48 exit endpoint unhealthy index=0 endpoint=127.0.0.1:35059 reason=dial tcp4 127.0.0.1:35059: connect: connection refused
+2026/12/31 11:37:48 exit endpoint setup index=1 endpoint=127.0.0.1:37221 setupMs=118
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.21s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:48 exit endpoint unhealthy index=0 endpoint=127.0.0.1:38407 reason=dial tcp4 127.0.0.1:38407: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.09s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:48 exit endpoint unhealthy index=0 endpoint=127.0.0.1:32869 reason=dial tcp4 127.0.0.1:32869: connect: connection refused
+2026/12/31 11:37:48 exit endpoint setup index=1 endpoint=127.0.0.1:38953 setupMs=35
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.05s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:48 exit endpoint unhealthy index=0 endpoint=127.0.0.1:44443 reason=dial tcp4 127.0.0.1:44443: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.02s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:48 exit endpoint unhealthy index=0 endpoint=127.0.0.1:33153 reason=dial tcp4 127.0.0.1:33153: connect: connection refused
+2026/12/31 11:37:48 exit endpoint setup index=1 endpoint=127.0.0.1:40151 setupMs=63
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.10s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:48 exit endpoint unhealthy index=0 endpoint=127.0.0.1:38611 reason=dial tcp4 127.0.0.1:38611: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.09s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:48 exit endpoint unhealthy index=0 endpoint=127.0.0.1:43565 reason=dial tcp4 127.0.0.1:43565: connect: connection refused
+2026/12/31 11:37:49 exit endpoint setup index=1 endpoint=127.0.0.1:41751 setupMs=94
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.11s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:41931 reason=dial tcp4 127.0.0.1:41931: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.02s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:42719 reason=dial tcp4 127.0.0.1:42719: connect: connection refused
+2026/12/31 11:37:49 exit endpoint setup index=1 endpoint=127.0.0.1:36119 setupMs=53
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.09s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:37281 reason=dial tcp4 127.0.0.1:37281: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.05s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:37919 reason=dial tcp4 127.0.0.1:37919: connect: connection refused
+2026/12/31 11:37:49 exit endpoint setup index=1 endpoint=127.0.0.1:42445 setupMs=13
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.02s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:40439 reason=dial tcp4 127.0.0.1:40439: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.01s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:43993 reason=dial tcp4 127.0.0.1:43993: connect: connection refused
+2026/12/31 11:37:49 exit endpoint setup index=1 endpoint=127.0.0.1:41541 setupMs=45
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.08s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:40857 reason=dial tcp4 127.0.0.1:40857: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.01s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:40513 reason=dial tcp4 127.0.0.1:40513: connect: connection refused
+2026/12/31 11:37:49 exit endpoint setup index=1 endpoint=127.0.0.1:44543 setupMs=93
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.11s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:33483 reason=dial tcp4 127.0.0.1:33483: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.02s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:45753 reason=dial tcp4 127.0.0.1:45753: connect: connection refused
+2026/12/31 11:37:49 exit endpoint setup index=1 endpoint=127.0.0.1:42563 setupMs=33
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.04s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:44251 reason=dial tcp4 127.0.0.1:44251: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.03s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:40973 reason=dial tcp4 127.0.0.1:40973: connect: connection refused
+2026/12/31 11:37:49 exit endpoint setup index=1 endpoint=127.0.0.1:44043 setupMs=53
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.07s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:39747 reason=dial tcp4 127.0.0.1:39747: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.01s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:42855 reason=dial tcp4 127.0.0.1:42855: connect: connection refused
+2026/12/31 11:37:49 exit endpoint setup index=1 endpoint=127.0.0.1:41377 setupMs=30
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.05s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:35141 reason=dial tcp4 127.0.0.1:35141: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.01s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:45833 reason=dial tcp4 127.0.0.1:45833: connect: connection refused
+2026/12/31 11:37:49 exit endpoint setup index=1 endpoint=127.0.0.1:37855 setupMs=16
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.04s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:37309 reason=dial tcp4 127.0.0.1:37309: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.02s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:38503 reason=dial tcp4 127.0.0.1:38503: connect: connection refused
+2026/12/31 11:37:49 exit endpoint setup index=1 endpoint=127.0.0.1:45157 setupMs=33
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.05s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:44283 reason=dial tcp4 127.0.0.1:44283: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.04s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:46521 reason=dial tcp4 127.0.0.1:46521: connect: connection refused
+2026/12/31 11:37:49 exit endpoint setup index=1 endpoint=127.0.0.1:44293 setupMs=44
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.06s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:45371 reason=dial tcp4 127.0.0.1:45371: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.03s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 11:37:49 exit endpoint unhealthy index=0 endpoint=127.0.0.1:32953 reason=dial tcp4 127.0.0.1:32953: connect: connection refused
+2026/12/31 11:37:50 exit endpoint setup index=1 endpoint=127.0.0.1:44109 setupMs=51
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.07s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 11:37:50 exit endpoint unhealthy index=0 endpoint=127.0.0.1:45357 reason=dial tcp4 127.0.0.1:45357: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.03s)
+PASS
+ok  	github.com/poouo/Forwardx/forwardx-fxp	3.053s

@@ -1,0 +1,18 @@
+=== RUN   TestAuditTargets
+2026-12-31T08:00:22Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:40687 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:00:22Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:40687 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:00:22Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:40687: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:00:22Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:40687: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:00:22Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:40687: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:00:22Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:40687: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T08:00:22Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:40687: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestAuditTargets (0.04s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	1.071s

@@ -1,0 +1,12 @@
+=== RUN   TestACMEOrderAndCertificateReplacement
+--- PASS: TestACMEOrderAndCertificateReplacement (0.06s)
+=== RUN   TestTLSForwardHTTPAndHTTPS
+2026/12/31 11:46:19 http: TLS handshake error from 127.0.0.1:52494: remote error: tls: bad certificate
+2026/12/31 11:46:19 http: TLS handshake error from 127.0.0.1:52510: client sent an HTTP request to an HTTPS server
+--- PASS: TestTLSForwardHTTPAndHTTPS (0.17s)
+=== RUN   TestRestrictedTargetsAndOccupiedPort
+--- PASS: TestRestrictedTargetsAndOccupiedPort (0.00s)
+=== RUN   TestTrafficResumesWithoutResetAndUsesPanelDay
+--- PASS: TestTrafficResumesWithoutResetAndUsesPanelDay (0.01s)
+PASS
+ok  	github.com/poouo/Forwardx/agent/httpsproxy	1.285s

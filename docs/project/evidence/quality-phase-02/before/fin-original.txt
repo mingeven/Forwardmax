@@ -1,0 +1,23 @@
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+    half_close_test.go:59: peer received full FIN but Write returned io: read/write on closed pipe
+    half_close_test.go:62: new write after FIN: use of closed network connection
+    half_close_test.go:66: reply="" err=use of closed network connection
+--- FAIL: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+    half_close_test.go:59: peer received full FIN but Write returned io: read/write on closed pipe
+    half_close_test.go:62: new write after FIN: use of closed network connection
+    half_close_test.go:66: reply="" err=use of closed network connection
+--- FAIL: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+    half_close_test.go:59: peer received full FIN but Write returned io: read/write on closed pipe
+    half_close_test.go:62: new write after FIN: use of closed network connection
+    half_close_test.go:66: reply="" err=use of closed network connection
+--- FAIL: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+=== RUN   TestSessionPeerCloseDuringCompletedFINWrite
+    half_close_test.go:59: peer received full FIN but Write returned io: read/write on closed pipe
+    half_close_test.go:62: new write after FIN: use of closed network connection
+    half_close_test.go:66: reply="" err=use of closed network connection
+--- FAIL: TestSessionPeerCloseDuringCompletedFINWrite (0.00s)
+FAIL
+FAIL	github.com/poouo/Forwardx/forwardx-fxp/internal/v3	0.054s
+FAIL

@@ -1,0 +1,9 @@
+=== RUN   TestQualityInventory
+    window_quality_test.go:14: round=0 size=512 covered=512
+    window_quality_test.go:14: round=1 size=512 covered=512
+    window_quality_test.go:14: round=2 size=512 covered=512
+    window_quality_test.go:17: tail never read
+--- FAIL: TestQualityInventory (0.22s)
+FAIL
+FAIL	github.com/poouo/Forwardx/agent	0.259s
+FAIL

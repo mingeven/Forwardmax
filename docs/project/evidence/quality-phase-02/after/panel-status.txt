@@ -1,0 +1,35 @@
+ops status=0
+# pass 94
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 125374.787121
+panel status=0
+# pass 66
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 59721.451639
+tsc status=0
+recovery status=0
+[ERROR] 备份文件 SHA256 不匹配
+[ERROR] 归档路径不安全
+[ERROR] 归档路径不安全
+[ERROR] 不允许链接、特殊文件或超出磁盘容量的文件
+PASS: Independent restore directory, SQLite rows, corrupted inventory, unsafe paths and links.
+maintenance status=0
+[ERROR] 备份文件 SHA256 不匹配
+Verified lab backup, image archive, data restoration and checksum rejection.
+Verified failed upgrades restore the previous proxy configuration.
+Previous data retained at /tmp/tmp.3Ae138SaoV/.restore.PKlQBK/previous-data
+已恢复 SQLite。入口保持停用。切换域名 A 记录后运行 sudo forwardmax activate。
+Verified staged restore with the public ingress stopped.
+script status=0
+/tmp/tmp.jms3aJFhES/forwardmax-lab/backups/.partial-20261215T010203Z-abc012
+已保留数据库、配置、证书、有效备份和所有 Docker 镜像。
+/tmp/tmp.jms3aJFhES/forwardmax-ops/.work.abc012AB
+/tmp/tmp.jms3aJFhES/forwardmax-lab/backups/.partial-20261215T010203Z-abc012
+已保留数据库、配置、证书、有效备份和所有 Docker 镜像。
+PASS: Read-only cleanup preview and scope; foreign resources and rollback data preserved.

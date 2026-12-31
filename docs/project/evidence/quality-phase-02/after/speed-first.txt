@@ -1,0 +1,28 @@
+=== RUN   TestLinkSpeedActualRuntimePaths
+=== RUN   TestLinkSpeedActualRuntimePaths/mtls-tcp.json
+=== RUN   TestLinkSpeedActualRuntimePaths/mtls-udp.json
+=== RUN   TestLinkSpeedActualRuntimePaths/tcp-tcp.json
+=== RUN   TestLinkSpeedActualRuntimePaths/tcp-udp.json
+=== RUN   TestLinkSpeedActualRuntimePaths/tls-tcp.json
+=== RUN   TestLinkSpeedActualRuntimePaths/tls-udp.json
+=== RUN   TestLinkSpeedActualRuntimePaths/v1-tcp.json
+=== RUN   TestLinkSpeedActualRuntimePaths/v1-udp.json
+=== RUN   TestLinkSpeedActualRuntimePaths/v3-tcp.json
+=== RUN   TestLinkSpeedActualRuntimePaths/v3-udp.json
+=== RUN   TestLinkSpeedActualRuntimePaths/wss-tcp.json
+=== RUN   TestLinkSpeedActualRuntimePaths/wss-udp.json
+--- PASS: TestLinkSpeedActualRuntimePaths (48.23s)
+    --- PASS: TestLinkSpeedActualRuntimePaths/mtls-tcp.json (3.20s)
+    --- PASS: TestLinkSpeedActualRuntimePaths/mtls-udp.json (5.09s)
+    --- PASS: TestLinkSpeedActualRuntimePaths/tcp-tcp.json (3.37s)
+    --- PASS: TestLinkSpeedActualRuntimePaths/tcp-udp.json (4.80s)
+    --- PASS: TestLinkSpeedActualRuntimePaths/tls-tcp.json (3.26s)
+    --- PASS: TestLinkSpeedActualRuntimePaths/tls-udp.json (4.80s)
+    --- PASS: TestLinkSpeedActualRuntimePaths/v1-tcp.json (3.17s)
+    --- PASS: TestLinkSpeedActualRuntimePaths/v1-udp.json (4.78s)
+    --- PASS: TestLinkSpeedActualRuntimePaths/v3-tcp.json (3.28s)
+    --- PASS: TestLinkSpeedActualRuntimePaths/v3-udp.json (4.67s)
+    --- PASS: TestLinkSpeedActualRuntimePaths/wss-tcp.json (3.18s)
+    --- PASS: TestLinkSpeedActualRuntimePaths/wss-udp.json (4.58s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	49.479s

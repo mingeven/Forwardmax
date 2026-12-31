@@ -1,0 +1,13 @@
+=== RUN   TestNativeGOSTMultiIngressIPv4
+    gost_ingress_test.go:96: three IPv4 aliases used one native listener and forwarded to the same echo target
+--- PASS: TestNativeGOSTMultiIngressIPv4 (0.23s)
+=== RUN   TestMonitoringTCPReadsAnEstablishedIPv4Listener
+=== RUN   TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp4
+    monitoring_tcp_linux_test.go:40: kernel INET_DIAG is unavailable: no such file or directory
+=== RUN   TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp
+    monitoring_tcp_linux_test.go:40: kernel INET_DIAG is unavailable: no such file or directory
+--- PASS: TestMonitoringTCPReadsAnEstablishedIPv4Listener (0.02s)
+    --- SKIP: TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp4 (0.01s)
+    --- SKIP: TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp (0.01s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	1.348s

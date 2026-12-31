@@ -1,0 +1,2 @@
+node -e 'const net=require("node:net");const server=net.createServer();server.listen(0,()=>{console.log("implicit listen",server.address());server.close()})'
+node --input-type=module --import tsx -e 'import {buildNftForwardCmds} from "./server/agentActionCommands.ts";console.log("legacy nft IPv4 produces IPv6 sysctl",buildNftForwardCmds({id:42,sourcePort:22022,targetIp:"192.0.2.1",targetPort:443}).some(c=>c.includes("net.ipv6")))'

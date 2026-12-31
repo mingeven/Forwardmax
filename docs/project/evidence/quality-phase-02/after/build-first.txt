@@ -1,0 +1,12 @@
+all modules verified
+/tmp/fm2/bin/forwardx-fxp-amd64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, BuildID[sha1]=901cc163b24325fb72eedc32aaf602621de9aa3f, with debug_info, not stripped
+/tmp/fm2/bin/forwardx-fxp-arm64: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, BuildID[sha1]=b83ff6767c9fc444759dfad2caca14d113226a32, with debug_info, not stripped
+vet ok forwardx-fxp
+all modules verified
+/tmp/fm2/bin/agent-amd64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, BuildID[sha1]=d0742804505a2fd1be3a845ca6859480cf29a0fd, with debug_info, not stripped
+/tmp/fm2/bin/agent-arm64: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, BuildID[sha1]=72cf1826c46db59ad566e8b0f03e6b8aae253b27, with debug_info, not stripped
+vet ok agent
+9a323a40280a0c860f6f6c28dc4b27ba07ca88dbb210629a4deed5b338180089  agent-amd64
+053344da0011cec5b3146290d12a243d2d4cba3e6487df9f4092f6ac6fbc5372  agent-arm64
+2430c85379de0ea87c3c75bfd816cc1a347d7764edadf11fabdac5ae58d0d2d9  forwardx-fxp-amd64
+7157ac73b6c3b9de900396037981ff4fa85a8d8d0ea8b9d7b61fedc47d3154eb  forwardx-fxp-arm64

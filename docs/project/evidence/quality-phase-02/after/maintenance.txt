@@ -1,0 +1,8 @@
+[ERROR] 清单与独立保存的 SHA256 不一致
+Previous data retained at /tmp/tmp.3Ae138SaoV/.restore.406OBG/previous-data
+[ERROR] 备份文件 SHA256 不匹配
+Verified lab backup, image archive, data restoration and checksum rejection.
+Verified failed upgrades restore the previous proxy configuration.
+Previous data retained at /tmp/tmp.3Ae138SaoV/.restore.PKlQBK/previous-data
+已恢复 SQLite。入口保持停用。切换域名 A 记录后运行 sudo forwardmax activate。
+Verified staged restore with the public ingress stopped.
