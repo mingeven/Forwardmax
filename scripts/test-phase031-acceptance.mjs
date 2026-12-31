@@ -551,12 +551,19 @@ async function verifyChange() {
   evidence("manual-route-change", { ruleId: rule.id, oldExitId: rule.exit.id, newExitId: destination.id, updated, stillConnected });
 }
 
+async function acceptance() {
 let stage = "preflight";
 try {
   lab = await startLab({ image, revision, evidence });
   workload = createWorkload(lab.clientAddress);
   stage = "enrollment";
   await prepare();
+  if (process.env.FORWARDMAX_QUALITY_WINDOW) {
+    stage = "quality-window";
+    const { measure } = await import("./quality-phase-03/window.mjs");
+    await measure({ lab, rules, evidence, readings, snapshot, docker, retry, rpc, post, admin, roundTripUDP });
+    return;
+  }
   stage = "accounting";
   await verifyAccounting();
   for (const rule of rules) workload.close(rule.id);
@@ -598,3 +605,6 @@ try {
   workload?.stop();
   await lab?.cleanup();
 }
+}
+
+await acceptance();

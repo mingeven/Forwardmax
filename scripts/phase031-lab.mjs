@@ -103,7 +103,7 @@ export async function startLab({ image, revision, evidence, nodeImage = image, e
       const ip = dataSubnet + (21 + index);
       const role = index < 2 ? "entry" : "exit";
       const name = await runContainer(role + (index % 2 + 1), ctrl,
-        [...exitExecution, ...resilience, ...(exitExecution.length ? ["-e", "FORWARDMAX_MONITORING_EVIDENCE_FILE=" + monitoringEvidenceFile] : []),
+        [...exitExecution, ...resilience, ...(process.env.FORWARDMAX_QUALITY_WINDOW ? ["-e", "FORWARDMAX_QUALITY_ECHO=1"] : []), ...(exitExecution.length ? ["-e", "FORWARDMAX_MONITORING_EVIDENCE_FILE=" + monitoringEvidenceFile] : []),
           ...(role === "entry" ? entryArgs : []),
           "--mount", "type=bind,src=" + fixtureScripts + ",dst=/fixture,readonly", "--entrypoint", "/bin/sh"],
         ["-c", "exec sleep infinity"], nodeImage);

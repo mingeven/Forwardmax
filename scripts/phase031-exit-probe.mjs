@@ -25,7 +25,7 @@ await Promise.all(rows.flatMap((row, index) => {
     socket.on("data", chunk => {
       row.tcpBytes += chunk.length;
       // The netem sentinel echoes full payloads. Other streams return a byte.
-      const response = index === 2 ? chunk : Buffer.of(index);
+      const response = index === 2 || process.env.FORWARDMAX_QUALITY_ECHO === "1" ? chunk : Buffer.of(index);
       row.tcpSent += response.length;
       if (!socket.write(response)) {
         socket.pause();
