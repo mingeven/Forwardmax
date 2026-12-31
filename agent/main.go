@@ -12036,6 +12036,7 @@ func (p *iperf3Process) markExited(err error) {
 }
 
 type failoverProxy struct {
+	generation     uint64
 	ruleID         int
 	sourcePort     int
 	spec           failoverSpec
@@ -12132,15 +12133,7 @@ func startFailoverProxyLocked(ruleID int, sourcePort int, spec failoverSpec, act
 			existing.mu.Unlock()
 			failoverMu.Unlock()
 		} else {
-			existing.spec = spec
-			existing.activeIndex = 0
-			existing.roundRobinNext = 0
-			existing.targetHealth = make([]bool, len(spec.Targets))
-			for i := range existing.targetHealth {
-				existing.targetHealth[i] = true
-			}
-			existing.failureSince = make([]time.Time, len(spec.Targets))
-			existing.recoveredSince = make([]time.Time, len(spec.Targets))
+			existing.replaceTargetsLocked(spec)
 			existing.mu.Unlock()
 			existing.signature = signature
 			failoverMu.Unlock()
@@ -12284,19 +12277,43 @@ func (p *failoverProxy) candidateIndicesLocked(exclude map[int]bool, healthyOnly
 	return indices
 }
 
-func (p *failoverProxy) pickTarget(client net.Conn, exclude map[int]bool) (failoverTarget, int) {
+func (p *failoverProxy) replaceTargetsLocked(spec failoverSpec) {
+	p.generation++
+	p.spec = spec
+	p.activeIndex = 0
+	p.roundRobinNext = 0
+	p.targetHealth = make([]bool, len(spec.Targets))
+	for i := range p.targetHealth {
+		p.targetHealth[i] = true
+	}
+	p.failureSince = make([]time.Time, len(spec.Targets))
+	p.recoveredSince = make([]time.Time, len(spec.Targets))
+}
+
+// Target indices only have meaning within the configuration that selected them.
+type failoverAttempts struct {
+	generation uint64
+	tried      map[int]bool
+}
+
+func (p *failoverProxy) pickTarget(client net.Conn, attempts *failoverAttempts) (failoverTarget, int, int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if attempts.generation != p.generation {
+		clear(attempts.tried)
+		attempts.generation = p.generation
+	}
+	exclude := attempts.tried
 	p.ensureHealthStateLocked()
 	if len(p.spec.Targets) == 0 {
-		return failoverTarget{}, -1
+		return failoverTarget{}, -1, 0
 	}
 	candidates := p.candidateIndicesLocked(exclude, true)
 	if len(candidates) == 0 {
 		candidates = p.candidateIndicesLocked(exclude, false)
 	}
 	if len(candidates) == 0 {
-		return failoverTarget{}, -1
+		return failoverTarget{}, -1, 0
 	}
 	index := candidates[0]
 	switch p.spec.Strategy {
@@ -12321,7 +12338,7 @@ func (p *failoverProxy) pickTarget(client net.Conn, exclude map[int]bool) (failo
 			index = p.activeIndex
 		}
 	}
-	return p.spec.Targets[index], index
+	return p.spec.Targets[index], index, len(p.spec.Targets)
 }
 
 func (p *failoverProxy) setActiveLocked(index int, reason string) {
@@ -12359,9 +12376,12 @@ func (p *failoverProxy) updateFallbackActiveLocked(reason string) {
 	}
 }
 
-func (p *failoverProxy) markTargetFailure(index int, reason string) {
+func (p *failoverProxy) markTargetFailure(generation uint64, index int, reason string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if generation != p.generation {
+		return
+	}
 	p.ensureHealthStateLocked()
 	if index < 0 || index >= len(p.spec.Targets) {
 		return
@@ -12395,7 +12415,7 @@ func (p *failoverProxy) checkHealth() {
 	targets := append([]failoverTarget(nil), p.spec.Targets...)
 	failoverSeconds := p.spec.FailoverSeconds
 	recoverSeconds := p.spec.RecoverSeconds
-	specSignature := failoverSignature(p.spec)
+	generation := p.generation
 	p.mu.RUnlock()
 	if len(targets) == 0 {
 		return
@@ -12406,7 +12426,7 @@ func (p *failoverProxy) checkHealth() {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if failoverSignature(p.spec) != specSignature {
+	if p.generation != generation {
 		return
 	}
 	p.ensureHealthStateLocked()
@@ -12466,9 +12486,16 @@ func (p *failoverProxy) handleConn(client net.Conn) {
 	var target failoverTarget
 	var index int
 	var err error
-	attempted := map[int]bool{}
-	for {
-		target, index = p.pickTarget(client, attempted)
+	attempts := failoverAttempts{tried: make(map[int]bool)}
+	// Refresh the exclusion set on updates but never grow this connection's
+	// retry budget. Do not hold the configuration lock over an outbound dial.
+	limit := 0
+	for n := 0; n == 0 || n < limit; n++ {
+		var size int
+		target, index, size = p.pickTarget(client, &attempts)
+		if n == 0 {
+			limit = size
+		}
 		if index < 0 {
 			logf("failover no target available rule=%d source=%d", p.ruleID, p.sourcePort)
 			return
@@ -12477,19 +12504,16 @@ func (p *failoverProxy) handleConn(client net.Conn) {
 		if err == nil {
 			break
 		}
-		attempted[index] = true
-		p.markTargetFailure(index, "dial failed")
-		if len(attempted) >= len(p.spec.Targets) {
-			break
-		}
+		attempts.tried[index] = true
+		p.markTargetFailure(attempts.generation, index, "dial failed")
 	}
 	if err != nil {
 		p.checkHealth()
-		target, index = p.pickTarget(client, attempted)
+		target, index, _ = p.pickTarget(client, &attempts)
 		if index >= 0 {
 			upstream, err = net.DialTimeout("tcp4", net.JoinHostPort(target.TargetIP, strconv.Itoa(target.TargetPort)), 10*time.Second)
 		} else {
-			logf("failover dial failed rule=%d no target available after trying %d targets: %v", p.ruleID, len(attempted), err)
+			logf("failover dial failed rule=%d no target available after trying %d targets: %v", p.ruleID, len(attempts.tried), err)
 			return
 		}
 		if err != nil {
