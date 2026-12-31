@@ -1,0 +1,62 @@
+name: Quality III disposable database recovery
+on:
+  push:
+    branches: [test/quality-phase-03]
+    paths: ['.github/workflows/quality-db.yml','scripts/quality-phase-03/external.mjs']
+permissions:
+  contents: read
+jobs:
+  direct:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: fwx-monitoring-ci
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: forwardmax_monitoring_acceptance
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pfwx-monitoring-ci"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: fwx-monitoring-ci
+          POSTGRES_DB: forwardmax_monitoring_acceptance
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd="pg_isready -U postgres -d forwardmax_monitoring_acceptance"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Compare upgraded and restored projections in clean private schemas
+        env:
+          QA_DISPOSABLE_PASSWORD: fwx-monitoring-ci
+          QA_MYSQL: ${{ job.services.mysql.id }}
+          QA_PG: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          failed=0
+          for kind in mysql postgres; do
+            export QA_DB_ID=$QA_MYSQL
+            if [ "$kind" = postgres ]; then export QA_DB_ID=$QA_PG; fi
+            out="$RUNNER_TEMP/$kind.log"
+            node --import tsx scripts/quality-phase-03/external.mjs "$kind" >"$out" 2>&1 || failed=1
+            cat "$out"
+            echo "::notice title=$kind::$(sha256sum "$out" | cut -d' ' -f1) $(gzip -nc "$out" | base64 -w0)"
+          done
+          exit "$failed"

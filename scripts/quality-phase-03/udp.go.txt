@@ -197,6 +197,8 @@ func TestPath3(t *testing.T) {
 	case "sparse":
 		n = 1
 		ticks = 300
+	case "pair":
+		n = 2
 	case "shape":
 		n = 2
 		t.Setenv("QA_LIMIT", "600000")
@@ -221,6 +223,9 @@ func TestPath3(t *testing.T) {
 		must3(sink.SetReadBuffer(2 << 20))
 	}
 	dst := addr3("127.0.0.2", 21000)
+	if kind == "fxp" && os.Getenv("QA_PRIMARY") == "1" {
+		dst = addr3("127.0.0.1", 21000)
+	}
 	if kind == "direct" {
 		dst = addr3("127.0.0.4", 31000)
 	}
@@ -248,6 +253,7 @@ func TestPath3(t *testing.T) {
 	var workers sync.WaitGroup
 	done := make(chan struct{})
 	var wireErr int
+	peers := map[string]int{}
 	workers.Add(1)
 	go func() {
 		defer workers.Done()
@@ -281,6 +287,7 @@ func TestPath3(t *testing.T) {
 				stages["returnWire"].put(seq)
 			}
 			if dest >= 24000 && dest < 24012 {
+				peers[net.IP(b[12:16]).String()+":"+strconv.Itoa(int(src))]++
 				stages["clientWire"].put(seq)
 			}
 		}
@@ -442,7 +449,7 @@ func TestPath3(t *testing.T) {
 	for _, v := range rtt {
 		per = append(per, pct3(v))
 	}
-	log3(qaMap{"kind": kind, "profile": profile, "clients": n, "expected": n * total, "stages": summary, "rttUs": flatten(rtt), "perClient": per, "jitterUs": flatten(jitter), "startLagUs": flatten(lag), "holdUs": slow, "meter": counts, "queues": queues, "sockets": string(sock), "before": initial, "after": final, "captureDrops": stats.Drops, "captureErr": wireErr, "snmp": read3("/proc/net/snmp")})
+	log3(qaMap{"endpoint": dst.String(), "clientWireSources": peers, "kind": kind, "profile": profile, "clients": n, "expected": n * total, "stages": summary, "rttUs": flatten(rtt), "perClient": per, "jitterUs": flatten(jitter), "startLagUs": flatten(lag), "holdUs": slow, "meter": counts, "queues": queues, "sockets": string(sock), "before": initial, "after": final, "captureDrops": stats.Drops, "captureErr": wireErr, "snmp": read3("/proc/net/snmp")})
 	if stats.Drops > 0 || wireErr > 0 {
 		t.Error("incomplete capture")
 	}
