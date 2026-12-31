@@ -304,3 +304,11 @@ test("legacy forwarding tags every iptables action and never sweeps orphan DNAT 
   assert.deepEqual(buildIptablesTransitionCleanupCmds({ ...rule, id: 0 }), []);
   assert.doesNotMatch(buildNftForwardCmds(rule).join("\n"), /dnat ip to [^\n]*\|\| nft add rule/);
 });
+
+test("legacy kernel apply does not enable IPv6 forwarding", () => {
+  const rule = { id: 42, sourcePort: 22022, targetIp: "203.0.113.10", targetPort: 443, protocol: "both" };
+  for (const build of [buildIptablesForwardCmds, buildNftForwardCmds]) {
+    assert.doesNotMatch(build(rule).join("\n"), /net\.ipv6|ip6tables|ip -6/);
+    assert.throws(() => build({ ...rule, targetIp: "2001:db8::1" }), /IPv4/);
+  }
+});

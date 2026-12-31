@@ -154,11 +154,11 @@ func startSpeedUDPReceiver(s *linkSpeedSession, task linkSpeedTask, c linkSpeedC
 	if err != nil {
 		return err
 	}
-	addr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(c.ListenHost, strconv.Itoa(c.Port)))
+	addr, err := net.ResolveUDPAddr("udp4", net.JoinHostPort(c.ListenHost, strconv.Itoa(c.Port)))
 	if err != nil {
 		return err
 	}
-	conn, err := net.ListenUDP("udp", addr)
+	conn, err := net.ListenUDP("udp4", addr)
 	if err != nil {
 		return err
 	}
@@ -242,11 +242,11 @@ func runSpeedUDP(ctx context.Context, task linkSpeedTask, direction string, emit
 	if !speedAddressValid(task.Target) {
 		return zero, errors.New("invalid test target")
 	}
-	address, err := net.ResolveUDPAddr("udp", task.Target)
+	address, err := net.ResolveUDPAddr("udp4", task.Target)
 	if err != nil {
 		return zero, err
 	}
-	conn, err := net.DialUDP("udp", nil, address)
+	conn, err := net.DialUDP("udp4", nil, address)
 	if err != nil {
 		return zero, err
 	}

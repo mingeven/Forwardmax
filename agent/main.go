@@ -4532,7 +4532,7 @@ func startIperf3Server(cfg Config, task iperf3Task, port int) iperf3Result {
 			UpdatedAt: time.Now().Format(time.RFC3339Nano),
 		}
 	}
-	cmd := exec.Command("iperf3", "-s", "-p", strconv.Itoa(port))
+	cmd := exec.Command("iperf3", "-4", "-s", "-p", strconv.Itoa(port))
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		iperf3Mu.Unlock()
@@ -4610,7 +4610,7 @@ func iperf3StartError(task iperf3Task, port int, err error) iperf3Result {
 }
 
 func checkIperf3PortAvailable(port int) error {
-	ln, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(port)))
+	ln, err := net.Listen("tcp4", net.JoinHostPort("", strconv.Itoa(port)))
 	if err != nil {
 		return err
 	}
@@ -4618,7 +4618,7 @@ func checkIperf3PortAvailable(port int) error {
 }
 
 func pickAvailableIperf3Port() (int, error) {
-	ln, err := net.Listen("tcp", ":0")
+	ln, err := net.Listen("tcp4", ":0")
 	if err != nil {
 		return 0, err
 	}
@@ -7537,14 +7537,14 @@ func runtimePortOccupiedByProtocol(port int, protocol string) bool {
 	}
 	addr := ":" + strconv.Itoa(port)
 	if normalizeRuntimeProtocol(protocol) == "udp" {
-		conn, err := net.ListenPacket("udp", addr)
+		conn, err := net.ListenPacket("udp4", addr)
 		if err != nil {
 			return true
 		}
 		_ = conn.Close()
 		return false
 	}
-	ln, err := net.Listen("tcp", addr)
+	ln, err := net.Listen("tcp4", addr)
 	if err != nil {
 		return true
 	}
@@ -11292,14 +11292,14 @@ func listenPortBusy(proto string, port int) bool {
 	}
 	switch proto {
 	case "udp":
-		conn, err := net.ListenPacket("udp", ":"+strconv.Itoa(port))
+		conn, err := net.ListenPacket("udp4", ":"+strconv.Itoa(port))
 		if err != nil {
 			return true
 		}
 		_ = conn.Close()
 		return false
 	default:
-		ln, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+		ln, err := net.Listen("tcp4", ":"+strconv.Itoa(port))
 		if err != nil {
 			return true
 		}
@@ -12155,7 +12155,7 @@ func startFailoverProxyLocked(ruleID int, sourcePort int, spec failoverSpec, act
 	}
 
 	addr := net.JoinHostPort(spec.BindAddress, strconv.Itoa(spec.ListenPort))
-	ln, err := net.Listen("tcp", addr)
+	ln, err := net.Listen("tcp4", addr)
 	if err != nil {
 		if actionMessage != nil {
 			actionMessage.set("failover proxy listen failed rule=%d addr=%s: %v", ruleID, addr, err)
@@ -12473,7 +12473,7 @@ func (p *failoverProxy) handleConn(client net.Conn) {
 			logf("failover no target available rule=%d source=%d", p.ruleID, p.sourcePort)
 			return
 		}
-		upstream, err = net.DialTimeout("tcp", net.JoinHostPort(target.TargetIP, strconv.Itoa(target.TargetPort)), 10*time.Second)
+		upstream, err = net.DialTimeout("tcp4", net.JoinHostPort(target.TargetIP, strconv.Itoa(target.TargetPort)), 10*time.Second)
 		if err == nil {
 			break
 		}
@@ -12487,7 +12487,7 @@ func (p *failoverProxy) handleConn(client net.Conn) {
 		p.checkHealth()
 		target, index = p.pickTarget(client, attempted)
 		if index >= 0 {
-			upstream, err = net.DialTimeout("tcp", net.JoinHostPort(target.TargetIP, strconv.Itoa(target.TargetPort)), 10*time.Second)
+			upstream, err = net.DialTimeout("tcp4", net.JoinHostPort(target.TargetIP, strconv.Itoa(target.TargetPort)), 10*time.Second)
 		} else {
 			logf("failover dial failed rule=%d no target available after trying %d targets: %v", p.ruleID, len(attempted), err)
 			return

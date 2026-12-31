@@ -2234,7 +2234,7 @@ func tcpLatency(ip string, port int, timeout time.Duration) (int, bool) {
 
 func tcpLatencyResolved(host string, port int, timeout time.Duration) (int, bool, string) {
 	target := normalizeNetworkTargetHost(host)
-	if target == "" || port <= 0 {
+	if target == "" || port <= 0 || strings.Contains(target, ":") {
 		return 0, false, ""
 	}
 	if timeout <= 0 {
@@ -2255,7 +2255,7 @@ func tcpLatencyResolved(host string, port int, timeout time.Duration) (int, bool
 			break
 		}
 		start := time.Now()
-		conn, err := dialNetworkTimeout("tcp", net.JoinHostPort(dialHost, strconv.Itoa(port)), remaining)
+		conn, err := dialNetworkTimeout("tcp4", net.JoinHostPort(dialHost, strconv.Itoa(port)), remaining)
 		if err != nil {
 			continue
 		}
@@ -2310,8 +2310,12 @@ func resolveNetworkTargetIPs(host string, timeout time.Duration) []string {
 	seen := map[string]bool{}
 	targets := make([]string, 0, len(addrs))
 	for _, addr := range addrs {
-		value := strings.TrimSpace(addr.String())
-		if value == "" || seen[value] {
+		ip := addr.IP.To4()
+		if ip == nil {
+			continue
+		}
+		value := ip.String()
+		if seen[value] {
 			continue
 		}
 		seen[value] = true
@@ -2391,17 +2395,6 @@ func normalizeNetworkTargetHost(host string) string {
 	return target
 }
 
-func pingFamilyArg(host string) string {
-	ip := net.ParseIP(normalizeNetworkTargetHost(host))
-	if ip == nil {
-		return ""
-	}
-	if ip.To4() != nil {
-		return "-4"
-	}
-	return "-6"
-}
-
 func pingLatencyWithCount(host string, timeout time.Duration, count int) (int, bool, string) {
 	result := pingLatencyDetailed(host, timeout, count)
 	return result.LatencyMs, result.Reachable, result.Detail
@@ -2412,8 +2405,8 @@ func pingLatencyWithCount(host string, timeout time.Duration, count int) (int, b
 // three-value wrapper because self-tests and older call sites use it.
 func pingLatencyDetailed(host string, timeout time.Duration, count int) probeMeasurement {
 	target := normalizeNetworkTargetHost(host)
-	if target == "" {
-		return probeMeasurement{ProbeCount: maxProbeCount(count), Detail: "目标为空"}
+	if target == "" || strings.Contains(target, ":") {
+		return probeMeasurement{ProbeCount: maxProbeCount(count), Detail: "需要 IPv4 目标"}
 	}
 	if count < 1 {
 		count = 1
@@ -2443,17 +2436,11 @@ func pingLatencyDetailed(host string, timeout time.Duration, count int) probeMea
 	if timeoutSeconds < 1 {
 		timeoutSeconds = 1
 	}
-	familyArg := pingFamilyArg(target)
-	args := []string{}
-	if familyArg != "" {
-		args = append(args, familyArg)
-	}
+	familyArg := "-4"
+	args := []string{familyArg}
 	args = append(args, "-c", strconv.Itoa(count), "-W", strconv.Itoa(timeoutSeconds), target)
 	if runtime.GOOS == "windows" {
-		args = []string{}
-		if familyArg != "" {
-			args = append(args, familyArg)
-		}
+		args = []string{familyArg}
 		args = append(args, "-n", strconv.Itoa(count), "-w", strconv.Itoa(int(timeout.Milliseconds())), target)
 	}
 	pingCommand := exec.CommandContext(ctx, "ping", args...)

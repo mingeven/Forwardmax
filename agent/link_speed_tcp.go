@@ -193,7 +193,7 @@ func runSpeedTCP(ctx context.Context, task linkSpeedTask, direction string, emit
 	var err error
 	// Listeners on remote Agents may still be completing their runtime startup.
 	for attempt := 0; attempt < 5; attempt++ {
-		conn, err = (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "tcp", task.Target)
+		conn, err = (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, "tcp4", task.Target)
 		if err == nil {
 			break
 		}

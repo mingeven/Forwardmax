@@ -179,7 +179,7 @@ async function startServer() {
   const preferredPort = Number.parseInt(process.env.PORT || "9810", 10);
   const isProduction = process.env.NODE_ENV === "production";
   const isDevPanel = process.env.FORWARDX_DEV_PANEL === "1";
-  const listenHost = isDevPanel ? (process.env.FORWARDX_DEV_SERVER_HOST || "127.0.0.1") : undefined;
+  const listenHost = isDevPanel ? (process.env.FORWARDX_DEV_SERVER_HOST || "127.0.0.1") : "0.0.0.0";
   const port = isProduction
     ? preferredPort
     : await runStartupStep("find-port", () => findAvailablePort(preferredPort, listenHost));
@@ -199,8 +199,7 @@ async function startServer() {
         + ` startupMs=${Date.now() - startupStartedAt} database=${databaseStatus.ready ? "ready" : "not-ready"}`,
     );
   };
-  if (listenHost) server.listen(port, listenHost, onListening);
-  else server.listen(port, onListening);
+  server.listen(port, listenHost, onListening);
 
   if (databaseStatus.ready) {
     startBackgroundServices();

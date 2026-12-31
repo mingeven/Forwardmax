@@ -290,7 +290,7 @@ func prepareLinkSpeedComponent(cfg Config, s *linkSpeedSession, task linkSpeedTa
 		if task.Protocol == "udp" {
 			return startSpeedUDPReceiver(s, task, c)
 		}
-		ln, err := net.Listen("tcp", net.JoinHostPort(c.ListenHost, strconv.Itoa(c.Port)))
+		ln, err := net.Listen("tcp4", net.JoinHostPort(c.ListenHost, strconv.Itoa(c.Port)))
 		if err != nil {
 			return fmt.Errorf("测速接收端口 %d: %w", c.Port, err)
 		}
@@ -417,7 +417,7 @@ func startSpeedProxy(s *linkSpeedSession, protocol string, c linkSpeedComponent)
 	if protocol == "udp" {
 		return startSpeedUDPProxy(s, address, c.Target)
 	}
-	ln, err := net.Listen("tcp", address)
+	ln, err := net.Listen("tcp4", address)
 	if err != nil {
 		return fmt.Errorf("测速中转端口 %d: %w", c.Port, err)
 	}
@@ -437,9 +437,9 @@ func startSpeedProxy(s *linkSpeedSession, protocol string, c linkSpeedComponent)
 		var err error
 		if c.TLSClient {
 			d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: &tls.Config{InsecureSkipVerify: true, ServerName: c.ServerName, MinVersion: tls.VersionTLS12}}
-			upstream, err = d.DialContext(s.ctx, "tcp", c.Target)
+			upstream, err = d.DialContext(s.ctx, "tcp4", c.Target)
 		} else {
-			upstream, err = (&net.Dialer{Timeout: 5 * time.Second}).DialContext(s.ctx, "tcp", c.Target)
+			upstream, err = (&net.Dialer{Timeout: 5 * time.Second}).DialContext(s.ctx, "tcp4", c.Target)
 		}
 		if err != nil {
 			return
@@ -463,15 +463,15 @@ func startSpeedProxy(s *linkSpeedSession, protocol string, c linkSpeedComponent)
 	return nil
 }
 func startSpeedUDPProxy(s *linkSpeedSession, address, target string) error {
-	addr, err := net.ResolveUDPAddr("udp", address)
+	addr, err := net.ResolveUDPAddr("udp4", address)
 	if err != nil {
 		return err
 	}
-	conn, err := net.ListenUDP("udp", addr)
+	conn, err := net.ListenUDP("udp4", addr)
 	if err != nil {
 		return err
 	}
-	targetAddr, err := net.ResolveUDPAddr("udp", target)
+	targetAddr, err := net.ResolveUDPAddr("udp4", target)
 	if err != nil {
 		conn.Close()
 		return err
@@ -498,7 +498,7 @@ func startSpeedUDPProxy(s *linkSpeedSession, address, target string) error {
 				if len(sessions) >= 4 {
 					continue
 				}
-				out, err = net.DialUDP("udp", nil, targetAddr)
+				out, err = net.DialUDP("udp4", nil, targetAddr)
 				if err != nil {
 					continue
 				}

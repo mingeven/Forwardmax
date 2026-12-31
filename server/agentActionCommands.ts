@@ -85,10 +85,6 @@ function iptablesDnatTarget(targetIp: unknown, targetPort: unknown) {
   return isIpv6Address(host) ? `[${host}]:${Number(targetPort) || 0}` : `${host}:${Number(targetPort) || 0}`;
 }
 
-function nftAddressFamily(targetIp: unknown) {
-  return isIpv6Address(targetIp) ? "ip6" : "ip";
-}
-
 export type CountingRuleMode = "none" | "kernel" | "process";
 
 export function countingRuleModeForForwardType(forwardType?: string): CountingRuleMode {
@@ -176,8 +172,6 @@ const nftTrafficPostroutingChain = "traffic_postrouting";
 const nftTrafficForwardChain = "traffic_forward";
 const nftDirectionComment = (comment: string, direction: "in" | "out") => `${comment}-${direction}`;
 const nftDnatMasqueradeComment = "fwx-dnat-masquerade";
-const nftIpv6RoutefixChain = "ipv6_routefix";
-const nftIpv6RoutefixComment = "fwx-ipv6-dnat-routefix";
 
 function nftProcessCountingCleanupCmd(port: number) {
   const marker = `fwx-stat-${port}:`;
@@ -192,10 +186,6 @@ function nftCounterRuleWithFallback(counterRule: string, alternateCounterRule: s
   return `${counterRule} || { echo "[nftables] counter rule failed, fallback=${label}"; ${alternateCounterRule} || { echo "[nftables] alternate counter rule failed, fallback=${label}:comment"; ${commentedRule} || { echo "[nftables] commented rule failed, fallback=${label}:bare"; ${bareRule}; }; }; }`;
 }
 
-function nftEnsureCommentedRuleCmd(chain: string, comment: string, ruleBody: string) {
-  return `if nft list chain inet ${nftTable} ${chain} >/dev/null 2>&1 && nft -a list chain inet ${nftTable} ${chain} 2>/dev/null | awk -v c='comment "${comment}"' 'index($0, c) {found=1} END{exit found ? 0 : 1}'; then :; else nft add rule inet ${nftTable} ${chain} ${ruleBody} comment ${nftCommentLiteral(comment)} 2>/dev/null || true; fi; true`;
-}
-
 function nftEnsureCommentedRuleWithFallbackCmd(
   chain: string,
   comment: string,
@@ -207,15 +197,6 @@ function nftEnsureCommentedRuleWithFallbackCmd(
   const primary = `nft add rule inet ${nftTable} ${chain} ${ruleBody} comment ${nftCommentLiteral(comment)} 2>/dev/null`;
   const fallback = `nft add rule inet ${nftTable} ${chain} ${fallbackRuleBody} comment ${nftCommentLiteral(fallbackComment)} 2>/dev/null`;
   return `if ${hasRule}; then :; else if ${primary}; then :; else echo "[nftables] rule failed, fallback=${fallbackComment}"; ${fallback}; fi; fi`;
-}
-
-function buildNftIpv6RoutefixCmds(family: string): string[] {
-  if (family !== "ip6") return [];
-  const routeExists = `command -v ip >/dev/null 2>&1 && ip -6 route show table 100 2>/dev/null | grep -q '^default '`;
-  return [
-    `if ${routeExists}; then ip -6 rule show 2>/dev/null | grep -Eq 'fwmark (0x64|100).*lookup 100|fwmark (0x64|100).*table 100' || ip -6 rule add fwmark 100 table 100 pref 100 2>/dev/null || true; fi; true`,
-    `if ${routeExists}; then nft add chain inet ${nftTable} ${nftIpv6RoutefixChain} '{ type filter hook prerouting priority mangle; policy accept; }' 2>/dev/null || true; ${nftEnsureCommentedRuleCmd(nftIpv6RoutefixChain, nftIpv6RoutefixComment, "ct direction reply ct status dnat ct mark 0 meta mark set 0x64")}; fi; true`,
-  ];
 }
 
 function buildConntrackCleanupCmds(port: number, protocol?: string): string[] {
@@ -391,12 +372,12 @@ export function buildNftForwardCmds(rule: any): string[] {
   const comment = nftComment(rule);
   const targetIp = cleanAddress(rule.targetIp);
   if (!Number.isSafeInteger(ruleId) || ruleId < 1) throw new Error("nftables 转发需要有效的规则编号");
-  const family = nftAddressFamily(targetIp);
-  const dnatTarget = family === "ip6" ? `[${targetIp}]:${rule.targetPort}` : `${targetIp}:${rule.targetPort}`;
+  if (isIpv6Address(targetIp)) throw new Error("nftables 转发需要 IPv4 目标");
+  const family = "ip";
+  const dnatTarget = `${targetIp}:${rule.targetPort}`;
   const cmds = [
     `command -v nft >/dev/null 2>&1`,
     `sysctl -w net.ipv4.ip_forward=1 >/dev/null`,
-    `sysctl -w net.ipv6.conf.all.forwarding=1 >/dev/null 2>&1; true`,
     nftOptional(`nft add table inet ${nftTable}`),
     nftOptional(`nft add chain inet ${nftTable} prerouting '{ type nat hook prerouting priority dstnat; policy accept; }'`),
     nftOptional(`nft add chain inet ${nftTable} postrouting '{ type nat hook postrouting priority srcnat; policy accept; }'`),
@@ -407,7 +388,6 @@ export function buildNftForwardCmds(rule: any): string[] {
     nftOptional(`nft add chain inet ${nftTable} prerouting '{ type nat hook prerouting priority dstnat; policy accept; }'`),
     nftOptional(`nft add chain inet ${nftTable} postrouting '{ type nat hook postrouting priority srcnat; policy accept; }'`),
     nftOptional(`nft add chain inet ${nftTable} forward '{ type filter hook forward priority filter; policy accept; }'`),
-    ...buildNftIpv6RoutefixCmds(family),
   ];
   for (const proto of protos) {
     const inComment = nftDirectionComment(comment, "in");

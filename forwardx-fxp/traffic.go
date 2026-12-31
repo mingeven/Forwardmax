@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"sort"
@@ -47,7 +49,18 @@ var trafficBatchWake = make(chan struct{}, 1)
 var trafficBatches = map[trafficBatchKey]map[int]trafficBatchValue{}
 var trafficPendingReports = map[trafficBatchKey]pendingTrafficBatch{}
 var trafficReportSequence atomic.Uint64
-var trafficHTTPClient = &http.Client{Timeout: 10 * time.Second}
+var trafficHTTPClient = newPanelHTTPClient()
+
+func newPanelHTTPClient() *http.Client {
+	// Keep the default TLS, connection pooling and proxy policy local to this client.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	transport.DialContext = func(ctx context.Context, _ string, address string) (net.Conn, error) {
+		return dialer.DialContext(ctx, "tcp4", address)
+	}
+	return &http.Client{Timeout: 10 * time.Second, Transport: transport}
+}
+
 var trafficDiagnostics = struct {
 	sync.Mutex
 	last map[string]time.Time
