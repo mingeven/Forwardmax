@@ -37,14 +37,16 @@ func monitoringLoop() {
 	var lastActive time.Time
 	var inventoryAt time.Time
 	var states []localRuleState
+	var cursor monitoringCursor
+	var nextSocket *int
 	var encoder monitoringGzipEncoder
 	for {
 		started := time.Now()
 		if started.Sub(inventoryAt) >= 2*time.Second {
-			states = monitoringRuleStates()
+			states, nextSocket = cursor.window(monitoringRuleStates())
 			inventoryAt = started
 		}
-		payload := collectMonitoringSample(states)
+		payload := collectMonitoringSample(states, nextSocket)
 		rules := payload["rules"].([]monitoringRule)
 		now := time.Now()
 		if len(rules) > 0 && len(previous) == 0 || monitoringHasActivity(previous, rules) {
@@ -250,10 +252,38 @@ func monitoringRuleStates() []localRuleState {
 			}
 		}
 	}
-	if len(states) > 512 {
-		states = states[:512]
-	}
 	return states
+}
+
+const nativeWindow = 512 // panel wire limit
+
+// Owned by monitoringLoop. One offset per page, bounded by the IPv4 port
+// space. A slow page must not restart another page's socket sweep.
+type monitoringCursor struct {
+	page int
+	next [65536 / nativeWindow]int
+}
+
+func (c *monitoringCursor) window(states []localRuleState) ([]localRuleState, *int) {
+	if c.page*nativeWindow >= len(states) {
+		c.page = 0
+	}
+	start := c.page * nativeWindow
+	end := min(start+nativeWindow, len(states))
+	next := &c.next[c.page%len(c.next)]
+	c.page++
+	// readLocalRuleStates sorts by rule ID. Never turn an ambiguous rule
+	// spanning a page boundary into a seemingly unique listener.
+	for start > 0 && start < end && states[start-1].RuleID == states[start].RuleID {
+		start++
+	}
+	for end < len(states) && end > start && states[end-1].RuleID == states[end].RuleID {
+		end--
+	}
+	if len(states) > nativeWindow {
+		return append([]localRuleState(nil), states[start:end]...), next
+	}
+	return states, next
 }
 
 // The existing billing collector publishes this read-only view before applying
@@ -310,12 +340,12 @@ func kernelMonitoringRule(state localRuleState, counters trafficCounters, source
 	}, true
 }
 
-func collectMonitoringSample(states []localRuleState) map[string]any {
+func collectMonitoringSample(states []localRuleState, nextSocket *int) map[string]any {
 	// Read only existing listener counters. In particular this path does not
 	// run kernel reconciliation or change the persisted billing baselines.
 	native := gostNativeTrafficSnapshotWithTimeout(states, 700*time.Millisecond)
 	guard := guardNativeTrafficSnapshot(states)
-	fxp := fxpNativeMonitoring(states)
+	fxp := fxpNativeMonitoring(states, nextSocket)
 	rules := make([]monitoringRule, 0, len(native)+len(guard)+len(fxp))
 	occurrences := make(map[int]int)
 	bindings := make(map[uint16][]monitoringTCPBinding)

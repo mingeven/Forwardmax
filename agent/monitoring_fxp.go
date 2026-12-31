@@ -55,7 +55,7 @@ func readFXPMonitoring(ctx context.Context, socket string) []fxpMonitoringRow {
 	return rows
 }
 
-func fxpNativeMonitoring(states []localRuleState) map[string]nativeTrafficSample {
+func fxpNativeMonitoring(states []localRuleState, next *int) map[string]nativeTrafficSample {
 	expected := make(map[int]localRuleState)
 	tunnels := make(map[int]bool)
 	for _, state := range states {
@@ -85,10 +85,16 @@ func fxpNativeMonitoring(states []localRuleState) map[string]nativeTrafficSample
 	duplicate := make(map[string]bool)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	for _, path := range sockets[:min(64, len(sockets))] {
-		if ctx.Err() != nil {
+	deadline, _ := ctx.Deadline()
+	for i := 0; i < min(64, len(sockets)); i++ {
+		// Keep the per-socket timeout intact. Don't skip a socket just
+		// because the prior attempts used up this round's wall time.
+		if ctx.Err() != nil || time.Until(deadline) < 85*time.Millisecond {
 			break
 		}
+		index := *next % len(sockets)
+		path := sockets[index]
+		*next = (index + 1) % len(sockets)
 		socketCtx, stop := context.WithTimeout(ctx, 85*time.Millisecond)
 		rows := readFXPMonitoring(socketCtx, path)
 		stop()
