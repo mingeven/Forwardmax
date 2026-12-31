@@ -1,0 +1,46 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestAuditFXPReadCoverage(t *testing.T) {
+	old := fxpServers
+	defer func() { fxpServers = old }()
+	fxpServers = map[string]*fxpProcess{}
+	dir := t.TempDir()
+	var states []localRuleState
+	for id := 1; id <= 65; id++ {
+		path := fmt.Sprintf("%s/%03d", dir, id)
+		socket := path + ".monitor.sock"
+		l, e := net.Listen("unix", socket)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e = os.Chmod(socket, 0600); e != nil {
+			t.Fatal(e)
+		}
+		port := 30000 + id
+		data, _ := json.Marshal([]fxpMonitoringRow{{Rule: id, Port: port, Tunnel: id, Epoch: strings.Repeat("a", 64), In: 1}})
+		srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(data) }), ReadHeaderTimeout: time.Second}
+		go srv.Serve(l)
+		defer srv.Close()
+		fxpServers[path] = &fxpProcess{configPath: path, spec: fxpSpec{Role: "entry", TunnelID: id}}
+		states = append(states, localRuleState{Port: fmt.Sprint(port), TunnelID: id, RuleID: id, ForwardType: "fxp", Protocol: "tcp"})
+	}
+	for i := 0; i < 3; i++ {
+		rows := fxpNativeMonitoring(states)
+		_, last := rows["30065"]
+		t.Logf("round=%d valid_sockets=65 returned=%d last=%v", i+1, len(rows), last)
+		if !last {
+			t.Error("tail missing")
+		}
+	}
+}

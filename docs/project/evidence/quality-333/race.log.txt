@@ -1,0 +1,57 @@
+2026-12-31T06:36:21Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:38615 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:21Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:38615 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:21Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:38615: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:21Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:38615: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:21Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:38615: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+==================
+WARNING: DATA RACE
+Write at 0x00c0001c8170 by goroutine 15:
+  github.com/poouo/Forwardx/agent.TestAuditTargets.func1()
+      /workspace/Forwardmax/agent/phase1_race_test.go:27 +0x20c
+
+Previous read at 0x00c0001c8170 by goroutine 14:
+  github.com/poouo/Forwardx/agent.(*failoverProxy).handleConn()
+      /workspace/Forwardmax/agent/main.go:12551 +0x35d
+  github.com/poouo/Forwardx/agent.TestAuditTargets()
+      /workspace/Forwardmax/agent/phase1_race_test.go:35 +0x3be
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.(*T).Run.gowrap1()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x44
+
+Goroutine 15 (running) created at:
+  github.com/poouo/Forwardx/agent.TestAuditTargets()
+      /workspace/Forwardmax/agent/phase1_race_test.go:22 +0x393
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.(*T).Run.gowrap1()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x44
+
+Goroutine 14 (running) created at:
+  testing.(*T).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x8f2
+  testing.runTests.func1()
+      /tmp/fmaudit/go/src/testing/testing.go:2279 +0x85
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.runTests()
+      /tmp/fmaudit/go/src/testing/testing.go:2277 +0x96c
+  testing.(*M).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:2142 +0xeea
+  main.main()
+      _testmain.go:1327 +0x164
+==================
+2026-12-31T06:36:21Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:38615: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:21Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp 127.0.0.1:38615: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- FAIL: TestAuditTargets (0.01s)
+    testing.go:1490: race detected during execution of test
+FAIL
+FAIL	github.com/poouo/Forwardx/agent	0.062s
+FAIL

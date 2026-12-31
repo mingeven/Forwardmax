@@ -1,0 +1,4 @@
+[Security] Using a generated persistent cookie secret.
+[Database] SQLite opened at /tmp/forwardmax-audit-c6JVaa/db
+combined ages (days) [ 15, 5, 1 ] udp ages (days) [ 15, 5, 1 ]
+combined ages (days) [ 1 ] udp ages (days) [ 15, 5, 1 ]

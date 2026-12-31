@@ -1,0 +1,72 @@
+package main
+
+import (
+	"net"
+	"os"
+	"runtime"
+	"testing"
+	"time"
+)
+
+func TestAuditReclaim(t *testing.T) {
+	sink, e := net.ListenPacket("udp4", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer sink.Close()
+	stats := func(phase string, r int) {
+		entries, e := os.ReadDir("/proc/self/fd")
+		if e != nil {
+			t.Fatal(e)
+		}
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		t.Logf("%s round=%d fd=%d goroutines=%d heap_alloc=%d", phase, r, len(entries), runtime.NumGoroutine(), m.HeapAlloc)
+	}
+	runtime.GC()
+	stats("base", 0)
+	for round := 1; round <= 5; round++ {
+		inlet, e := net.ListenPacket("udp4", "127.0.0.1:0")
+		if e != nil {
+			t.Fatal(e)
+		}
+		s := newProtocolGuardServer(guardRule{RuleID: 1, Protocol: "udp", TargetIP: "127.0.0.1", TargetPort: sink.LocalAddr().(*net.UDPAddr).Port})
+		s.udpConn = inlet
+		done := make(chan struct{})
+		go func() { defer close(done); s.serveUDP() }()
+		var clients []net.Conn
+		for i := 0; i < 32; i++ {
+			c, e := net.Dial("udp4", inlet.LocalAddr().String())
+			if e != nil {
+				t.Fatal(e)
+			}
+			clients = append(clients, c)
+			if _, e = c.Write([]byte("up")); e != nil {
+				t.Fatal(e)
+			}
+			sink.SetReadDeadline(time.Now().Add(time.Second))
+			if _, _, e := sink.ReadFrom(make([]byte, 10)); e != nil {
+				t.Fatal(e)
+			}
+		}
+		if s.monitoringUDP.Load() != 32 {
+			t.Fatal("expected 32 sessions")
+		}
+		stats("live", round)
+		for _, c := range clients {
+			c.Close()
+		}
+		s.close()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("guard did not close")
+		}
+		time.Sleep(100 * time.Millisecond)
+		runtime.GC()
+		stats("closed", round)
+		if s.monitoringUDP.Load() != 0 {
+			t.Fatal("sessions remain")
+		}
+	}
+}

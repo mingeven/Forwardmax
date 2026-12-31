@@ -1,0 +1,80 @@
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 06:39:21 exit endpoint unhealthy index=0 endpoint=127.0.0.1:43651 reason=dial tcp4 127.0.0.1:43651: connect: connection refused
+==================
+WARNING: DATA RACE
+Read at 0x00c000138348 by goroutine 13:
+  github.com/poouo/Forwardx/forwardx-fxp.TestV3FallbackToHealthyExitStillWorks.func2()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:370 +0x57
+  github.com/poouo/Forwardx/forwardx-fxp.v3TestListener.func1.1()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:44 +0x147
+
+Previous write at 0x00c000138348 by goroutine 8:
+  github.com/poouo/Forwardx/forwardx-fxp.TestV3FallbackToHealthyExitStillWorks()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:378 +0x2b2
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.(*T).Run.gowrap1()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x44
+
+Goroutine 13 (running) created at:
+  github.com/poouo/Forwardx/forwardx-fxp.v3TestListener.func1()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:44 +0x184
+
+Goroutine 8 (running) created at:
+  testing.(*T).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x8f2
+  testing.runTests.func1()
+      /tmp/fmaudit/go/src/testing/testing.go:2279 +0x85
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.runTests()
+      /tmp/fmaudit/go/src/testing/testing.go:2277 +0x96c
+  testing.(*M).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:2142 +0xeea
+  main.main()
+      _testmain.go:347 +0x164
+==================
+2026/12/31 06:39:21 exit endpoint setup index=1 endpoint=127.0.0.1:38987 setupMs=20
+    testing.go:1490: race detected during execution of test
+--- FAIL: TestV3FallbackToHealthyExitStillWorks (0.03s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 06:39:21 exit endpoint unhealthy index=0 endpoint=127.0.0.1:40075 reason=dial tcp4 127.0.0.1:40075: connect: connection refused
+==================
+WARNING: DATA RACE
+Read at 0x00c0003ba108 by goroutine 34:
+  github.com/poouo/Forwardx/forwardx-fxp.TestV3PoolReportsEndpointFailureToSelector.func2()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:460 +0x57
+  github.com/poouo/Forwardx/forwardx-fxp.v3TestListener.func1.1()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:44 +0x147
+
+Previous write at 0x00c0003ba108 by goroutine 29:
+  github.com/poouo/Forwardx/forwardx-fxp.TestV3PoolReportsEndpointFailureToSelector()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:469 +0x2c7
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.(*T).Run.gowrap1()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x44
+
+Goroutine 34 (running) created at:
+  github.com/poouo/Forwardx/forwardx-fxp.v3TestListener.func1()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:44 +0x184
+
+Goroutine 29 (running) created at:
+  testing.(*T).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x8f2
+  testing.runTests.func1()
+      /tmp/fmaudit/go/src/testing/testing.go:2279 +0x85
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.runTests()
+      /tmp/fmaudit/go/src/testing/testing.go:2277 +0x96c
+  testing.(*M).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:2142 +0xeea
+  main.main()
+      _testmain.go:347 +0x164
+==================
+    testing.go:1490: race detected during execution of test
+--- FAIL: TestV3PoolReportsEndpointFailureToSelector (0.01s)
+FAIL
+FAIL	github.com/poouo/Forwardx/forwardx-fxp	0.067s
+FAIL

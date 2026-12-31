@@ -1,0 +1,30 @@
+import { mkdtempSync, statSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+const dir=mkdtempSync(tmpdir()+'/forwardmax-audit-');
+process.env.DATABASE_TYPE='sqlite';
+process.env.DATABASE_CONFIG_PATH=dir+'/database.json';
+process.env.SQLITE_PATH=dir+'/db';
+const db=await import('./server/dbRuntime.ts');
+try {
+ await db.connectDatabase({type:'sqlite',sqlite:{path:process.env.SQLITE_PATH}});
+ await (await import('./server/dbSchema.ts')).ensureDatabaseSchema();
+ const {ProtocolHistory,protocolHistory}=await import('./server/monitoringProtocolHistory.ts');
+ const point=(at,rx)=>({at,intervalMs:1000,rx,tx:0,bytesRx:rx*125000,bytesTx:0,udp:{rx,tx:0,bytesRx:rx*125000,bytesTx:0}});
+ const {setSetting}=await import('./server/repositories/settingsRepository.ts');
+ const {cleanOldTrafficStats,getTrafficSeriesByRule}=await import('./server/repositories/metricsRepository.ts');
+ const {cleanMonitorHistory}=await import('./server/operationsMonitor.ts');
+ await setSetting('traffic-billing-rule-usage-v1','backfilled');
+ const now=Date.now();const acc=new ProtocolHistory();
+ for(const days of [15,5,1]){
+  const at=now-days*86400000;
+  await db.executeRaw('INSERT INTO traffic_stats(ruleId,hostId,bytesIn,bytesOut,recordedAt) VALUES (7,2,800000,0,?)',[Math.floor(at/1000)]);
+  acc.observe(7,[point(at,6.4)]);
+ }
+ await acc.flush(now);
+ const view=async () => {
+  const combined=await getTrafficSeriesByRule(7,{bucketMinutes:30,since:new Date(now-30*86400000)});
+  const udp=await protocolHistory(7,now-30*86400000);
+  console.log('combined ages (days)',combined.map(x=>Math.round((now-x.bucket.getTime())/86400000)),'udp ages (days)',udp.map(x=>Math.round((now-x.at)/86400000)));
+ };
+ await view();await cleanOldTrafficStats(72);await cleanMonitorHistory();await view();
+}finally{await db.closeDatabase();rmSync(dir,{force:true,recursive:true})}

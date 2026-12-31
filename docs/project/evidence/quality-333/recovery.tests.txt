@@ -1,0 +1,48 @@
+=== RUN   TestPersistedFXPRestorePlanGroupsManyEntriesByTunnelAndTransport
+--- PASS: TestPersistedFXPRestorePlanGroupsManyEntriesByTunnelAndTransport (0.06s)
+=== RUN   TestPersistedEntryGroupsKeepBothTransportsForSameTunnelInEitherSaveOrder
+=== RUN   TestPersistedEntryGroupsKeepBothTransportsForSameTunnelInEitherSaveOrder/v1-then-v2
+=== RUN   TestPersistedEntryGroupsKeepBothTransportsForSameTunnelInEitherSaveOrder/v2-then-v1
+--- PASS: TestPersistedEntryGroupsKeepBothTransportsForSameTunnelInEitherSaveOrder (0.02s)
+    --- PASS: TestPersistedEntryGroupsKeepBothTransportsForSameTunnelInEitherSaveOrder/v1-then-v2 (0.01s)
+    --- PASS: TestPersistedEntryGroupsKeepBothTransportsForSameTunnelInEitherSaveOrder/v2-then-v1 (0.01s)
+=== RUN   TestPersistedRestorePlanKeepsBothTransportsForSameTunnel
+--- PASS: TestPersistedRestorePlanKeepsBothTransportsForSameTunnel (0.01s)
+=== RUN   TestFXPTransitionRollbackKeepsTransactionalRestoreOutOfPersistence
+--- PASS: TestFXPTransitionRollbackKeepsTransactionalRestoreOutOfPersistence (0.00s)
+=== RUN   TestGostRetirementRollbackChecksExistingListenerAfterLostReply
+=== RUN   TestGostRetirementRollbackChecksExistingListenerAfterLostReply/previous_listener
+=== RUN   TestGostRetirementRollbackChecksExistingListenerAfterLostReply/different_listener
+2026-12-31T06:39:13Z gost listener restore failed service=fwx-1-tcp error=GOST API HTTP=409 code=40002
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestGostRetirementRollbackChecksExistingListenerAfterLostReply (0.02s)
+    --- PASS: TestGostRetirementRollbackChecksExistingListenerAfterLostReply/previous_listener (0.01s)
+    --- PASS: TestGostRetirementRollbackChecksExistingListenerAfterLostReply/different_listener (0.01s)
+=== RUN   TestGostIncrementalRollbackRestoresDiskWithoutSharedRestart
+--- PASS: TestGostIncrementalRollbackRestoresDiskWithoutSharedRestart (0.00s)
+=== RUN   TestManagedConfigRejectsInvalidJSONWithoutReplacingLiveFile
+--- PASS: TestManagedConfigRejectsInvalidJSONWithoutReplacingLiveFile (0.00s)
+=== RUN   TestManagedConfigRollbackRestoresPreviousContent
+--- PASS: TestManagedConfigRollbackRestoresPreviousContent (0.01s)
+=== RUN   TestManagedConfigBatchFailureRestoresEarlierFiles
+--- PASS: TestManagedConfigBatchFailureRestoresEarlierFiles (0.00s)
+=== RUN   TestManagedConfigUsesRequestedFileMode
+--- PASS: TestManagedConfigUsesRequestedFileMode (0.00s)
+=== RUN   TestManagedConfigRejectsUnsafeFileMode
+--- PASS: TestManagedConfigRejectsUnsafeFileMode (0.00s)
+=== RUN   TestUpgradeProxyReadsProtectedConfig
+--- PASS: TestUpgradeProxyReadsProtectedConfig (0.00s)
+=== RUN   TestNetworkTargetDNSCacheIsBoundedAndExpiresEntries
+--- PASS: TestNetworkTargetDNSCacheIsBoundedAndExpiresEntries (0.01s)
+=== RUN   TestPersistedFXPRemovalRespectsProtocolLanes
+--- PASS: TestPersistedFXPRemovalRespectsProtocolLanes (0.01s)
+=== RUN   TestPersistedRestoreRechecksSnapshotsBeforeStarting
+--- PASS: TestPersistedRestoreRechecksSnapshotsBeforeStarting (0.01s)
+=== RUN   TestTCPingCountersSeparateEpochsAndBoundMemory
+--- PASS: TestTCPingCountersSeparateEpochsAndBoundMemory (1.28s)
+=== RUN   TestTCPingCountersConcurrentCollections
+--- PASS: TestTCPingCountersConcurrentCollections (0.01s)
+=== RUN   TestTCPingCountersDoNotCountSyntheticSelfHops
+--- PASS: TestTCPingCountersDoNotCountSyntheticSelfHops (0.00s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	2.508s

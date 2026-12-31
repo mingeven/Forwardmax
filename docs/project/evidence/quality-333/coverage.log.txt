@@ -1,0 +1,11 @@
+=== RUN   TestAuditFXPReadCoverage
+    phase1_coverage_test.go:41: round=1 valid_sockets=65 returned=64 last=false
+    phase1_coverage_test.go:43: tail missing
+    phase1_coverage_test.go:41: round=2 valid_sockets=65 returned=64 last=false
+    phase1_coverage_test.go:43: tail missing
+    phase1_coverage_test.go:41: round=3 valid_sockets=65 returned=64 last=false
+    phase1_coverage_test.go:43: tail missing
+--- FAIL: TestAuditFXPReadCoverage (0.14s)
+FAIL
+FAIL	github.com/poouo/Forwardx/agent	0.169s
+FAIL

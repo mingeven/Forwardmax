@@ -1,0 +1,269 @@
+{
+  "base": "e2bcb275308ef3075d7c8038209de66ce6eaef4d",
+  "tracked": 2039,
+  "summary": {
+    "(root)": {
+      "files": 27,
+      "code": 4,
+      "lines": 131,
+      "tests": 0
+    },
+    ".fxtest": {
+      "files": 20,
+      "code": 17,
+      "lines": 341,
+      "tests": 0
+    },
+    ".github": {
+      "files": 15,
+      "code": 0,
+      "lines": 0,
+      "tests": 0
+    },
+    "agent": {
+      "files": 180,
+      "code": 83,
+      "lines": 39771,
+      "tests": 95
+    },
+    "android": {
+      "files": 147,
+      "code": 2,
+      "lines": 83,
+      "tests": 0
+    },
+    "announcements": {
+      "files": 1,
+      "code": 0,
+      "lines": 0,
+      "tests": 0
+    },
+    "client": {
+      "files": 475,
+      "code": 298,
+      "lines": 77729,
+      "tests": 126
+    },
+    "deploy": {
+      "files": 9,
+      "code": 0,
+      "lines": 0,
+      "tests": 0
+    },
+    "docs": {
+      "files": 161,
+      "code": 1,
+      "lines": 5,
+      "tests": 0
+    },
+    "drizzle": {
+      "files": 1,
+      "code": 1,
+      "lines": 1498,
+      "tests": 0
+    },
+    "forwardx-fxp": {
+      "files": 58,
+      "code": 28,
+      "lines": 10992,
+      "tests": 27
+    },
+    "ios": {
+      "files": 42,
+      "code": 3,
+      "lines": 143,
+      "tests": 0
+    },
+    "patches": {
+      "files": 1,
+      "code": 0,
+      "lines": 0,
+      "tests": 0
+    },
+    "plugins": {
+      "files": 60,
+      "code": 8,
+      "lines": 4265,
+      "tests": 0
+    },
+    "scripts": {
+      "files": 102,
+      "code": 68,
+      "lines": 11648,
+      "tests": 31
+    },
+    "server": {
+      "files": 646,
+      "code": 360,
+      "lines": 108517,
+      "tests": 282
+    },
+    "shared": {
+      "files": 94,
+      "code": 78,
+      "lines": 4657,
+      "tests": 16
+    }
+  },
+  "largest": [
+    [
+      15528,
+      "agent/main.go"
+    ],
+    [
+      8646,
+      "client/src/pages/Rules.tsx"
+    ],
+    [
+      6945,
+      "server/agentHeartbeatRoute.ts"
+    ],
+    [
+      5970,
+      "client/src/pages/Settings.tsx"
+    ],
+    [
+      5789,
+      "server/telegramBot.ts"
+    ],
+    [
+      5219,
+      "client/src/pages/Tunnels.tsx"
+    ],
+    [
+      5143,
+      "server/repositories/forwardGroupRepository.ts"
+    ],
+    [
+      4253,
+      "server/repositories/pluginRepository.ts"
+    ],
+    [
+      3886,
+      "server/repositories/billingRepository.ts"
+    ],
+    [
+      3606,
+      "agent/metrics.go"
+    ],
+    [
+      3551,
+      "client/src/pages/Hosts.tsx"
+    ],
+    [
+      3240,
+      "server/repositories/metricsRepository.ts"
+    ],
+    [
+      3189,
+      "forwardx-fxp/main.go"
+    ],
+    [
+      3117,
+      "server/migration.ts"
+    ],
+    [
+      3038,
+      "server/_core/systemRouter.ts"
+    ],
+    [
+      2847,
+      "client/src/pages/Plugins.tsx"
+    ],
+    [
+      2834,
+      "client/src/pages/ForwardGroups.tsx"
+    ],
+    [
+      2773,
+      "server/repositories/tunnelRepository.ts"
+    ]
+  ],
+  "tsNodes": 737,
+  "tsEdges": 3572,
+  "cycles": [
+    [
+      "server/_core/context.ts",
+      "server/_core/systemRouter.ts",
+      "server/agentAuth.ts",
+      "server/agentEvents.ts",
+      "server/agentIpSwitchTasks.ts",
+      "server/agentPanelUrl.ts",
+      "server/agentReportRoutes.ts",
+      "server/ai/settings.ts",
+      "server/backgroundServices.ts",
+      "server/databaseSwitch.ts",
+      "server/db.ts",
+      "server/ddns.ts",
+      "server/devPanel.ts",
+      "server/discordBot.ts",
+      "server/email.ts",
+      "server/emailReminders.ts",
+      "server/forwardGroupDdns.ts",
+      "server/forwardProtocolSettings.ts",
+      "server/hostAddressRuntime.ts",
+      "server/hostDdns.ts",
+      "server/hostDeletion.ts",
+      "server/hostEmailReminders.ts",
+      "server/hostGeo.ts",
+      "server/hostIpSwitchObservation.ts",
+      "server/hostIpSwitchProvider.ts",
+      "server/hostProbeHealth.ts",
+      "server/hostStatusNotifier.ts",
+      "server/httpsProxyService.ts",
+      "server/linkAccessView.ts",
+      "server/linkAvailabilitySummary.ts",
+      "server/linkSpeedTasks.ts",
+      "server/migration.ts",
+      "server/operationsMonitor.ts",
+      "server/payment.ts",
+      "server/pluginPanelApi.ts",
+      "server/repositories/affiliateRepository.ts",
+      "server/repositories/billingRepository.ts",
+      "server/repositories/forwardGroupRepository.ts",
+      "server/repositories/monitoringRepository.ts",
+      "server/repositories/permissionRepository.ts",
+      "server/repositories/pluginRepository.ts",
+      "server/repositories/tunnelRepository.ts",
+      "server/repositories/userForwardAccessRecovery.ts",
+      "server/routers/dashboard.ts",
+      "server/routers/forwardGroups.ts",
+      "server/routers/helpers.ts",
+      "server/routers/hosts.ts",
+      "server/routers/ruleLimitInput.ts",
+      "server/routers/rules.crud.ts",
+      "server/routers/rules.ports.ts",
+      "server/routers/rules.selfTest.ts",
+      "server/routers/rules.tasks.ts",
+      "server/routers/rules.traffic.ts",
+      "server/routers/rules.ts",
+      "server/routers/tunnels.ts",
+      "server/routers/users.ts",
+      "server/ruleLimits.ts",
+      "server/ruleResourceAuthorization.ts",
+      "server/scheduler.ts",
+      "server/seamlessPanelMigration.ts",
+      "server/services/forwardGroupService.ts",
+      "server/services/userCommandService.ts",
+      "server/smartBalancing/exitExecution.ts",
+      "server/smartBalancing/service.ts",
+      "server/streamUnlockAgentTasks.ts",
+      "server/telegramBot.ts",
+      "server/userImpersonationRuntime.ts"
+    ]
+  ],
+  "reciprocal": [
+    [
+      "server/_core/systemRouter.ts",
+      "server/telegramBot.ts"
+    ],
+    [
+      "server/_core/systemRouter.ts",
+      "server/agentEvents.ts"
+    ],
+    [
+      "server/migration.ts",
+      "server/seamlessPanelMigration.ts"
+    ]
+  ]
+}

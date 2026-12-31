@@ -1,0 +1,7 @@
+[Security] Using a generated persistent cookie secret.
+[Database] SQLite opened at /tmp/forwardmax-audit-lYql3g/db
+before close threshold []
+after accumulator replacement [{"at":0,"peak":6.4,"tcp":null,"udp":{"rx":6.4,"tx":0,"bytesRx":800000,"bytesTx":0,"peak":6.4}}]
+no replacement control [{"at":0,"peak":12,"tcp":null,"udp":{"rx":8.266666666666666,"tx":0,"bytesRx":3100000,"bytesTx":0,"peak":12}}]
+backlog flushed ms 391 16384 windows offered [{"bucketAt":600000,"n":4096},{"bucketAt":900000,"n":4096},{"bucketAt":1200000,"n":4096}]
+SQLite expired rows before [{"n":46850}] queued SELECT [{"n":0}] queued SELECT completion ms 136 cleanup wall ms 142 end [{"n":0}]

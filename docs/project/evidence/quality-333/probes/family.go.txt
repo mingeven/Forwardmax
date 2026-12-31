@@ -1,0 +1,26 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"net"
+	"testing"
+	"time"
+)
+
+func TestAuditProbeAddressFamily(t *testing.T) {
+	oldLookup, oldDial := lookupNetworkTargetIPs, dialNetworkTimeout
+	defer func() { lookupNetworkTargetIPs = oldLookup; dialNetworkTimeout = oldDial }()
+	lookupNetworkTargetIPs = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		return []net.IPAddr{{IP: net.ParseIP("2001:db8::10")}, {IP: net.ParseIP("192.0.2.1")}}, nil
+	}
+	dialNetworkTimeout = func(network, address string, timeout time.Duration) (net.Conn, error) {
+		host, _, _ := net.SplitHostPort(address)
+		t.Log("intercepted", network, address)
+		if net.ParseIP(host).To4() == nil {
+			t.Error("non-IPv4 address reached dial boundary")
+		}
+		return nil, errors.New("no real network")
+	}
+	tcpLatencyResolved("audit.invalid", 443, time.Second)
+}

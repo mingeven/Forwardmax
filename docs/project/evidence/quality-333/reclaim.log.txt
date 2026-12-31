@@ -1,0 +1,15 @@
+=== RUN   TestAuditReclaim
+    phase1_reclaim_test.go:24: base round=0 fd=7 goroutines=3 heap_alloc=4904432
+    phase1_reclaim_test.go:24: live round=1 fd=72 goroutines=37 heap_alloc=7439840
+    phase1_reclaim_test.go:24: closed round=1 fd=7 goroutines=3 heap_alloc=7304136
+    phase1_reclaim_test.go:24: live round=2 fd=72 goroutines=37 heap_alloc=7475672
+    phase1_reclaim_test.go:24: closed round=2 fd=7 goroutines=3 heap_alloc=7320616
+    phase1_reclaim_test.go:24: live round=3 fd=72 goroutines=37 heap_alloc=7566848
+    phase1_reclaim_test.go:24: closed round=3 fd=7 goroutines=3 heap_alloc=7330888
+    phase1_reclaim_test.go:24: live round=4 fd=72 goroutines=37 heap_alloc=7488648
+    phase1_reclaim_test.go:24: closed round=4 fd=7 goroutines=3 heap_alloc=7340000
+    phase1_reclaim_test.go:24: live round=5 fd=72 goroutines=37 heap_alloc=7563376
+    phase1_reclaim_test.go:24: closed round=5 fd=7 goroutines=3 heap_alloc=7333376
+--- PASS: TestAuditReclaim (0.61s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	0.646s

@@ -1,0 +1,171 @@
+=== RUN   TestAgentAuthProofMatchesPanelVector
+--- PASS: TestAgentAuthProofMatchesPanelVector (0.00s)
+=== RUN   TestFailoverProxyReplacementKeepsWorkingListenerUntilNewBindSucceeds
+2026-12-31T06:36:51Z failover proxy started rule=910001 source=61001 listen=127.0.0.1:45385 strategy=fallback targets=2
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:51Z failover proxy updated rule=910001 source=61001 listen=127.0.0.1:45385 strategy=fallback targets=2
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:51Z failover proxy listen failed rule=910001 addr=127.0.0.1:42219: listen tcp 127.0.0.1:42219: bind: address already in use
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:51Z failover target unhealthy rule=910001 source=61001 index=0 target=127.0.0.1:9 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:51Z failover switch rule=910001 source=61001 0->1 target=127.0.0.1:11 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:51Z failover target unhealthy rule=910001 source=61001 index=1 target=127.0.0.1:11 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:51Z failover dial failed rule=910001 no target available after trying 2 targets: dial tcp 127.0.0.1:11: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:51Z failover proxy started rule=910001 source=61001 listen=127.0.0.1:46341 strategy=fallback targets=2
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:51Z failover target unhealthy rule=910001 source=61001 index=0 target=127.0.0.1:9 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:51Z failover switch rule=910001 source=61001 0->1 target=127.0.0.1:11 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestFailoverProxyReplacementKeepsWorkingListenerUntilNewBindSucceeds (0.20s)
+2026-12-31T06:36:52Z failover target unhealthy rule=910001 source=61001 index=1 target=127.0.0.1:11 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2026-12-31T06:36:52Z failover dial failed rule=910001 no target available after trying 2 targets: dial tcp 127.0.0.1:11: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+=== RUN   TestGuardNativeTrafficSnapshotIdentityAndLifetime
+--- PASS: TestGuardNativeTrafficSnapshotIdentityAndLifetime (0.00s)
+=== RUN   TestGuardNativeTrafficCountsLiveTCP
+--- PASS: TestGuardNativeTrafficCountsLiveTCP (0.00s)
+=== RUN   TestGuardNativeTrafficCountsTCPReplies
+--- PASS: TestGuardNativeTrafficCountsTCPReplies (0.00s)
+=== RUN   TestGuardNativeTrafficCountsLiveUDP
+--- PASS: TestGuardNativeTrafficCountsLiveUDP (0.03s)
+=== RUN   TestIPLimitCountsDistinctAddressesAcrossPortsAndProtocols
+--- PASS: TestIPLimitCountsDistinctAddressesAcrossPortsAndProtocols (0.00s)
+=== RUN   TestIPLimitShortScansAndOneShotUDPDoNotConsumeSlots
+--- PASS: TestIPLimitShortScansAndOneShotUDPDoNotConsumeSlots (0.00s)
+=== RUN   TestIPLimitReleasesTCPAndUDPAdmissionsAndSharesFamilyQuota
+=== RUN   TestIPLimitReleasesTCPAndUDPAdmissionsAndSharesFamilyQuota/tcp
+=== RUN   TestIPLimitReleasesTCPAndUDPAdmissionsAndSharesFamilyQuota/udp
+--- PASS: TestIPLimitReleasesTCPAndUDPAdmissionsAndSharesFamilyQuota (0.00s)
+    --- PASS: TestIPLimitReleasesTCPAndUDPAdmissionsAndSharesFamilyQuota/tcp (0.00s)
+    --- PASS: TestIPLimitReleasesTCPAndUDPAdmissionsAndSharesFamilyQuota/udp (0.00s)
+=== RUN   TestIPLimitUserIsolationCounterResetAndQuotaReduction
+--- PASS: TestIPLimitUserIsolationCounterResetAndQuotaReduction (0.00s)
+=== RUN   TestIPLimitParserIgnoresUnrepliedTimeWaitAndUnrelatedTraffic
+--- PASS: TestIPLimitParserIgnoresUnrepliedTimeWaitAndUnrelatedTraffic (0.00s)
+=== RUN   TestIPLimitFirewallAllowsMembersBeforeDroppingUnknownSources
+--- PASS: TestIPLimitFirewallAllowsMembersBeforeDroppingUnknownSources (0.00s)
+=== RUN   TestIPLimitNormalizationRejectsAmbiguousPortsAndCanonicalizes
+--- PASS: TestIPLimitNormalizationRejectsAmbiguousPortsAndCanonicalizes (0.00s)
+=== RUN   TestIPLimitIPSetsAtomicMembershipRepairAndCleanup
+--- PASS: TestIPLimitIPSetsAtomicMembershipRepairAndCleanup (0.02s)
+=== RUN   TestIPLimitUnavailableDependenciesDoNotInstallPartialRules
+--- PASS: TestIPLimitUnavailableDependenciesDoNotInstallPartialRules (0.00s)
+=== RUN   TestIPLimitParserRejectsTruncatedSnapshots
+--- PASS: TestIPLimitParserRejectsTruncatedSnapshots (6.44s)
+=== RUN   TestTrafficStateRenameAndRemoveSyncDirectory
+--- PASS: TestTrafficStateRenameAndRemoveSyncDirectory (0.02s)
+=== RUN   TestMonitoringNetworkIperfCapture
+    monitoring_network_test.go:17: set FORWARDMAX_IPERF3 and FORWARDMAX_BANDWIDTH_CAPTURE for actual isolated IPv4 traffic
+--- SKIP: TestMonitoringNetworkIperfCapture (0.00s)
+=== RUN   TestMonitoringNativeGOST120Rules
+    monitoring_scale_test.go:20: set FORWARDX_TEST_GOST_BINARY to qualify actual GOST counters
+--- SKIP: TestMonitoringNativeGOST120Rules (0.00s)
+=== RUN   TestMonitoringMixedGOST
+    monitoring_scale_test.go:178: set FORWARDX_TEST_GOST_BINARY to qualify actual GOST counters
+--- SKIP: TestMonitoringMixedGOST (0.00s)
+=== RUN   TestMonitoringTCPReadsAnEstablishedIPv4Listener
+=== RUN   TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp4
+    monitoring_tcp_linux_test.go:40: kernel INET_DIAG is unavailable: no such file or directory
+=== RUN   TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp
+    monitoring_tcp_linux_test.go:40: kernel INET_DIAG is unavailable: no such file or directory
+--- PASS: TestMonitoringTCPReadsAnEstablishedIPv4Listener (0.03s)
+    --- SKIP: TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp4 (0.01s)
+    --- SKIP: TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp (0.01s)
+=== RUN   TestGuardMonitoringReadsOwnedTCPInfo
+--- PASS: TestGuardMonitoringReadsOwnedTCPInfo (0.00s)
+=== RUN   TestGuardMonitoringObservesForwardedIPv4Connection
+--- PASS: TestGuardMonitoringObservesForwardedIPv4Connection (0.02s)
+=== RUN   TestMonitoringParsesLinuxCounters
+--- PASS: TestMonitoringParsesLinuxCounters (0.00s)
+=== RUN   TestMonitoringEncodingPreservesCompleteSnapshot
+--- PASS: TestMonitoringEncodingPreservesCompleteSnapshot (0.16s)
+=== RUN   TestMonitoringEvidenceMatchesEncryptedRequestBodies
+--- PASS: TestMonitoringEvidenceMatchesEncryptedRequestBodies (0.03s)
+=== RUN   TestProtocolGuardRateLimitNormalizationAndBurst
+--- PASS: TestProtocolGuardRateLimitNormalizationAndBurst (0.00s)
+=== RUN   TestProtocolGuardRateLimiterSharedByScopeAndDirection
+--- PASS: TestProtocolGuardRateLimiterSharedByScopeAndDirection (0.03s)
+=== RUN   TestProtocolGuardRateOnlyUpdateKeepsRoutingSignature
+--- PASS: TestProtocolGuardRateOnlyUpdateKeepsRoutingSignature (0.00s)
+=== RUN   TestGuardActionSignatureIncludesBackendRuntime
+--- PASS: TestGuardActionSignatureIncludesBackendRuntime (0.00s)
+=== RUN   TestProtocolGuardRuleReadinessRequiresLiveListeners
+--- PASS: TestProtocolGuardRuleReadinessRequiresLiveListeners (0.00s)
+=== RUN   TestProtocolGuardRejectsLocalSelfTarget
+--- PASS: TestProtocolGuardRejectsLocalSelfTarget (0.00s)
+=== RUN   TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation
+--- PASS: TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation (0.01s)
+=== RUN   TestProtocolGuardRateWaitRetriesAfterHotUpdate
+--- PASS: TestProtocolGuardRateWaitRetriesAfterHotUpdate (0.01s)
+=== RUN   TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait
+--- PASS: TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait (0.00s)
+=== RUN   TestProtocolGuardCloseReapsIdleTCPConnection
+--- PASS: TestProtocolGuardCloseReapsIdleTCPConnection (0.03s)
+=== RUN   TestProtocolGuardRequiresSocksServerConfirmation
+--- PASS: TestProtocolGuardRequiresSocksServerConfirmation (0.00s)
+=== RUN   TestProtocolGuardDoesNotBlockSS2022CollisionPrefix
+--- PASS: TestProtocolGuardDoesNotBlockSS2022CollisionPrefix (0.00s)
+=== RUN   TestProtocolGuardProxyProtocolEndToEnd
+=== RUN   TestProtocolGuardProxyProtocolEndToEnd/plain_input_generates_v1
+=== RUN   TestProtocolGuardProxyProtocolEndToEnd/v1_source_is_preserved
+=== RUN   TestProtocolGuardProxyProtocolEndToEnd/v2_source_is_preserved
+=== RUN   TestProtocolGuardProxyProtocolEndToEnd/receive_without_send_strips_header
+--- PASS: TestProtocolGuardProxyProtocolEndToEnd (0.05s)
+    --- PASS: TestProtocolGuardProxyProtocolEndToEnd/plain_input_generates_v1 (0.00s)
+    --- PASS: TestProtocolGuardProxyProtocolEndToEnd/v1_source_is_preserved (0.00s)
+    --- PASS: TestProtocolGuardProxyProtocolEndToEnd/v2_source_is_preserved (0.01s)
+    --- PASS: TestProtocolGuardProxyProtocolEndToEnd/receive_without_send_strips_header (0.02s)
+=== RUN   TestGuardRuntimeSyncGateFollowsBackendFamily
+--- PASS: TestGuardRuntimeSyncGateFollowsBackendFamily (0.08s)
+=== RUN   TestTCPingReportGateSuppressesStableAutoProbesButKeepsServices
+--- PASS: TestTCPingReportGateSuppressesStableAutoProbesButKeepsServices (0.02s)
+=== RUN   TestTCPingReportGateSendsWholeTopologyOnFailureAndRecovery
+--- PASS: TestTCPingReportGateSendsWholeTopologyOnFailureAndRecovery (0.00s)
+=== RUN   TestTCPingReportGateSendsAgentHealthDecisionWithUnchangedRawTimeout
+--- PASS: TestTCPingReportGateSendsAgentHealthDecisionWithUnchangedRawTimeout (0.00s)
+=== RUN   TestTCPingReportGateRetriesFailedPostsAndSendsFiveMinuteSnapshots
+--- PASS: TestTCPingReportGateRetriesFailedPostsAndSendsFiveMinuteSnapshots (0.00s)
+=== RUN   TestTCPingReportGateSendsPacketLossRecoveryWithoutWaiting
+--- PASS: TestTCPingReportGateSendsPacketLossRecoveryWithoutWaiting (0.00s)
+=== RUN   TestTCPingReportGateForceAndTunnelRulesBypassSuppression
+--- PASS: TestTCPingReportGateForceAndTunnelRulesBypassSuppression (0.00s)
+=== RUN   TestProtocolGuardUDPMultiIPReplySource
+=== RUN   TestProtocolGuardUDPMultiIPReplySource/IPv4_wildcard
+=== RUN   TestProtocolGuardUDPMultiIPReplySource/dual_stack_wildcard
+=== RUN   TestProtocolGuardUDPMultiIPReplySource/explicit_IPv4_bind
+=== RUN   TestProtocolGuardUDPMultiIPReplySource/explicit_IPv6_bind
+--- PASS: TestProtocolGuardUDPMultiIPReplySource (0.05s)
+    --- PASS: TestProtocolGuardUDPMultiIPReplySource/IPv4_wildcard (0.03s)
+    --- PASS: TestProtocolGuardUDPMultiIPReplySource/dual_stack_wildcard (0.01s)
+    --- PASS: TestProtocolGuardUDPMultiIPReplySource/explicit_IPv4_bind (0.01s)
+    --- PASS: TestProtocolGuardUDPMultiIPReplySource/explicit_IPv6_bind (0.00s)
+=== RUN   TestProtocolGuardUDPReplyMetadataSessionLifecycle
+--- PASS: TestProtocolGuardUDPReplyMetadataSessionLifecycle (0.01s)
+=== RUN   TestWireGuardUDPProxySessionOutgoingActivityPreventsExpiry
+--- PASS: TestWireGuardUDPProxySessionOutgoingActivityPreventsExpiry (0.00s)
+=== RUN   TestWireGuardUDPProxyQueueDropsExpiredPackets
+--- PASS: TestWireGuardUDPProxyQueueDropsExpiredPackets (0.00s)
+=== RUN   TestWireGuardUDPProxyQueueKeepsLastExpiredPacket
+--- PASS: TestWireGuardUDPProxyQueueKeepsLastExpiredPacket (0.00s)
+=== RUN   TestWireGuardUDPProxyQueueKeepsNewestPacketWhenFull
+--- PASS: TestWireGuardUDPProxyQueueKeepsNewestPacketWhenFull (0.00s)
+=== RUN   TestWireGuardUDPProxyQueueEnforcesByteBudget
+--- PASS: TestWireGuardUDPProxyQueueEnforcesByteBudget (0.00s)
+=== RUN   TestWireGuardUDPProxySessionCloseReleasesQueuedPayloads
+--- PASS: TestWireGuardUDPProxySessionCloseReleasesQueuedPayloads (0.00s)
+=== RUN   TestWireGuardUDPProxySessionLimitEvictsLeastRecentlyActive
+--- PASS: TestWireGuardUDPProxySessionLimitEvictsLeastRecentlyActive (0.00s)
+=== RUN   TestWireGuardUDPProxySessionPressureOnlyReclaimsIdleSessions
+--- PASS: TestWireGuardUDPProxySessionPressureOnlyReclaimsIdleSessions (0.02s)
+=== RUN   TestWireGuardUDPProxyHardLimitStillReclaimsActiveOldest
+--- PASS: TestWireGuardUDPProxyHardLimitStillReclaimsActiveOldest (0.04s)
+=== RUN   TestWireGuardUDPProxySessionsWriteIndependently
+--- PASS: TestWireGuardUDPProxySessionsWriteIndependently (0.00s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	8.866s

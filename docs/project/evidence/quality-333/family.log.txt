@@ -1,0 +1,8 @@
+=== RUN   TestAuditProbeAddressFamily
+    phase1_family_test.go:19: intercepted tcp [2001:db8::10]:443
+    phase1_family_test.go:21: non-IPv4 address reached dial boundary
+    phase1_family_test.go:19: intercepted tcp 192.0.2.1:443
+--- FAIL: TestAuditProbeAddressFamily (0.00s)
+FAIL
+FAIL	github.com/poouo/Forwardx/agent	0.088s
+FAIL

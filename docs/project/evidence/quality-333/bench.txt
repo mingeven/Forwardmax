@@ -1,0 +1,21 @@
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/agent
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkMonitoringNetworkSampling/legacy-two-counter-reads-5         	    5113	     92382 ns/op	    6480 B/op	      24 allocs/op
+BenchmarkMonitoringNetworkSampling/legacy-two-counter-reads-5         	    9528	     43536 ns/op	    6480 B/op	      24 allocs/op
+BenchmarkMonitoringNetworkSampling/legacy-two-counter-reads-5         	    8535	     40413 ns/op	    6480 B/op	      24 allocs/op
+BenchmarkMonitoringNetworkSampling/per-interface-capture-5            	    3315	     91214 ns/op	   22445 B/op	      45 allocs/op
+BenchmarkMonitoringNetworkSampling/per-interface-capture-5            	    8575	    126753 ns/op	   22445 B/op	      45 allocs/op
+BenchmarkMonitoringNetworkSampling/per-interface-capture-5            	    4393	    101798 ns/op	   22445 B/op	      45 allocs/op
+BenchmarkMonitoringGzipLevels/1-5                                     	    3841	     97663 ns/op	      2024 base64-bytes	   11798 B/op	      16 allocs/op
+BenchmarkMonitoringGzipLevels/1-5                                     	    4699	     99085 ns/op	      2024 base64-bytes	   11719 B/op	      16 allocs/op
+BenchmarkMonitoringGzipLevels/1-5                                     	    3236	    161643 ns/op	      2024 base64-bytes	   11849 B/op	      16 allocs/op
+BenchmarkMonitoringGzipLevels/3-5                                     	    2580	    136063 ns/op	      1920 base64-bytes	   11788 B/op	      16 allocs/op
+BenchmarkMonitoringGzipLevels/3-5                                     	    2415	    167864 ns/op	      1920 base64-bytes	   11833 B/op	      16 allocs/op
+BenchmarkMonitoringGzipLevels/3-5                                     	    2152	    144071 ns/op	      1920 base64-bytes	   11865 B/op	      16 allocs/op
+BenchmarkMonitoringActivityWithLiveRules-5                            	50289310	         7.702 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMonitoringActivityWithLiveRules-5                            	45551070	         7.275 ns/op	       0 B/op	       0 allocs/op
+BenchmarkMonitoringActivityWithLiveRules-5                            	51906182	         6.769 ns/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/poouo/Forwardx/agent	7.823s

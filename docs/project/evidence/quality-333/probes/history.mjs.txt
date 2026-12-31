@@ -1,0 +1,38 @@
+import { mkdtempSync, statSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+const dir=mkdtempSync(tmpdir()+'/forwardmax-audit-');
+process.env.DATABASE_TYPE='sqlite';
+process.env.DATABASE_CONFIG_PATH=dir+'/database.json';
+process.env.SQLITE_PATH=dir+'/db';
+const db=await import('./server/dbRuntime.ts');
+try {
+ await db.connectDatabase({type:'sqlite',sqlite:{path:process.env.SQLITE_PATH}});
+ await (await import('./server/dbSchema.ts')).ensureDatabaseSchema();
+ const {ProtocolHistory,protocolHistory}=await import('./server/monitoringProtocolHistory.ts');
+ const point=(at,rx)=>({at,intervalMs:1000,rx,tx:0,bytesRx:rx*125000,bytesTx:0,udp:{rx,tx:0,bytesRx:rx*125000,bytesTx:0}});
+ const initial=new ProtocolHistory();
+ initial.observe(1,[point(1000,6.4),point(2000,12)]);
+ await initial.flush(359999);
+ console.log('before close threshold',JSON.stringify(await protocolHistory(1,0)));
+ // Emulate a restart by discarding the in-memory accumulator only.
+ const restarted=new ProtocolHistory();
+ restarted.observe(1,[point(3000,6.4)]);
+ await restarted.flush(360000);
+ console.log('after accumulator replacement',JSON.stringify(await protocolHistory(1,0)));
+ const continuous=new ProtocolHistory();
+ continuous.observe(2,[point(1000,6.4),point(2000,12),point(3000,6.4)]);
+ await continuous.flush(360000);
+ console.log('no replacement control',JSON.stringify(await protocolHistory(2,0)));
+ const backlog=new ProtocolHistory();
+ for(let b=0;b<4;b++)for(let id=1;id<=4096;id++)backlog.observe(id,[point(300000*(b+1)+1000,6.4)]);
+ const started=performance.now();
+ await backlog.flush(1700000);
+ console.log('backlog flushed ms',Math.round(performance.now()-started),'16384 windows offered',JSON.stringify(await db.queryRaw('select bucketAt,count(*) as n from monitoring_protocol_history where bucketAt>=300000 group by bucketAt order by bucketAt')));
+ const {cleanMonitorHistory}=await import('./server/operationsMonitor.ts');
+ await db.executeRaw('WITH RECURSIVE rows(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM rows WHERE i<34560) INSERT INTO monitoring_protocol_history (ruleId,bucketAt,windowMs,peakMbps) SELECT 5000+(i-1)%120,2000000+300000*CAST((i-1)/120 AS INT),300000,6.4 FROM rows');
+ const read=async()=>JSON.stringify(await db.queryRaw('select count(*) as n from monitoring_protocol_history'));
+ const before=await read();const t=performance.now();
+ const cleanup=cleanMonitorHistory();
+ const after=await read();const waited=Math.round(performance.now()-t);await cleanup;
+ console.log('SQLite expired rows before',before,'queued SELECT',after,'queued SELECT completion ms',waited,'cleanup wall ms',Math.round(performance.now()-t),'end',await read());
+}finally{await db.closeDatabase();rmSync(dir,{force:true,recursive:true})}

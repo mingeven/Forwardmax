@@ -1,0 +1,271 @@
+=== RUN   TestAdditiveControllerRecoversOnlyStoppedListener
+2026/12/31 06:37:23 incremental entry sync tunnel=992 added=1 replaced=0; sibling connections preserved
+2026/12/31 06:37:23 entry tcp listening on :32817 tunnel=992 rule=2
+2026/12/31 06:37:23 entry tcp listening on :45763 tunnel=992 rule=1
+2026/12/31 06:37:23 entry tcp listening on :32817 tunnel=992 rule=2
+2026/12/31 06:37:23 entry tcp sessions drained tunnel=992 rule=2
+2026/12/31 06:37:23 entry tcp sessions drained tunnel=992 rule=1
+2026/12/31 06:37:23 entry tcp sessions drained tunnel=992 rule=2
+--- PASS: TestAdditiveControllerRecoversOnlyStoppedListener (0.02s)
+=== RUN   TestFXPUDPv3EncryptsAuthenticatesAndRejectsReplay
+--- PASS: TestFXPUDPv3EncryptsAuthenticatesAndRejectsReplay (0.00s)
+=== RUN   TestFXPUDPFragmentsStayWithinSafeWireSizeAndReassembleOutOfOrder
+--- PASS: TestFXPUDPFragmentsStayWithinSafeWireSizeAndReassembleOutOfOrder (0.04s)
+=== RUN   TestFXPUDPSmallDatagramKeepsLegacyHeader
+--- PASS: TestFXPUDPSmallDatagramKeepsLegacyHeader (0.00s)
+=== RUN   TestFXPUDPReassemblesAdjacentLargeDatagramsOutOfOrder
+--- PASS: TestFXPUDPReassemblesAdjacentLargeDatagramsOutOfOrder (0.02s)
+=== RUN   TestFXPUDPExitTargetIsConfigurationBound
+--- PASS: TestFXPUDPExitTargetIsConfigurationBound (0.00s)
+=== RUN   TestTrafficReportsIncludeEncryptedInstallationIdentity
+--- PASS: TestTrafficReportsIncludeEncryptedInstallationIdentity (0.02s)
+=== RUN   TestTrafficBatchRetainsFailedReportsAndAcknowledgesSuccess
+2026/12/31 06:37:24 traffic batch report rejected firstRule=42 rules=1 status=503
+--- PASS: TestTrafficBatchRetainsFailedReportsAndAcknowledgesSuccess (0.06s)
+=== RUN   TestTrafficConfigurationDiagnosticsAreRateLimitedAndDoNotLeakToken
+--- PASS: TestTrafficConfigurationDiagnosticsAreRateLimitedAndDoNotLeakToken (0.00s)
+=== RUN   TestTrafficDiagnosticBookkeepingIsBounded
+--- PASS: TestTrafficDiagnosticBookkeepingIsBounded (0.00s)
+=== RUN   TestTrafficReportFailureDiagnosticsAreRateLimitedAndRedacted
+--- PASS: TestTrafficReportFailureDiagnosticsAreRateLimitedAndRedacted (0.01s)
+=== RUN   TestTrafficRequestFailureRetainsBatchAndIsRateLimited
+--- PASS: TestTrafficRequestFailureRetainsBatchAndIsRateLimited (0.03s)
+=== RUN   TestTrafficBatchKeepsConnectionOnlyDelta
+--- PASS: TestTrafficBatchKeepsConnectionOnlyDelta (0.00s)
+=== RUN   TestTrafficReporterCountsSessionOnceWithoutChangingBytes
+--- PASS: TestTrafficReporterCountsSessionOnceWithoutChangingBytes (0.01s)
+=== RUN   TestFXPUDPCodecIsWireCompatibleAndRejectsTampering
+2026/12/31 06:37:24 traffic batch report request failed firstRule=42 rules=1: Post "http://127.0.0.1:40953/api/agent/traffic": dial tcp 127.0.0.1:40953: connect: connection refused
+--- PASS: TestFXPUDPCodecIsWireCompatibleAndRejectsTampering (0.00s)
+=== RUN   TestFXPUDPCodecPreservesMultiFragmentReassembly
+--- PASS: TestFXPUDPCodecPreservesMultiFragmentReassembly (0.00s)
+=== RUN   TestFXPUDPCodecReducesPerPacketAllocations
+    udp_codec_test.go:157: allocations per packet: seal cached=2.0 stateless=14.0, open cached=2.0 stateless=14.0
+--- PASS: TestFXPUDPCodecReducesPerPacketAllocations (0.18s)
+=== RUN   TestUDPFragmentReassemblerReleasesBudgetOnCompletion
+--- PASS: TestUDPFragmentReassemblerReleasesBudgetOnCompletion (0.00s)
+=== RUN   TestUDPFragmentReassemblerReleasesExpiredBudget
+--- PASS: TestUDPFragmentReassemblerReleasesExpiredBudget (0.00s)
+=== RUN   TestUDPFragmentReassemblerReleasesBudgetOnMetadataConflict
+--- PASS: TestUDPFragmentReassemblerReleasesBudgetOnMetadataConflict (0.00s)
+=== RUN   TestUDPFragmentReassemblerReleasesOldestBudgetOnEviction
+--- PASS: TestUDPFragmentReassemblerReleasesOldestBudgetOnEviction (0.00s)
+=== RUN   TestUDPFragmentReassemblerClearAndRebindReleaseBudget
+--- PASS: TestUDPFragmentReassemblerClearAndRebindReleaseBudget (0.00s)
+=== RUN   TestUDPFragmentReassemblerBudgetRejectionDropsAssembly
+--- PASS: TestUDPFragmentReassemblerBudgetRejectionDropsAssembly (0.00s)
+=== RUN   TestUDPFragmentReassemblerWithoutBudgetKeepsUnlimitedBehavior
+--- PASS: TestUDPFragmentReassemblerWithoutBudgetKeepsUnlimitedBehavior (0.00s)
+=== RUN   TestUDPFragmentReassemblerCloseRejectsLateFragmentsWithoutBudgetLeak
+--- PASS: TestUDPFragmentReassemblerCloseRejectsLateFragmentsWithoutBudgetLeak (0.00s)
+=== RUN   TestUDPFragmentReassemblerActiveExpireReleasesBudget
+--- PASS: TestUDPFragmentReassemblerActiveExpireReleasesBudget (0.00s)
+=== RUN   TestFXPUDPQueueBudgetDefaults
+--- PASS: TestFXPUDPQueueBudgetDefaults (0.00s)
+=== RUN   TestFXPUDPQueueBudgetEnforcesRuleLimitWithoutPartialReservation
+--- PASS: TestFXPUDPQueueBudgetEnforcesRuleLimitWithoutPartialReservation (0.00s)
+=== RUN   TestFXPUDPQueueBudgetEnforcesSharedProcessLimit
+--- PASS: TestFXPUDPQueueBudgetEnforcesSharedProcessLimit (0.00s)
+=== RUN   TestFXPUDPQueueBudgetReleaseRestoresBothLimits
+--- PASS: TestFXPUDPQueueBudgetReleaseRestoresBothLimits (0.00s)
+=== RUN   TestFXPUDPQueueBudgetReplaceIsAtomic
+--- PASS: TestFXPUDPQueueBudgetReplaceIsAtomic (0.00s)
+=== RUN   TestFXPUDPQueueBudgetRejectsInvalidReservation
+--- PASS: TestFXPUDPQueueBudgetRejectsInvalidReservation (0.00s)
+=== RUN   TestFXPUDPQueueBudgetConcurrentReservationsStayWithinLimit
+--- PASS: TestFXPUDPQueueBudgetConcurrentReservationsStayWithinLimit (0.16s)
+=== RUN   TestFXPUDPSessionWorkerDrainPreservesFinalTrafficDelta
+--- PASS: TestFXPUDPSessionWorkerDrainPreservesFinalTrafficDelta (0.06s)
+=== RUN   TestFXPUDPDirectSnapshotsIncludeInFlightWork
+=== RUN   TestFXPUDPDirectSnapshotsIncludeInFlightWork/entry
+=== RUN   TestFXPUDPDirectSnapshotsIncludeInFlightWork/exit
+=== RUN   TestFXPUDPDirectSnapshotsIncludeInFlightWork/relay
+--- PASS: TestFXPUDPDirectSnapshotsIncludeInFlightWork (0.00s)
+    --- PASS: TestFXPUDPDirectSnapshotsIncludeInFlightWork/entry (0.00s)
+    --- PASS: TestFXPUDPDirectSnapshotsIncludeInFlightWork/exit (0.00s)
+    --- PASS: TestFXPUDPDirectSnapshotsIncludeInFlightWork/relay (0.00s)
+=== RUN   TestFXPUDPDirectSnapshotsProtectPartialFragmentAssemblies
+=== RUN   TestFXPUDPDirectSnapshotsProtectPartialFragmentAssemblies/entry_return
+=== RUN   TestFXPUDPDirectSnapshotsProtectPartialFragmentAssemblies/exit_data
+=== RUN   TestFXPUDPDirectSnapshotsProtectPartialFragmentAssemblies/relay_data
+=== RUN   TestFXPUDPDirectSnapshotsProtectPartialFragmentAssemblies/relay_return
+--- PASS: TestFXPUDPDirectSnapshotsProtectPartialFragmentAssemblies (0.00s)
+    --- PASS: TestFXPUDPDirectSnapshotsProtectPartialFragmentAssemblies/entry_return (0.00s)
+    --- PASS: TestFXPUDPDirectSnapshotsProtectPartialFragmentAssemblies/exit_data (0.00s)
+    --- PASS: TestFXPUDPDirectSnapshotsProtectPartialFragmentAssemblies/relay_data (0.00s)
+    --- PASS: TestFXPUDPDirectSnapshotsProtectPartialFragmentAssemblies/relay_return (0.00s)
+=== RUN   TestFXPUDPSequenceSeedAllocatorIsMonotonicWithinTickAndRollback
+--- PASS: TestFXPUDPSequenceSeedAllocatorIsMonotonicWithinTickAndRollback (0.00s)
+=== RUN   TestFXPUDPSequenceSeedAllocatorConcurrentAllocationsAreUniqueAndConsecutive
+--- PASS: TestFXPUDPSequenceSeedAllocatorConcurrentAllocationsAreUniqueAndConsecutive (0.01s)
+=== RUN   TestFXPUDPSequenceSeedAllocatorObserveAdvancesNextSeed
+--- PASS: TestFXPUDPSequenceSeedAllocatorObserveAdvancesNextSeed (0.00s)
+=== RUN   TestFXPUDPSequenceSeedAllocatorSurvivesClockRollback
+--- PASS: TestFXPUDPSequenceSeedAllocatorSurvivesClockRollback (0.00s)
+=== RUN   TestFXPUDPRecreatedSenderDoesNotReuseNonce
+--- PASS: TestFXPUDPRecreatedSenderDoesNotReuseNonce (0.00s)
+=== RUN   TestFXPUDPSessionIdleAtBoundary
+--- PASS: TestFXPUDPSessionIdleAtBoundary (0.00s)
+=== RUN   TestFXPUDPSessionExpirationWaitsForDrainButBoundsStalls
+--- PASS: TestFXPUDPSessionExpirationWaitsForDrainButBoundsStalls (0.00s)
+=== RUN   TestFXPUDPSessionSweeperStopsIdempotently
+--- PASS: TestFXPUDPSessionSweeperStopsIdempotently (0.01s)
+=== RUN   TestFXPUDPQueueEnforcesPacketAndByteLimits
+--- PASS: TestFXPUDPQueueEnforcesPacketAndByteLimits (0.00s)
+=== RUN   TestFXPUDPQueueRejectsOversizedPacketWithoutDiscardingQueue
+--- PASS: TestFXPUDPQueueRejectsOversizedPacketWithoutDiscardingQueue (0.00s)
+=== RUN   TestFXPUDPQueueSharedBudgetTracksReplacementDrainAndClear
+--- PASS: TestFXPUDPQueueSharedBudgetTracksReplacementDrainAndClear (0.00s)
+=== RUN   TestFXPUDPQueueRejectedReplacementPreservesExistingPacket
+--- PASS: TestFXPUDPQueueRejectedReplacementPreservesExistingPacket (0.00s)
+=== RUN   TestFXPUDPQueueLeaseProtectsInFlightPacketUntilDone
+--- PASS: TestFXPUDPQueueLeaseProtectsInFlightPacketUntilDone (0.00s)
+=== RUN   TestFXPUDPQueueCloseRejectsConcurrentEnqueueWithoutBudgetLeak
+--- PASS: TestFXPUDPQueueCloseRejectsConcurrentEnqueueWithoutBudgetLeak (0.00s)
+=== RUN   TestFXPUDPQueuedPacketSupersededDelayBoundary
+--- PASS: TestFXPUDPQueuedPacketSupersededDelayBoundary (0.00s)
+=== RUN   TestFXPUDPBufferBudgetsKeepPerSessionReservationBounded
+--- PASS: TestFXPUDPBufferBudgetsKeepPerSessionReservationBounded (0.00s)
+=== RUN   TestV3PoolSharesAcrossRulesAndExpandsAtStreamLimit
+=== RUN   TestV3PoolSharesAcrossRulesAndExpandsAtStreamLimit/http
+=== RUN   TestV3PoolSharesAcrossRulesAndExpandsAtStreamLimit/ws
+=== RUN   TestV3PoolSharesAcrossRulesAndExpandsAtStreamLimit/tls
+--- PASS: TestV3PoolSharesAcrossRulesAndExpandsAtStreamLimit (4.89s)
+    --- PASS: TestV3PoolSharesAcrossRulesAndExpandsAtStreamLimit/http (1.71s)
+    --- PASS: TestV3PoolSharesAcrossRulesAndExpandsAtStreamLimit/ws (1.65s)
+    --- PASS: TestV3PoolSharesAcrossRulesAndExpandsAtStreamLimit/tls (1.52s)
+=== RUN   TestV3PoolDoesNotShareDifferentSecurityOrOuterOptions
+--- PASS: TestV3PoolDoesNotShareDifferentSecurityOrOuterOptions (0.00s)
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/http
+2026/12/31 06:37:29 exit endpoint setup index=0 endpoint=127.0.0.1:36405 setupMs=6
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/ws
+2026/12/31 06:37:29 exit endpoint setup index=0 endpoint=127.0.0.1:39261 setupMs=6
+=== RUN   TestV3RelayPreservesMultiplexingAndPerHopKeys/tls
+2026/12/31 06:37:29 exit endpoint setup index=0 endpoint=127.0.0.1:33219 setupMs=34
+--- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys (0.27s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/http (0.04s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/ws (0.06s)
+    --- PASS: TestV3RelayPreservesMultiplexingAndPerHopKeys/tls (0.16s)
+=== RUN   TestV3FailedHandshakeReleasesPoolReservation
+--- PASS: TestV3FailedHandshakeReleasesPoolReservation (0.00s)
+=== RUN   TestV3LogicalFramesRejectOversizeBeforeAllocation
+--- PASS: TestV3LogicalFramesRejectOversizeBeforeAllocation (0.00s)
+=== RUN   TestV3MuxRejectsUnsupportedInnerMode
+--- PASS: TestV3MuxRejectsUnsupportedInnerMode (0.00s)
+=== RUN   TestV3MultiplexCanBeDisabledWithoutChangingAuthentication
+--- PASS: TestV3MultiplexCanBeDisabledWithoutChangingAuthentication (0.01s)
+=== RUN   TestV3PoolClosedCannotDial
+--- PASS: TestV3PoolClosedCannotDial (0.00s)
+=== RUN   TestV3PoolReconnectAfterPhysicalFailure
+--- PASS: TestV3PoolReconnectAfterPhysicalFailure (0.03s)
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 06:37:29 exit endpoint unhealthy index=0 endpoint=127.0.0.1:39425 reason=dial tcp4 127.0.0.1:39425: connect: connection refused
+==================
+WARNING: DATA RACE
+Read at 0x00c00025e588 by goroutine 7740:
+  github.com/poouo/Forwardx/forwardx-fxp.TestV3FallbackToHealthyExitStillWorks.func2()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:370 +0x57
+  github.com/poouo/Forwardx/forwardx-fxp.v3TestListener.func1.1()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:44 +0x147
+
+Previous write at 0x00c00025e588 by goroutine 7735:
+  github.com/poouo/Forwardx/forwardx-fxp.TestV3FallbackToHealthyExitStillWorks()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:378 +0x2b2
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.(*T).Run.gowrap1()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x44
+
+Goroutine 7740 (running) created at:
+  github.com/poouo/Forwardx/forwardx-fxp.v3TestListener.func1()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:44 +0x184
+
+Goroutine 7735 (running) created at:
+  testing.(*T).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x8f2
+  testing.runTests.func1()
+      /tmp/fmaudit/go/src/testing/testing.go:2279 +0x85
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.runTests()
+      /tmp/fmaudit/go/src/testing/testing.go:2277 +0x96c
+  testing.(*M).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:2142 +0xeea
+  main.main()
+      _testmain.go:347 +0x164
+==================
+2026/12/31 06:37:29 exit endpoint setup index=1 endpoint=127.0.0.1:38329 setupMs=54
+    testing.go:1490: race detected during execution of test
+--- FAIL: TestV3FallbackToHealthyExitStillWorks (0.07s)
+=== RUN   TestV3PoolSkipsStaleSessions
+--- PASS: TestV3PoolSkipsStaleSessions (0.01s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 06:37:29 exit endpoint unhealthy index=0 endpoint=127.0.0.1:41285 reason=dial tcp4 127.0.0.1:41285: connect: connection refused
+==================
+WARNING: DATA RACE
+Read at 0x00c00025e108 by goroutine 7782:
+  github.com/poouo/Forwardx/forwardx-fxp.TestV3PoolReportsEndpointFailureToSelector.func2()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:460 +0x57
+  github.com/poouo/Forwardx/forwardx-fxp.v3TestListener.func1.1()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:44 +0x147
+
+Previous write at 0x00c00025e108 by goroutine 7778:
+  github.com/poouo/Forwardx/forwardx-fxp.TestV3PoolReportsEndpointFailureToSelector()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:469 +0x2c7
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.(*T).Run.gowrap1()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x44
+
+Goroutine 7782 (running) created at:
+  github.com/poouo/Forwardx/forwardx-fxp.v3TestListener.func1()
+      /workspace/Forwardmax/forwardx-fxp/v3_session_test.go:44 +0x184
+
+Goroutine 7778 (running) created at:
+  testing.(*T).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:1851 +0x8f2
+  testing.runTests.func1()
+      /tmp/fmaudit/go/src/testing/testing.go:2279 +0x85
+  testing.tRunner()
+      /tmp/fmaudit/go/src/testing/testing.go:1792 +0x225
+  testing.runTests()
+      /tmp/fmaudit/go/src/testing/testing.go:2277 +0x96c
+  testing.(*M).Run()
+      /tmp/fmaudit/go/src/testing/testing.go:2142 +0xeea
+  main.main()
+      _testmain.go:347 +0x164
+==================
+    testing.go:1490: race detected during execution of test
+--- FAIL: TestV3PoolReportsEndpointFailureToSelector (0.01s)
+=== RUN   TestV3UsesInnerRecordLayerOnEveryTransport
+=== RUN   TestV3UsesInnerRecordLayerOnEveryTransport/http
+=== RUN   TestV3UsesInnerRecordLayerOnEveryTransport/ws
+=== RUN   TestV3UsesInnerRecordLayerOnEveryTransport/tls
+--- PASS: TestV3UsesInnerRecordLayerOnEveryTransport (0.14s)
+    --- PASS: TestV3UsesInnerRecordLayerOnEveryTransport/http (0.05s)
+    --- PASS: TestV3UsesInnerRecordLayerOnEveryTransport/ws (0.02s)
+    --- PASS: TestV3UsesInnerRecordLayerOnEveryTransport/tls (0.06s)
+=== RUN   TestV3RejectsWrongTunnelKey
+=== RUN   TestV3RejectsWrongTunnelKey/http
+=== RUN   TestV3RejectsWrongTunnelKey/ws
+=== RUN   TestV3RejectsWrongTunnelKey/tls
+--- PASS: TestV3RejectsWrongTunnelKey (0.20s)
+    --- PASS: TestV3RejectsWrongTunnelKey/http (0.03s)
+    --- PASS: TestV3RejectsWrongTunnelKey/ws (0.07s)
+    --- PASS: TestV3RejectsWrongTunnelKey/tls (0.09s)
+=== RUN   TestV3TCPExitRoutesRealTarget
+=== RUN   TestV3TCPExitRoutesRealTarget/http
+=== RUN   TestV3TCPExitRoutesRealTarget/ws
+=== RUN   TestV3TCPExitRoutesRealTarget/tls
+--- PASS: TestV3TCPExitRoutesRealTarget (0.29s)
+    --- PASS: TestV3TCPExitRoutesRealTarget/http (0.06s)
+    --- PASS: TestV3TCPExitRoutesRealTarget/ws (0.10s)
+    --- PASS: TestV3TCPExitRoutesRealTarget/tls (0.13s)
+=== RUN   TestV3ConfigDoesNotSilentlyDowngrade
+--- PASS: TestV3ConfigDoesNotSilentlyDowngrade (0.00s)
+=== RUN   TestV3InvalidHTTPPathIsRejectedBeforeAuthentication
+--- PASS: TestV3InvalidHTTPPathIsRejectedBeforeAuthentication (0.00s)
+FAIL
+FAIL	github.com/poouo/Forwardx/forwardx-fxp	6.779s
+FAIL

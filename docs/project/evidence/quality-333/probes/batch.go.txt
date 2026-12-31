@@ -1,0 +1,37 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestAuditBatch(t *testing.T) {
+	resetTrafficBatchesForTest()
+	defer resetTrafficBatchesForTest()
+	var posts, other atomic.Int32
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/agent/traffic" {
+			other.Add(1)
+			w.WriteHeader(404)
+			return
+		}
+		posts.Add(1)
+		time.Sleep(25 * time.Millisecond)
+		w.WriteHeader(200)
+	})
+	s := httptest.NewServer(h)
+	defer s.Close()
+	for i := 1; i <= 24; i++ {
+		c := config{PanelURL: s.URL, Token: strings.Repeat("x", 32), RuleID: i, ListenPort: 30000 + i, Role: "entry", TunnelID: 1}
+		enqueueTraffic(c, 800000, 500)
+		enqueueTraffic(c, 800000, 500)
+	}
+	t.Logf("24 rules 48 deltas keys=%d defaultTransport=%t", len(trafficBatchSnapshot()), trafficHTTPClient.Transport == nil)
+	start := time.Now()
+	flushTrafficBatches()
+	t.Logf("traffic POST=%d other=%d elapsed=%v keys remaining=%d", posts.Load(), other.Load(), time.Since(start), len(trafficBatchSnapshot()))
+}

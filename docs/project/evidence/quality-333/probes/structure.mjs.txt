@@ -1,0 +1,43 @@
+import ts from 'typescript';
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+const base='e2bcb275308ef3075d7c8038209de66ce6eaef4d';
+const files=execFileSync('git',['ls-tree','-r','--name-only',base],{encoding:'utf8'}).trim().split('\n');
+const test=/(?:\.test\.(?:ts|tsx|mjs)|_test\.go|\.fixture\.ts)$|^scripts\/test-/;
+const known=new Set(files);
+const summary={},g=new Map(),bySize=[];
+for (const f of files){
+ const part=f.includes('/')?f.split('/')[0]:'(root)';
+ const r=summary[part]??={files:0,code:0,lines:0,tests:0};r.files++;
+ if(!/\.(?:go|ts|tsx|js|mjs|sh|py|swift|java|kt)$/.test(f))continue;
+ if(test.test(f)){r.tests++;continue}
+ const src=readFileSync(f,'utf8'),lines=src.split('\n').length-Number(src.endsWith('\n'));r.lines+=lines;r.code++;bySize.push([lines,f]);
+ if(!/^(server|shared|drizzle|client\/src)\/.+\.tsx?$/.test(f))continue;
+ const deps=new Set();
+ for(const node of ts.createSourceFile(f,src,ts.ScriptTarget.Latest).statements){
+  if(!(ts.isImportDeclaration(node)||ts.isExportDeclaration(node))||node.isTypeOnly||node.importClause?.isTypeOnly)continue;
+  const imp=node.moduleSpecifier?.text;
+  if(!imp||!/^([.]|@\/|@shared\/)/.test(imp))continue;
+  const root=imp.startsWith('.')?path.join(path.dirname(f),imp):imp.replace(/^@\//,'client/src/').replace(/^@shared\//,'shared/');
+  const file=['.ts','.tsx','/index.ts','/index.tsx',''].map(x=>root+x).find(x=>known.has(x));
+  if(file)deps.add(file);
+ }
+ g.set(f,[...deps]);
+}
+let ix=0;const ids=new Map(),low=new Map(),active=new Set(),stack=[],cycles=[];
+function visit(v){
+ ids.set(v,ix);low.set(v,ix++);stack.push(v);active.add(v);
+ for(const w of g.get(v)){
+  if(!g.has(w))continue;
+  if(!ids.has(w)){visit(w);low.set(v,Math.min(low.get(v),low.get(w)))}
+  else if(active.has(w))low.set(v,Math.min(low.get(v),ids.get(w)));
+ }
+ if(low.get(v)===ids.get(v)){
+  let w;const part=[];do{w=stack.pop();active.delete(w);part.push(w)}while(w!==v);
+  if(part.length>1)cycles.push(part.sort())
+ }
+}
+for(const f of g.keys())if(!ids.has(f))visit(f);
+const reciprocal=[...g].flatMap(([x,ds])=>ds.filter(y=>x<y&&g.get(y)?.includes(x)).map(y=>[x,y]));
+console.log(JSON.stringify({base,tracked:files.length,summary,largest:bySize.sort(([a],[b])=>b-a).slice(0,18),tsNodes:g.size,tsEdges:[...g.values()].reduce((n,s)=>n+s.length,0),cycles:cycles.sort((a,b)=>b.length-a.length),reciprocal},null,2));

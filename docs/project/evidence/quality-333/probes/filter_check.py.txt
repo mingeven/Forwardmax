@@ -1,0 +1,15 @@
+# Read two filters as data. Do not run installer, iptables, nft or a command shell.
+from pathlib import Path
+import subprocess
+fixture = """-A PREROUTING -d 192.0.2.10/32 -p tcp -m tcp --dport 30001 -j DNAT --to-destination 192.0.2.50:80
+-A PREROUTING -d 192.0.2.11/32 -p tcp -m tcp --dport 30001 -m comment --comment fwx-port-rule-7-30001 -j DNAT --to-destination 192.0.2.60:80
+-A PREROUTING -d 192.0.2.12/32 -p tcp -m tcp --dport 30002 -j DNAT --to-destination 192.0.2.70:80
+"""
+expected = r'/^-A PREROUTING / && / -p tcp / && /--dport 30001( |$)/ && / -j DNAT / && !/fwx-port-rule-/ {sub(/^-A/, "-D"); print}'
+for path in ['agent/main.go','server/agentActionCommands.ts']:
+    line,expr=next((n,l.split("awk '",1)[1].split("'",1)[0]) for n,l in enumerate(Path(path).read_text().splitlines(),1) if "awk '/^-A PREROUTING /" in l and '!/fwx-port-rule-/' in l)
+    expr=expr.replace('${proto}','tcp').replace('${port}','30001').replace('%s','tcp',1).replace('%s','30001',1)
+    if expr!=expected:
+        raise ValueError('Filter changed. Review manually.')
+    result=subprocess.run(['awk',expected],input=fixture,text=True,check=True,capture_output=True)
+    print(path,line, 'unmanaged address selected:', '192.0.2.10/32' in result.stdout,'marked selected:', '192.0.2.11/32' in result.stdout,'other port selected:', '192.0.2.12/32' in result.stdout)

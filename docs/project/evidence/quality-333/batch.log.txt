@@ -1,0 +1,6 @@
+=== RUN   TestAuditBatch
+    phase1_batch_test.go:33: 24 rules 48 deltas keys=24 defaultTransport=true
+    phase1_batch_test.go:36: traffic POST=24 other=1 elapsed=624.818089ms keys remaining=0
+--- PASS: TestAuditBatch (0.63s)
+PASS
+ok  	github.com/poouo/Forwardx/forwardx-fxp	0.640s

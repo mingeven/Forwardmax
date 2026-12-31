@@ -1,0 +1,9 @@
+=== RUN   TestV3FallbackToHealthyExitStillWorks
+2026/12/31 06:39:20 exit endpoint unhealthy index=0 endpoint=127.0.0.1:36655 reason=dial tcp4 127.0.0.1:36655: connect: connection refused
+2026/12/31 06:39:20 exit endpoint setup index=1 endpoint=127.0.0.1:46235 setupMs=4
+--- PASS: TestV3FallbackToHealthyExitStillWorks (0.01s)
+=== RUN   TestV3PoolReportsEndpointFailureToSelector
+2026/12/31 06:39:20 exit endpoint unhealthy index=0 endpoint=127.0.0.1:39717 reason=dial tcp4 127.0.0.1:39717: connect: connection refused
+--- PASS: TestV3PoolReportsEndpointFailureToSelector (0.00s)
+PASS
+ok  	github.com/poouo/Forwardx/forwardx-fxp	0.021s

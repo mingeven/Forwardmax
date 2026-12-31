@@ -1,0 +1,406 @@
+TAP version 13
+# Subtest: Agent auth proof matches the Go fixed vector
+ok 1 - Agent auth proof matches the Go fixed vector
+  ---
+  duration_ms: 3.793046
+  type: 'test'
+  ...
+# Subtest: Agent challenge auth proof matches the Go fixed vector
+ok 2 - Agent challenge auth proof matches the Go fixed vector
+  ---
+  duration_ms: 0.284779
+  type: 'test'
+  ...
+# Subtest: Agent challenges use panel monotonic lifetime and reject tampering
+ok 3 - Agent challenges use panel monotonic lifetime and reject tampering
+  ---
+  duration_ms: 4.119583
+  type: 'test'
+  ...
+# Subtest: challenge auth is body-bound, tamper-resistant, and single-use
+ok 4 - challenge auth is body-bound, tamper-resistant, and single-use
+  ---
+  duration_ms: 7.27949
+  type: 'test'
+  ...
+# Subtest: challenge-v2 accepts a 302-second-old envelope without skipping MAC verification
+ok 5 - challenge-v2 accepts a 302-second-old envelope without skipping MAC verification
+  ---
+  duration_ms: 7.79607
+  type: 'test'
+  ...
+# Subtest: legacy v1 auth uses the calibrated protocol clock and still rejects truly expired proofs
+ok 6 - legacy v1 auth uses the calibrated protocol clock and still rejects truly expired proofs
+  ---
+  duration_ms: 57.948083
+  type: 'test'
+  ...
+# Subtest: signed auth selects one token before decrypting a large envelope
+ok 7 - signed auth selects one token before decrypting a large envelope
+  ---
+  duration_ms: 20.874797
+  type: 'test'
+  ...
+# Subtest: replay protection cleanup is amortized under sustained Agent reports
+ok 8 - replay protection cleanup is amortized under sustained Agent reports
+  ---
+  duration_ms: 61.304664
+  type: 'test'
+  ...
+# Subtest: replay entries cover the complete symmetric timestamp window
+ok 9 - replay entries cover the complete symmetric timestamp window
+  ---
+  duration_ms: 0.56033
+  type: 'test'
+  ...
+# Subtest: upgrading an online Agent reconciles existing rate Guards and carries their configuration over SSE
+ok 10 - upgrading an online Agent reconciles existing rate Guards and carries their configuration over SSE
+  ---
+  duration_ms: 6010.91388
+  type: 'test'
+  ...
+# Subtest: Mimic install choice prompts only when needed and reaches the child installer
+ok 11 - Mimic install choice prompts only when needed and reaches the child installer
+  ---
+  duration_ms: 104.143402
+  type: 'test'
+  ...
+# Subtest: repeated installation and upgrades preserve the registered identity
+ok 12 - repeated installation and upgrades preserve the registered identity
+  ---
+  duration_ms: 8.764785
+  type: 'test'
+  ...
+# Subtest: install and upgrade check forwarding without writing host-wide settings
+ok 13 - install and upgrade check forwarding without writing host-wide settings
+  ---
+  duration_ms: 7.694261
+  type: 'test'
+  ...
+# Subtest: APT installs missing required packages using IPv4 without upgrading existing packages
+ok 14 - APT installs missing required packages using IPv4 without upgrading existing packages
+  ---
+  duration_ms: 51.143143
+  type: 'test'
+  ...
+# Subtest: Agent uninstall removes pre-DNAT limit hooks with full selectors before deleting counter chains
+ok 15 - Agent uninstall removes pre-DNAT limit hooks with full selectors before deleting counter chains
+  ---
+  duration_ms: 4.101579
+  type: 'test'
+  ...
+# Subtest: panel GitHub accelerator settings reach the Mimic installer
+ok 16 - panel GitHub accelerator settings reach the Mimic installer
+  ---
+  duration_ms: 6.377914
+  type: 'test'
+  ...
+# Subtest: GitHub entry script preserves panel defaults unless explicitly overridden
+ok 17 - GitHub entry script preserves panel defaults unless explicitly overridden
+  ---
+  duration_ms: 0.461303
+  type: 'test'
+  ...
+# Subtest: Mimic installer applies the configured accelerator to upstream downloads
+ok 18 - Mimic installer applies the configured accelerator to upstream downloads
+  ---
+  duration_ms: 0.419385
+  type: 'test'
+  ...
+# Subtest: Agent services avoid duplicate logs and disable core dumps
+ok 19 - Agent services avoid duplicate logs and disable core dumps
+  ---
+  duration_ms: 6.179894
+  type: 'test'
+  ...
+# Subtest: Agent installer uses one service-start function for all supported init systems
+ok 20 - Agent installer uses one service-start function for all supported init systems
+  ---
+  duration_ms: 8.120842
+  type: 'test'
+  ...
+# Subtest: Agent install and upgrade do not install or modify host time synchronization
+ok 21 - Agent install and upgrade do not install or modify host time synchronization
+  ---
+  duration_ms: 7.158619
+  type: 'test'
+  ...
+# Subtest: Agent upgrade atomically normalizes config before replacing and restarting the service
+ok 22 - Agent upgrade atomically normalizes config before replacing and restarting the service
+  ---
+  duration_ms: 7.783094
+  type: 'test'
+  ...
+# Subtest: failed GOST runtime upgrade leaves the installed Agent and FXP in place
+ok 23 - failed GOST runtime upgrade leaves the installed Agent and FXP in place
+  ---
+  duration_ms: 52.801684
+  type: 'test'
+  ...
+# Subtest: Agent binary downloads fail when the downloaded file cannot be installed
+ok 24 - Agent binary downloads fail when the downloaded file cannot be installed
+  ---
+  duration_ms: 2.050566
+  type: 'test'
+  ...
+# Subtest: iperf3 is optional and cannot abort Agent installation
+ok 25 - iperf3 is optional and cannot abort Agent installation
+  ---
+  duration_ms: 2.649086
+  type: 'test'
+  ...
+# Subtest: Agent upgrade config normalization preserves unknown fields and applies migration state
+ok 26 - Agent upgrade config normalization preserves unknown fields and applies migration state
+  ---
+  duration_ms: 2.299633
+  type: 'test'
+  ...
+# Subtest: agent install and upgrade cannot succeed without the panel's pinned FXP
+ok 27 - agent install and upgrade cannot succeed without the panel's pinned FXP
+  ---
+  duration_ms: 1.825248
+  type: 'test'
+  ...
+# Subtest: gost runtime upgrades validate a same-directory candidate before replacement
+ok 28 - gost runtime upgrades validate a same-directory candidate before replacement
+  ---
+  duration_ms: 4.753925
+  type: 'test'
+  ...
+# Subtest: realm installer validates a staged candidate before replacing the existing binary
+ok 29 - realm installer validates a staged candidate before replacing the existing binary
+  ---
+  duration_ms: 2.292894
+  type: 'test'
+  ...
+# Subtest: realm installer pins the compatible default and preserves an explicit override
+ok 30 - realm installer pins the compatible default and preserves an explicit override
+  ---
+  duration_ms: 6.475264
+  type: 'test'
+  ...
+# Subtest: GitHub Agent entry script forwards the Realm version override
+ok 31 - GitHub Agent entry script forwards the Realm version override
+  ---
+  duration_ms: 0.490386
+  type: 'test'
+  ...
+# Subtest: nginx installer validates a staged candidate and preserves the existing runtime on failure
+ok 32 - nginx installer validates a staged candidate and preserves the existing runtime on failure
+  ---
+  duration_ms: 2.718123
+  type: 'test'
+  ...
+# Subtest: Agent installation leaves optional Nginx to explicit tools installation
+ok 33 - Agent installation leaves optional Nginx to explicit tools installation
+  ---
+  duration_ms: 1.543863
+  type: 'test'
+  ...
+# Subtest: Managed systemd units receive bounded logging defaults idempotently
+ok 34 - Managed systemd units receive bounded logging defaults idempotently
+  ---
+  duration_ms: 2.44703
+  type: 'test'
+  ...
+# Subtest: Mimic installer provisions the NIC offload management dependency
+ok 35 - Mimic installer provisions the NIC offload management dependency
+  ---
+  duration_ms: 0.253701
+  type: 'test'
+  ...
+# Subtest: Mimic installer uses codename-prefixed release assets
+ok 36 - Mimic installer uses codename-prefixed release assets
+  ---
+  duration_ms: 0.478911
+  type: 'test'
+  ...
+# Subtest: Mimic source fallback installs a privileged service with stale-hook cleanup
+ok 37 - Mimic source fallback installs a privileged service with stale-hook cleanup
+  ---
+  duration_ms: 0.454506
+  type: 'test'
+  ...
+# Subtest: Agent release always builds the published FXP assets from Go
+ok 38 - Agent release always builds the published FXP assets from Go
+  ---
+  duration_ms: 0.289201
+  type: 'test'
+  ...
+# Subtest: an invalid panel asset digest preserves the installed Agent file
+ok 39 - an invalid panel asset digest preserves the installed Agent file
+  ---
+  duration_ms: 81.279086
+  type: 'test'
+  ...
+# Subtest: Agent upgrade rollback restores previous files and verifies service startup
+ok 40 - Agent upgrade rollback restores previous files and verifies service startup
+  ---
+  duration_ms: 75.116235
+  type: 'test'
+  ...
+# Subtest: generated SysV service uses its own arguments and starts, reports and stops the Agent
+ok 41 - generated SysV service uses its own arguments and starts, reports and stops the Agent
+  ---
+  duration_ms: 128.028972
+  type: 'test'
+  ...
+# Subtest: SQLite Agent traffic route is atomic, idempotent, and follows the current tunnel topology
+ok 42 - SQLite Agent traffic route is atomic, idempotent, and follows the current tunnel topology
+  ---
+  duration_ms: 6456.531875
+  type: 'test'
+  ...
+# Subtest: uses the saved template identity for managed forward-chain children
+ok 43 - uses the saved template identity for managed forward-chain children
+  ---
+  duration_ms: 2.62954
+  type: 'test'
+  ...
+# Subtest: does not expose an internal child name when its template is unavailable
+ok 44 - does not expose an internal child name when its template is unavailable
+  ---
+  duration_ms: 0.288685
+  type: 'test'
+  ...
+# Subtest: monitoring gzip preserves samples and bounds compressed and expanded input
+ok 45 - monitoring gzip preserves samples and bounds compressed and expanded input
+  ---
+  duration_ms: 49.788152
+  type: 'test'
+  ...
+# Subtest: manual self-tests outlive the Agent runtime readiness budget
+ok 46 - manual self-tests outlive the Agent runtime readiness budget
+  ---
+  duration_ms: 3.340741
+  type: 'test'
+  ...
+# Subtest: only runtime-dependent self-tests receive the extended timeout
+ok 47 - only runtime-dependent self-tests receive the extended timeout
+  ---
+  duration_ms: 0.283097
+  type: 'test'
+  ...
+# Subtest: self-test timeout sweeps stay idle until work is created or claimed
+ok 48 - self-test timeout sweeps stay idle until work is created or claimed
+  ---
+  duration_ms: 0.318523
+  type: 'test'
+  ...
+# Subtest: self-test timeout sweeps support an explicit restart recovery window
+ok 49 - self-test timeout sweeps support an explicit restart recovery window
+  ---
+  duration_ms: 0.220755
+  type: 'test'
+  ...
+# Subtest: self-test timeout sweep timers exist only during active windows
+ok 50 - self-test timeout sweep timers exist only during active windows
+  ---
+  duration_ms: 1.108858
+  type: 'test'
+  ...
+# Subtest: self-test sweeps retain scheduler context across request-triggered activation and reactivation
+ok 51 - self-test sweeps retain scheduler context across request-triggered activation and reactivation
+  ---
+  duration_ms: 5.149927
+  type: 'test'
+  ...
+# Subtest: scheduled tasks skip overlapping ticks and resume after completion
+ok 52 - scheduled tasks skip overlapping ticks and resume after completion
+  ---
+  duration_ms: 0.808596
+  type: 'test'
+  ...
+# Subtest: scheduled tasks release their guard after errors
+ok 53 - scheduled tasks release their guard after errors
+  ---
+  duration_ms: 0.508942
+  type: 'test'
+  ...
+# Subtest: shared capacity requires conservative limits and protects reserve, trend and full duplex ceilings
+ok 54 - shared capacity requires conservative limits and protects reserve, trend and full duplex ceilings
+  ---
+  duration_ms: 5.015998
+  type: 'test'
+  ...
+# Subtest: concurrent decisions cannot oversubscribe or partially debit shared boundaries
+ok 55 - concurrent decisions cannot oversubscribe or partially debit shared boundaries
+  ---
+  duration_ms: 1.390147
+  type: 'test'
+  ...
+# Subtest: replay respects shared bandwidth, rule pins and preserves current sessions
+ok 56 - replay respects shared bandwidth, rule pins and preserves current sessions
+  ---
+  duration_ms: 6.177968
+  type: 'test'
+  ...
+# Subtest: exit execution defaults off and rejects overlapping rule and endpoint ownership
+ok 57 - exit execution defaults off and rejects overlapping rule and endpoint ownership
+  ---
+  duration_ms: 9.244902
+  type: 'test'
+  ...
+# Subtest: isolated partitions cannot assign the same shared headroom to competing entries
+ok 58 - isolated partitions cannot assign the same shared headroom to competing entries
+  ---
+  duration_ms: 0.540223
+  type: 'test'
+  ...
+# Subtest: resilience stays optional and limits local autonomy and probe timing
+ok 59 - resilience stays optional and limits local autonomy and probe timing
+  ---
+  duration_ms: 6.224455
+  type: 'test'
+  ...
+# Subtest: production requires explicit authorization and uses only the approved TLS Agent profile
+ok 60 - production requires explicit authorization and uses only the approved TLS Agent profile
+  ---
+  duration_ms: 38.054053
+  type: 'test'
+  ...
+# Subtest: scores real zero, marks stale and unsupported values, and keeps admission independent
+ok 61 - scores real zero, marks stale and unsupported values, and keeps admission independent
+  ---
+  duration_ms: 6.417562
+  type: 'test'
+  ...
+# Subtest: enforces explicit group membership, IPv4 and shadow/off only
+ok 62 - enforces explicit group membership, IPv4 and shadow/off only
+  ---
+  duration_ms: 12.954989
+  type: 'test'
+  ...
+# Subtest: an explicit TCP recommendation for a dual-protocol rule leaves UDP unsupported
+ok 63 - an explicit TCP recommendation for a dual-protocol rule leaves UDP unsupported
+  ---
+  duration_ms: 1.239472
+  type: 'test'
+  ...
+# Subtest: path ranking excludes inadmissible candidates and honours primary and priority
+ok 64 - path ranking excludes inadmissible candidates and honours primary and priority
+  ---
+  duration_ms: 0.465317
+  type: 'test'
+  ...
+# Subtest: counts distinct samples, damps scores, and immediately excludes failed preferred paths
+ok 65 - counts distinct samples, damps scores, and immediately excludes failed preferred paths
+  ---
+  duration_ms: 7.073545
+  type: 'test'
+  ...
+# Subtest: batched quota accounting is narrow, atomic and bounded across users
+ok 66 - batched quota accounting is narrow, atomic and bounded across users
+  ---
+  duration_ms: 3570.210785
+  type: 'test'
+  ...
+1..66
+# tests 66
+# suites 0
+# pass 66
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 18319.971306

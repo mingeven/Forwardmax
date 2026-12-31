@@ -1,0 +1,39 @@
+package main
+
+import (
+	"net"
+	"runtime"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestAuditTargets(t *testing.T) {
+	ln, e := net.Listen("tcp4", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	pair := []failoverTarget{{TargetIP: "127.0.0.1", TargetPort: port}, {TargetIP: "127.0.0.1", TargetPort: port}}
+	p := &failoverProxy{spec: failoverSpec{Targets: pair}}
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for n := 0; n < 200; n++ {
+			// Same locked spec replacement used by startFailoverProxyLocked. No persistence.
+			p.mu.Lock()
+			p.spec = failoverSpec{Targets: append([]failoverTarget(nil), pair...)}
+			p.mu.Unlock()
+			runtime.Gosched()
+			time.Sleep(time.Microsecond)
+		}
+	}()
+	for n := 0; n < 5; n++ {
+		c, b := net.Pipe()
+		p.handleConn(c)
+		b.Close()
+	}
+	wg.Wait()
+}
