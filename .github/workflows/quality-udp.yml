@@ -43,7 +43,8 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/probe"
           status=0
-          sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=1G -p MemorySwapMax=0             env D="$out" ENGINES="$ENGINE" QA_PRIMARY=1 GOMAXPROCS=2 bash -euc '
+          sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=1G -p MemorySwapMax=0 \
+            env D="$out" ENGINES="$ENGINE" QA_PRIMARY=1 GOMAXPROCS=2 bash -euc '
               g=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
               grep -qx "200000 100000" "$g/cpu.max"
               grep -qx 1073741824 "$g/memory.max"
@@ -65,6 +66,10 @@ jobs:
         run: sed -n '10,18p' "$RUNNER_TEMP/probe/chunks"
       - if: always()
         run: sed -n '19,27p' "$RUNNER_TEMP/probe/chunks"
+      - if: always()
+        run: sed -n '28,36p' "$RUNNER_TEMP/probe/chunks"
+      - if: always()
+        run: sed -n '37,45p' "$RUNNER_TEMP/probe/chunks"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

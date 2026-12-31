@@ -9,7 +9,8 @@ for profile in ${PROFILES:-sparse steady upload burst hold-default hold-large}; 
   status=0
   QA_ENGINE=$engine QA_PROFILE=$profile unshare -Urn bash -ec '
     ip link set lo up
-    cat /sys/fs/cgroup/{cpu.max,memory.max,memory.swap.max}
+    group=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+    cat "$group"/{cpu.max,memory.max,memory.swap.max}
     exec "$D/agent.test" -test.v -test.timeout 15s -test.run "^TestPath3$"
   ' >"$file.log" 2>&1 || status=$?
   echo "$engine $profile $status" | tee -a "$out/status"
