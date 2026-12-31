@@ -85,24 +85,6 @@ function iptablesDnatTarget(targetIp: unknown, targetPort: unknown) {
   return isIpv6Address(host) ? `[${host}]:${Number(targetPort) || 0}` : `${host}:${Number(targetPort) || 0}`;
 }
 
-function iptablesDeleteDnatRulesForPort(binary: IptablesBinary, port: number, protocol?: string) {
-  const protos = forwardRuleProtocols(protocol, "both");
-  const body = protos
-    .map((proto) => {
-      const awk = `awk '/^-A PREROUTING / && / -p ${proto} / && /--dport ${port}( |$)/ && / -j DNAT / && !/fwx-port-rule-/ {sub(/^-A/, "-D"); print}'`;
-      return `while rule=$(${binary} -t nat -S PREROUTING 2>/dev/null | ${awk} | head -n 1) && [ -n "$rule" ]; do ${binary} -t nat $rule 2>/dev/null || break; done`;
-    })
-    .join("; ");
-  if (binary === "ip6tables") {
-    return `if command -v ip6tables >/dev/null 2>&1; then ${body}; fi; true`;
-  }
-  return ignoreShellFailure(body);
-}
-
-function buildIptablesForwardPortCleanupCmds(port: number, protocol?: string) {
-  return iptablesBinaries.map((binary) => iptablesDeleteDnatRulesForPort(binary, port, protocol));
-}
-
 function nftAddressFamily(targetIp: unknown) {
   return isIpv6Address(targetIp) ? "ip6" : "ip";
 }
@@ -236,50 +218,11 @@ function buildNftIpv6RoutefixCmds(family: string): string[] {
   ];
 }
 
-function buildNftPortCleanupCmds(port: number, protocol?: string): string[] {
-  if (!Number(port)) return [];
-  const protos = forwardRuleProtocols(protocol, "both");
-  return protos.map((proto) => {
-    const awk = `awk -v proto='${proto}' -v port='${port}' '$0 ~ (proto " dport " port "([[:space:]]|$)") && index($0, " dnat ") && !/fwx-rule-[0-9]+:[0-9]+:dnat/ {print $NF}'`;
-    return `if nft list chain inet ${nftTable} prerouting >/dev/null 2>&1; then for h in $(nft -a list chain inet ${nftTable} prerouting 2>/dev/null | ${awk}); do nft delete rule inet ${nftTable} prerouting handle "$h" 2>/dev/null; true; done; fi; true`;
-  });
-}
-
 function buildConntrackCleanupCmds(port: number, protocol?: string): string[] {
   if (!Number(port)) return [];
   return forwardRuleProtocols(protocol, "both").map((proto) =>
     `command -v conntrack >/dev/null 2>&1 && conntrack -D -p ${proto} --dport ${port} 2>/dev/null || true`
   );
-}
-
-function buildNftForwardTargetCleanupCmds(rule: any): string[] {
-  const targetIp = cleanAddress(rule.targetIp);
-  const targetPort = Number(rule.targetPort) || 0;
-  if (!targetIp || targetPort <= 0) return [];
-  const protos = forwardRuleProtocols(rule.protocol);
-  const family = nftAddressFamily(targetIp);
-  const cmds: string[] = [];
-  for (const proto of protos) {
-    const deleteBy = (direction: "daddr" | "saddr", portField: "dport" | "sport") => {
-      const awk = `awk -v family='${family}' -v addr=${shellQuote(targetIp)} -v proto='${proto}' -v port='${targetPort}' 'index($0, " comment ") == 0 && index($0, family " ${direction} " addr) && index($0, proto " ${portField} " port) {print $NF}'`;
-      return `if nft list chain inet ${nftTable} forward >/dev/null 2>&1; then for h in $(nft -a list chain inet ${nftTable} forward 2>/dev/null | ${awk}); do nft delete rule inet ${nftTable} forward handle "$h" 2>/dev/null; true; done; fi; true`;
-    };
-    cmds.push(deleteBy("daddr", "dport"));
-    cmds.push(deleteBy("saddr", "sport"));
-  }
-  return cmds;
-}
-
-function buildNftPostroutingTargetCleanupCmds(rule: any): string[] {
-  const targetIp = cleanAddress(rule.targetIp);
-  const targetPort = Number(rule.targetPort) || 0;
-  if (!targetIp || targetPort <= 0) return [];
-  const protos = forwardRuleProtocols(rule.protocol);
-  const family = nftAddressFamily(targetIp);
-  return protos.map((proto) => {
-    const awk = `awk -v family='${family}' -v addr=${shellQuote(targetIp)} -v proto='${proto}' -v port='${targetPort}' 'index($0, " comment ") == 0 && index($0, family " daddr " addr) && $0 ~ (proto " dport " port "([[:space:]]|$)") && index($0, " masquerade") {print $NF}'`;
-    return `if nft list chain inet ${nftTable} postrouting >/dev/null 2>&1; then for h in $(nft -a list chain inet ${nftTable} postrouting 2>/dev/null | ${awk}); do nft delete rule inet ${nftTable} postrouting handle "$h" 2>/dev/null; true; done; fi; true`;
-  });
 }
 
 function nftDeleteCommentedRulesCmd(chain: string, comment: string) {
@@ -380,6 +323,7 @@ function buildManagedIptablesForwardCmds(rule: any): string[] {
 }
 
 export function buildNftCleanupCmds(rule: any, options: { removeStateFiles?: boolean; cleanupConntrack?: boolean } = {}): string[] {
+  cleanAddress(rule.targetIp);
   const ruleId = Number(rule.id) || 0;
   const comment = nftComment(rule);
   if (isManagedIPv4PortRule(rule)) {
@@ -387,20 +331,14 @@ export function buildNftCleanupCmds(rule: any, options: { removeStateFiles?: boo
     if (ruleId < 1 || !Number.isSafeInteger(ruleId) || !Number.isInteger(port) || port < 1 || port > 65535) return [];
     return [`if command -v nft >/dev/null 2>&1 && nft list table inet ${nftTable} >/dev/null 2>&1; then { ${managedNftDeletes(ruleId, port)}; } | nft -f -; fi`];
   }
-  const cmds = [
-    ...buildNftPortCleanupCmds(Number(rule.sourcePort), rule.protocol),
-    ...buildNftForwardTargetCleanupCmds(rule),
-    ...buildNftPostroutingTargetCleanupCmds(rule),
+  const cmds = Number.isSafeInteger(ruleId) && ruleId > 0 ? [
     nftDeleteCommentedRulesCmd("prerouting", comment),
     nftDeleteCommentedRulesCmd("postrouting", comment),
     nftDeleteCommentedRulesCmd("forward", comment),
     nftDeleteCommentedRulesCmd(nftTrafficPreroutingChain, comment),
     nftDeleteCommentedRulesCmd(nftTrafficPostroutingChain, comment),
     nftDeleteCommentedRulesCmd(nftTrafficForwardChain, comment),
-  ];
-  // Tunnel/orphan snapshots can legitimately omit a rule ID. Never target a
-  // synthetic in_0/out_0 chain in that case; comment/port cleanup above is
-  // still sufficient for the kernel rules associated with the port.
+  ] : [];
   if (ruleId > 0) {
     cmds.push(
       nftOptional(`nft flush chain inet ${nftTable} ${nftChain("in", ruleId)}`),
@@ -452,6 +390,7 @@ export function buildNftForwardCmds(rule: any): string[] {
   const ruleId = Number(rule.id) || 0;
   const comment = nftComment(rule);
   const targetIp = cleanAddress(rule.targetIp);
+  if (!Number.isSafeInteger(ruleId) || ruleId < 1) throw new Error("nftables 转发需要有效的规则编号");
   const family = nftAddressFamily(targetIp);
   const dnatTarget = family === "ip6" ? `[${targetIp}]:${rule.targetPort}` : `${targetIp}:${rule.targetPort}`;
   const cmds = [
@@ -492,7 +431,7 @@ export function buildNftForwardCmds(rule: any): string[] {
     ));
     // NAT hooks only see a connection's first packet. Count every upload in
     // the forward hook, scoped to its original listener after DNAT.
-    cmds.push(`nft add rule inet ${nftTable} prerouting meta l4proto ${proto} ${proto} dport ${rule.sourcePort} dnat ${family} to ${dnatTarget} comment ${nftCommentLiteral(comment)} || nft add rule inet ${nftTable} prerouting meta l4proto ${proto} ${proto} dport ${rule.sourcePort} dnat ${family} to ${dnatTarget}`);
+    cmds.push(`nft add rule inet ${nftTable} prerouting meta l4proto ${proto} ${proto} dport ${rule.sourcePort} dnat ${family} to ${dnatTarget} comment ${nftCommentLiteral(comment)}`);
     cmds.push(inCounterRule);
     cmds.push(nftCounterRuleWithFallback(
       `nft add rule inet ${nftTable} forward meta l4proto ${proto} ${family} saddr ${targetIp} ${proto} sport ${rule.targetPort} ${originalPortMatch} ct state established,related counter accept comment ${nftCommentLiteral(outComment)}`,
@@ -506,7 +445,7 @@ export function buildNftForwardCmds(rule: any): string[] {
   return cmds;
 }
 
-export function buildManagedPortCleanupCmds(port: number, protocol?: string, rule?: { ipv4Only?: unknown }): string[] {
+export function buildManagedPortCleanupCmds(port: number, protocol?: string, _rule?: { ipv4Only?: unknown }): string[] {
   const normalizedProtocol = normalizeForwardRuleProtocol(protocol, "both");
   const protocols = forwardRuleProtocols(protocol, "both");
   const legacyServiceCleanup = normalizedProtocol === "both"
@@ -517,10 +456,6 @@ export function buildManagedPortCleanupCmds(port: number, protocol?: string, rul
       ]
     : [];
   return [
-    ...(rule && isManagedIPv4PortRule(rule) ? [] : [
-      ...buildIptablesForwardPortCleanupCmds(port, protocol),
-      ...buildNftPortCleanupCmds(port, protocol),
-    ]),
     ...legacyServiceCleanup,
     ...protocols.map((proto) => removeManagedServiceCmd(`forwardx-socat-${proto}-${port}`)),
     removeManagedServiceCmd(`forwardx-realm-${normalizedProtocol}-${port}`),
@@ -531,18 +466,9 @@ export function buildManagedPortCleanupCmds(port: number, protocol?: string, rul
 }
 
 export function buildIptablesForwardCleanupCmds(rule: any): string[] {
-  if (isManagedIPv4PortRule(rule)) return buildManagedIptablesCleanupCmds(Number(rule.id), Number(rule.sourcePort));
-  const targetIp = cleanAddress(rule.targetIp);
-  const binary = iptablesBinaryForTarget(targetIp);
-  const protos = forwardRuleProtocols(rule.protocol);
-  const cmds: string[] = buildIptablesForwardPortCleanupCmds(Number(rule.sourcePort), rule.protocol);
-  for (const proto of protos) {
-    cmds.push(iptablesDelete(binary, "nat", `PREROUTING -p ${proto} --dport ${rule.sourcePort} -j DNAT --to-destination ${iptablesDnatTarget(targetIp, rule.targetPort)}`));
-    cmds.push(iptablesDelete(binary, "nat", `POSTROUTING -p ${proto} -d ${targetIp} --dport ${rule.targetPort} -j MASQUERADE`));
-    cmds.push(iptablesDelete(binary, null, `FORWARD -p ${proto} -d ${targetIp} --dport ${rule.targetPort} -j ACCEPT`));
-    cmds.push(iptablesDelete(binary, null, `FORWARD -p ${proto} -s ${targetIp} --sport ${rule.targetPort} ${proto === "tcp" ? "-m state --state ESTABLISHED,RELATED " : ""}-j ACCEPT`));
-  }
-  return cmds;
+  cleanAddress(rule.targetIp);
+  // A target or listener match alone cannot establish ownership on shared hosts.
+  return buildManagedIptablesCleanupCmds(Number(rule.id), Number(rule.sourcePort));
 }
 
 export function buildIptablesForwardCmds(rule: any): string[] {
@@ -550,17 +476,18 @@ export function buildIptablesForwardCmds(rule: any): string[] {
   const targetIp = cleanAddress(rule.targetIp);
   const binary = iptablesBinaryForTarget(targetIp);
   const protos = forwardRuleProtocols(rule.protocol);
+  const cleanup = buildIptablesForwardCleanupCmds(rule);
+  if (!cleanup.length || binary !== "iptables") throw new Error("iptables 转发需要有效的规则编号、端口及 IPv4 目标");
+  const label = `-m comment --comment fwx-port-rule-${Number(rule.id)}-${Number(rule.sourcePort)}`;
   const cmds = [
-    binary === "ip6tables"
-      ? `sysctl -w net.ipv6.conf.all.forwarding=1 >/dev/null`
-      : `sysctl -w net.ipv4.ip_forward=1 >/dev/null`,
-    ...buildIptablesForwardCleanupCmds(rule),
+    "sysctl -w net.ipv4.ip_forward=1 >/dev/null",
+    ...cleanup,
   ];
   for (const proto of protos) {
-    cmds.push(iptablesEnsure(binary, "nat", `PREROUTING -p ${proto} --dport ${rule.sourcePort} -j DNAT --to-destination ${iptablesDnatTarget(targetIp, rule.targetPort)}`));
-    cmds.push(iptablesEnsure(binary, "nat", `POSTROUTING -p ${proto} -d ${targetIp} --dport ${rule.targetPort} -j MASQUERADE`));
-    cmds.push(iptablesEnsure(binary, null, `FORWARD -p ${proto} -d ${targetIp} --dport ${rule.targetPort} -j ACCEPT`));
-    cmds.push(iptablesEnsure(binary, null, `FORWARD -p ${proto} -s ${targetIp} --sport ${rule.targetPort} ${proto === "tcp" ? "-m state --state ESTABLISHED,RELATED " : ""}-j ACCEPT`));
+    cmds.push(iptablesEnsure(binary, "nat", `PREROUTING -p ${proto} --dport ${rule.sourcePort} ${label} -j DNAT --to-destination ${iptablesDnatTarget(targetIp, rule.targetPort)}`));
+    cmds.push(iptablesEnsure(binary, "nat", `POSTROUTING -p ${proto} -d ${targetIp} --dport ${rule.targetPort} ${label} -j MASQUERADE`));
+    cmds.push(iptablesEnsure(binary, null, `FORWARD -p ${proto} -d ${targetIp} --dport ${rule.targetPort} ${label} -j ACCEPT`));
+    cmds.push(iptablesEnsure(binary, null, `FORWARD -p ${proto} -s ${targetIp} --sport ${rule.targetPort} ${proto === "tcp" ? "-m state --state ESTABLISHED,RELATED " : ""}${label} -j ACCEPT`));
   }
   return cmds;
 }

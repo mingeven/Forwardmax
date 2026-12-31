@@ -25,7 +25,8 @@ test("shell command builders reject unsafe targets even outside rule-schema path
   for (const targetIp of ["203.0.113.10", "2001:db8::1", "::1", "[2001:db8::1]", "target.example", "some_host.example"]) {
     const rule = { id: 42, sourcePort: 22022, targetIp, targetPort: 443, protocol: "both" };
     assert.ok(buildNftCleanupCmds(rule).length);
-    assert.ok(buildIptablesForwardCmds(rule).length);
+    if (targetIp.includes(":")) assert.throws(() => buildIptablesForwardCmds(rule), /IPv4/);
+    else assert.ok(buildIptablesForwardCmds(rule).length);
   }
 });
 
@@ -165,9 +166,8 @@ test("kernel transition cleanup removes both nftables and iptables state", () =>
     protocol: "both",
   }).join("\n");
 
-  // A process-backed replacement must clean a previous kernel backend even
-  // when the Agent's per-port owner marker is missing or stale.
-  assert.match(commands, /iptables -t nat -S PREROUTING/);
+  assert.match(commands, /marker='fwx-port-rule-42-22022'/);
+  assert.doesNotMatch(commands, /-S PREROUTING|--to-destination|index\(\$0, " comment ".*== 0/);
   assert.match(commands, /nft list table inet forwardx/);
   assert.match(commands, /fwx-rule-42/);
   // Transition cleanup must not remove the state marker before the new action
@@ -188,7 +188,7 @@ test("native backend transitions clean only the opposite backend", () => {
 
   assert.match(nftCleanup, /nft list table inet forwardx/);
   assert.doesNotMatch(nftCleanup, /iptables -t nat/);
-  assert.match(iptablesCleanup, /iptables -t nat/);
+  assert.match(iptablesCleanup, /iptables -w -t nat/);
   assert.doesNotMatch(iptablesCleanup, /nft list table inet forwardx/);
 });
 
@@ -202,7 +202,7 @@ test("nft cleanup without a rule id avoids synthetic chains", () => {
   }).join("\n");
 
   assert.doesNotMatch(commands, /forwardx in_0|forwardx out_0/);
-  assert.match(commands, /port='22022'/);
+  assert.doesNotMatch(commands, /delete rule|fwx-rule-0/);
 });
 
 test("process counters do not attribute shared target traffic to every listener", () => {
@@ -293,4 +293,14 @@ test("managed kernel plans use exact rule and listener ownership and leave host 
   assert.doesNotMatch(cleanup, /--dport|flush|conntrack -D/);
   assert.throws(() => buildNftForwardCmds({ ...rule, targetIp: "::1" }), /IPv4/);
   assert.throws(() => buildIptablesForwardCmds({ ...rule, targetIp: "ipv4.example" }), /IPv4/);
+});
+
+test("legacy forwarding tags every iptables action and never sweeps orphan DNAT by port", () => {
+  const rule = { id: 42, sourcePort: 22022, targetIp: "203.0.113.10", targetPort: 443, protocol: "both" };
+  const commands = buildIptablesForwardCmds(rule).filter(line => line.includes(" -A "));
+  assert.equal(commands.length, 8);
+  for (const line of commands) assert.match(line, /--comment fwx-port-rule-42-22022 -j/);
+  assert.doesNotMatch(buildManagedPortCleanupCmds(22022).join("\n"), /DNAT| dnat | -S PREROUTING/);
+  assert.deepEqual(buildIptablesTransitionCleanupCmds({ ...rule, id: 0 }), []);
+  assert.doesNotMatch(buildNftForwardCmds(rule).join("\n"), /dnat ip to [^\n]*\|\| nft add rule/);
 });

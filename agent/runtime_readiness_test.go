@@ -475,3 +475,20 @@ func TestManagedRuleApplyVerificationIncludesRealmAndSocat(t *testing.T) {
 		t.Fatal("kernel forwarding should keep using kernel-state verification")
 	}
 }
+
+func TestLegacyCleanupKeepsUnmarkedDNAT(t *testing.T) {
+	cmds := append(managedPortCleanupCmds("12004"), iptablesAgentTargetCleanupCmds("12004", "192.0.2.20", 8080, "both")...)
+	for _, cmd := range cmds {
+		if strings.Contains(cmd, "-j DNAT") || strings.Contains(cmd, " dnat ") || strings.Contains(cmd, "-j MASQUERADE") || strings.Contains(cmd, "-j ACCEPT") {
+			t.Fatalf("unowned cleanup: %s", cmd)
+		}
+	}
+	if len(managedIPv4IptablesCleanup(0, "12004")) != 0 {
+		t.Fatal("orphan rule was targeted")
+	}
+	for _, cmd := range managedIPv4IptablesCleanup(42, "12004") {
+		if !strings.Contains(cmd, "fwx-port-rule-42-12004") {
+			t.Fatal(cmd)
+		}
+	}
+}
