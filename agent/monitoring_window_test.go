@@ -37,11 +37,15 @@ func TestMonitoringFXPSocketRotation(t *testing.T) {
 	}
 	var next int
 	seen := map[string]bool{}
-	for i := 0; i < 3; i++ {
+	// The wall-clock budget may expire well before the 64-attempt limit on
+	// busy race builders. Check forward cursor progress, not throughput.
+	for i := 0; i < 15 && len(seen) < len(states); i++ {
+		prev := next
 		start := time.Now()
 		rows := fxpNativeMonitoring(states, &next)
-		if len(rows) > 64 {
-			t.Fatal("socket budget exceeded")
+		attempted := (next - prev + len(states)) % len(states)
+		if attempted == 0 || attempted > 64 || len(rows) > attempted {
+			t.Fatalf("invalid progress %d -> %d, rows=%d", prev, next, len(rows))
 		}
 		for key, row := range rows {
 			if row.counters.In != 1 {

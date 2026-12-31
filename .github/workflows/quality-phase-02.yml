@@ -1,0 +1,66 @@
+name: Phase 02 isolated reliability checks
+on:
+  push:
+    branches: [fix/quality-phase-02]
+    paths:
+      - 'agent/**'
+      - 'server/agentActionCommands.ts'
+      - 'forwardx-fxp/**'
+      - '.github/workflows/quality-phase-02.yml'
+      - 'docs/project/evidence/quality-phase-02/probes/load.go.txt'
+      - 'docs/project/evidence/quality-phase-02/probes/compile-load.sh'
+permissions:
+  contents: read
+jobs:
+  engines:
+    uses: ./.github/workflows/port-forward-engines.yml
+  paired-guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BASELINE: 4144fae399d93c0109146b8f9b0e3df8cba4d3aa
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASELINE }}
+          path: prior
+          persist-credentials: false
+          sparse-checkout: agent
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache-dependency-path: agent/go.sum
+      - name: Compile identical probe against both source trees
+        run: |
+          test "$(git -C prior rev-parse HEAD)" = "$BASELINE"
+          D="$RUNNER_TEMP" bash docs/project/evidence/quality-phase-02/probes/compile-load.sh prior/agent agent
+      - name: Run in a separate network namespace with audited limits
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          for side in before after; do
+            echo "side=$side base=$BASELINE head=$GITHUB_SHA" | tee -a paired.txt
+            sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=1G -p MemorySwapMax=0 \
+              unshare -n bash -euc '
+                ip link set lo up
+                group=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+                for f in cpu.max memory.max memory.swap.max; do echo "$f=$(cat "$group/$f")"; done
+                grep -qx "200000 100000" "$group/cpu.max"
+                grep -qx 1073741824 "$group/memory.max"
+                grep -qx 0 "$group/memory.swap.max"
+                ip -4 route show table all
+                GOMAXPROCS=2 "$1" -test.v -test.count=1 -test.timeout=55s -test.run "^TestQualityLoad$"
+                cat "$group/memory.events"
+                grep -qx "oom_kill 0" "$group/memory.events"
+              ' bash "$PWD/$side.test" | tee -a paired.txt
+          done
+          sha256sum paired.txt | tee paired.sha256
+          sha256sum -c paired.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guard-paired-${{ github.sha }}
+          path: ${{ runner.temp }}/paired.*

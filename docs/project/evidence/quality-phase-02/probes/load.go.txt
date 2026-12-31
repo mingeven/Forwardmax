@@ -1,0 +1,236 @@
+package main
+
+import (
+	"encoding/binary"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func loadResources() (time.Duration, int, int, int) {
+	var r syscall.Rusage
+	syscall.Getrusage(syscall.RUSAGE_SELF, &r)
+	fd, _ := os.ReadDir("/proc/self/fd")
+	rss := 0
+	b, _ := os.ReadFile("/proc/self/status")
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(line, "VmRSS:") {
+			rss, _ = strconv.Atoi(strings.Fields(line)[1])
+		}
+	}
+	return time.Duration(r.Utime.Nano() + r.Stime.Nano()), rss, len(fd), runtime.NumGoroutine()
+}
+
+func loadPair(t *testing.T, host string) (net.Listener, net.PacketConn) {
+	t.Helper()
+	for i := 0; i < 20; i++ {
+		ln, err := net.Listen("tcp4", host+":0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pc, err := net.ListenPacket("udp4", ln.Addr().String())
+		if err == nil {
+			return ln, pc
+		}
+		ln.Close()
+	}
+	t.Fatal("no port pair")
+	return nil, nil
+}
+
+func loadEcho(t *testing.T, host string) int {
+	ln, pc := loadPair(t, host)
+	t.Cleanup(func() { ln.Close(); pc.Close() })
+	go func() {
+		for {
+			c, e := ln.Accept()
+			if e != nil {
+				return
+			}
+			go func() { defer c.Close(); io.Copy(c, c) }()
+		}
+	}()
+	go func() {
+		buf := make([]byte, 2048)
+		for {
+			n, peer, e := pc.ReadFrom(buf)
+			if e != nil {
+				return
+			}
+			if _, e = pc.WriteTo(buf[:n], peer); e != nil {
+				return
+			}
+		}
+	}()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func TestQualityLoad(t *testing.T) {
+	for _, c := range []struct {
+		n    int
+		kind string
+	}{{1, "tcp"}, {12, "udp"}, {24, "mixed"}} {
+		t.Run(c.kind, func(t *testing.T) {
+			_, rss, fd, gs := loadResources()
+			t.Logf("before rssKiB=%d fd=%d go=%d", rss, fd, gs)
+			t.Cleanup(func() {
+				time.Sleep(250 * time.Millisecond)
+				runtime.GC()
+				_, rss2, fd2, g2 := loadResources()
+				t.Logf("closed rssKiB=%d fd=%d go=%d", rss2, fd2, g2)
+			})
+			targets := []int{loadEcho(t, "127.0.0.4"), loadEcho(t, "127.0.0.5")}
+			var states []localRuleState
+			var clients []net.Conn
+			for i := 0; i < 120; i++ {
+				ln, pc := loadPair(t, fmt.Sprintf("127.0.0.%d", 2+i%2))
+				port := ln.Addr().(*net.TCPAddr).Port
+				r := guardRule{RuleID: i + 1, ListenPort: port, Protocol: "both", TargetIP: fmt.Sprintf("127.0.0.%d", 4+i%2), TargetPort: targets[i%2]}
+				s := newProtocolGuardServer(r)
+				s.tcpLn = ln
+				s.udpConn = pc
+				protocolGuardMu.Lock()
+				protocolGuards[guardID(r)] = s
+				protocolGuardMu.Unlock()
+				t.Cleanup(func() {
+					s.close()
+					protocolGuardMu.Lock()
+					delete(protocolGuards, guardID(r))
+					protocolGuardMu.Unlock()
+				})
+				go s.serveTCP(Config{})
+				go s.serveUDP()
+				states = append(states, localRuleState{RuleID: i + 1, Port: strconv.Itoa(port), Protocol: "both", ForwardType: "guard"})
+				if i < c.n {
+					network := "tcp4"
+					if c.kind == "udp" || c.kind == "mixed" && i%2 == 1 {
+						network = "udp4"
+					}
+					conn, err := net.DialTimeout(network, ln.Addr().String(), time.Second)
+					if err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() { conn.Close() })
+					clients = append(clients, conn)
+				}
+			}
+			const size = 1250
+			ticks := 400
+			expected := ticks * 7
+			if c.kind == "mixed" {
+				expected += 500
+			}
+			latencies := make([][]int64, c.n)
+			counts := make([]atomic.Int64, c.n)
+			start := time.Now().Add(60 * time.Millisecond)
+			var wg sync.WaitGroup
+			for i, conn := range clients {
+				conn.SetDeadline(start.Add(5 * time.Second))
+				wg.Add(2)
+				go func() {
+					defer wg.Done()
+					buf := make([]byte, size)
+					sent := 0
+					for tick := 0; tick < ticks; tick++ {
+						time.Sleep(time.Until(start.Add(time.Duration(tick) * 10 * time.Millisecond)))
+						packets := 7
+						if c.kind == "mixed" && tick >= 200 && tick < 300 {
+							packets = 12
+						}
+						for n := 0; n < packets; n++ {
+							binary.BigEndian.PutUint64(buf, uint64(sent))
+							binary.BigEndian.PutUint64(buf[8:], uint64(time.Since(start)))
+							if written, err := conn.Write(buf); err != nil || written != size {
+								t.Errorf("stream %d write %d %v", i, written, err)
+								return
+							}
+							sent++
+						}
+					}
+				}()
+				go func() {
+					defer wg.Done()
+					buf := make([]byte, size)
+					seen := make([]bool, expected)
+					for counts[i].Load() < int64(expected) {
+						_, err := io.ReadFull(conn, buf)
+						if err != nil {
+							t.Errorf("stream %d received %d/%d %v", i, counts[i].Load(), expected, err)
+							return
+						}
+						seq := binary.BigEndian.Uint64(buf)
+						if seq >= uint64(expected) || seen[seq] {
+							t.Errorf("duplicate/corrupt %d", seq)
+							return
+						}
+						seen[seq] = true
+						counts[i].Add(1)
+						latencies[i] = append(latencies[i], (time.Since(start).Nanoseconds()-int64(binary.BigEndian.Uint64(buf[8:])))/1000)
+					}
+				}()
+			}
+			var enc monitoringGzipEncoder
+			var last int64
+			cpu, _, _, _ := loadResources()
+			for second := 1; second <= 4; second++ {
+				time.Sleep(time.Until(start.Add(time.Duration(second) * time.Second)))
+				var got int64
+				for i := range counts {
+					got += counts[i].Load()
+				}
+				sampleStart := time.Now()
+				sample := collectMonitoringSample(states)
+				data := enc.encode(sample)
+				cost := time.Since(sampleStart)
+				rows := sample["rules"].([]monitoringRule)
+				if len(rows) != 120 || data == "" {
+					t.Errorf("incomplete monitoring rules=%d", len(rows))
+				}
+				_, rss, fd, g := loadResources()
+				t.Logf("phase=%s second=%d records=%d rxMbps=%.2f sampleUs=%d gzipB64=%d rssKiB=%d fd=%d go=%d", c.kind, second, len(rows), float64(got-last)*size*8/1e6, cost.Microseconds(), len(data), rss, fd, g)
+				last = got
+			}
+			wg.Wait()
+			endcpu, _, _, _ := loadResources()
+			var sorted, jitter []int64
+			for _, l := range latencies {
+				sorted = append(sorted, l...)
+				for j := 1; j < len(l); j++ {
+					d := l[j] - l[j-1]
+					if d < 0 {
+						d = -d
+					}
+					jitter = append(jitter, d)
+				}
+			}
+			for _, l := range [][]int64{sorted, jitter} {
+				sort.Slice(l, func(i, j int) bool { return l[i] < l[j] })
+			}
+			if len(jitter) == 0 {
+				t.Fatal("no measurements")
+			}
+			t.Logf("phase=%s rx=%d/%d cpuOneCorePct=%.2f rttP50us=%d rttP95us=%d rttP99us=%d maxUs=%d jitterP95us=%d", c.kind, len(sorted)*size, expected*size*c.n, float64(endcpu-cpu)/float64(time.Since(start))*100, sorted[len(sorted)/2], sorted[len(sorted)*95/100], sorted[len(sorted)*99/100], sorted[len(sorted)-1], jitter[len(jitter)*95/100])
+			rows := guardNativeTrafficSnapshot(states)
+			for i, state := range states {
+				count := uint64(0)
+				if i < c.n {
+					count = uint64(expected * size)
+				}
+				s, ok := rows[state.Port]
+				if !ok || s.counters.In != count || s.counters.Out != count || s.udp == nil || s.tcp == nil || s.udp.RX+s.tcp.RX != count || s.udp.TX+s.tcp.TX != count || s.counters.Connections != min(1, count) {
+					t.Errorf("rule=%d rx=%d tx=%d expected=%d conns=%d", i+1, s.counters.In, s.counters.Out, count, s.counters.Connections)
+				}
+			}
+		})
+	}
+}
