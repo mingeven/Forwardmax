@@ -8,11 +8,12 @@ import { setTimeout as wait } from "node:timers/promises";
 
 const size = 1250;
 const read = p => { try { return fs.readFileSync(p, "utf8"); } catch { return ""; } };
-function hostStats(pid) {
+export function hostStats(pid, readFile = read) {
   const root = "/proc/"+pid+"/net/";
-  const snmp = read(root+"snmp").trim().split("\n");
+  const snmp = readFile(root+"snmp").trim().split("\n");
   const totals = {};
   for (let i=0;i<snmp.length-1;i+=2) {
+    if (!/^(Tcp|Udp):/.test(snmp[i])) continue; // UdpLite repeats the UDP field names.
     const values=snmp[i+1].split(/ +/);
     snmp[i].split(/ +/).forEach((key,j)=>{
       if (["RetransSegs","InErrors","RcvbufErrors","SndbufErrors","OutDatagrams","InDatagrams"].includes(key)) totals[key]=Number(values[j]);
@@ -20,7 +21,7 @@ function hostStats(pid) {
   }
   for (const key of ["tcp","udp"]) {
     let tx=0,rx=0,drops=0,largest=0;
-    for(const line of read(root+key).trim().split("\n").slice(1)){
+    for(const line of readFile(root+key).trim().split("\n").slice(1)){
       const f=line.trim().split(/ +/);
       const [a,b]=f[4].split(":").map(x=>parseInt(x,16));
       tx+=a; rx+=b; largest=Math.max(largest,b);

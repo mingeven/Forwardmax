@@ -1,0 +1,90 @@
+// Isolated loopback only. Observe the actual watcher with one healthy exit
+// and up to three TCP acceptors that never return a handshake.
+package main
+
+import (
+	"fmt"
+	"net"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestWatch3(t *testing.T) {
+	t.Setenv("FORWARDMAX_ISOLATED_EXIT_EXECUTION", "1")
+	t.Setenv("FORWARDMAX_ISOLATED_EXIT_RESILIENCE", "1")
+	for _, slow := range []int{0, 2, 3} {
+		t.Run(fmt.Sprint(slow), func(t *testing.T) {
+			const tunnel = 74317
+			port := freeTCPUDPPort(t)
+			address := fmt.Sprintf("127.0.0.1:%d", port)
+			cfg := config{Role: "exit", TransportVersion: "v1", TunnelID: tunnel, Key: address, Protocol: "tcp", ListenPort: port, ControlSocket: filepath.Join(t.TempDir(), "exit.sock")}
+			done, result := make(chan struct{}), make(chan error, 1)
+			go func() { result <- runControlledFXP(done, normalizeConfig(cfg)) }()
+			defer func() {
+				close(done)
+				if e := <-result; e != nil {
+					t.Error(e)
+				}
+			}()
+			waitForTCP(t, port)
+			endpoints := map[string]exitEndpoint{address: {Host: "127.0.0.1", Port: port, Key: address}}
+			var attempts atomic.Int32
+			for i := 0; i < slow; i++ {
+				l, e := net.Listen("tcp4", "127.0.0.1:0")
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer l.Close()
+				key := l.Addr().String()
+				endpoints[key] = exitEndpoint{Host: "127.0.0.1", Port: l.Addr().(*net.TCPAddr).Port, Key: key}
+				go func() {
+					for {
+						c, e := l.Accept()
+						if e != nil {
+							return
+						}
+						attempts.Add(1)
+						time.AfterFunc(time.Second, func() { c.Close() })
+					}
+				}()
+			}
+			policy := testResiliencePolicy(20)
+			start := time.Now()
+			a := &tcpExitAdmission{until: start.Add(20 * time.Second)}
+			a.updateResilience(tcpExitPolicyInput{Resilience: policy}, endpoints, start)
+			stop, end := make(chan struct{}), make(chan struct{})
+			go func() { defer close(end); a.watchExits(stop, tunnel) }()
+			defer func() { close(stop); <-end }()
+			var first, ready, failed, lockMax time.Duration
+			for time.Since(start) < 3600*time.Millisecond {
+				time.Sleep(time.Millisecond)
+				v := time.Now()
+				a.mu.Lock()
+				lockMax = max(lockMax, time.Since(v))
+				elapsed := time.Since(start)
+				if first == 0 && a.probes[address].samples > 0 {
+					first = elapsed
+				}
+				if ready == 0 && a.probes[address].up {
+					ready = elapsed
+				}
+				n := 0
+				for _, s := range a.probes {
+					if !s.faultAt.IsZero() {
+						n++
+					}
+				}
+				if failed == 0 && n == slow && slow > 0 {
+					failed = elapsed
+				}
+				a.mu.Unlock()
+			}
+			t.Logf("slow=%d firstGood=%v admitted=%v allBadObserved=%v slowAccepts=%d maxLockWait=%v", slow, first, ready, failed, attempts.Load(), lockMax)
+			if ready == 0 || slow > 0 && failed == 0 {
+				t.Error("state not observed")
+			}
+		})
+	}
+}

@@ -23,7 +23,13 @@ func requirePrivate3(t *testing.T) {
 		t.Fatal("lo-only namespace required")
 	}
 }
-func TestPort3(t *testing.T) {
+func TestPort3(t *testing.T) { port3(t, "tcp") }
+func TestUDPPort3(t *testing.T) {
+	for _, mode := range []string{"udp", "mixed"} {
+		t.Run(mode, func(t *testing.T) { port3(t, mode) })
+	}
+}
+func port3(t *testing.T, mode string) {
 	requirePrivate3(t)
 	l, e := net.Listen("tcp4", "127.0.0.4:31000")
 	must3(e)
@@ -37,6 +43,21 @@ func TestPort3(t *testing.T) {
 			go func() { defer c.Close(); io.Copy(c, c) }()
 		}
 	}()
+	if mode != "tcp" {
+		u, e := net.ListenUDP("udp4", addr3("127.0.0.4", 31000))
+		must3(e)
+		defer u.Close()
+		go func() {
+			b := make([]byte, 2048)
+			for {
+				n, p, e := u.ReadFromUDP(b)
+				if e != nil {
+					return
+				}
+				u.WriteToUDP(b[:n], p)
+			}
+		}()
+	}
 	for _, same := range []bool{false, true} {
 		t.Run(fmt.Sprint(same), func(t *testing.T) {
 			d := t.TempDir()
@@ -48,22 +69,36 @@ func TestPort3(t *testing.T) {
 					p = 21000
 				}
 				addr := fmt.Sprintf("127.0.0.%d:%d", id+1, p)
-				services = append(services, qaMap{"name": fmt.Sprintf("fwx-%d-tcp", id), "addr": addr, "handler": qaMap{"type": "tcp"}, "listener": qaMap{"type": "tcp"}, "metadata": qaMap{"enableStats": true, "observer.resetTraffic": false}, "forwarder": qaMap{"nodes": []qaMap{{"name": "target", "addr": "127.0.0.4:31000"}}}})
-				states = append(states, localRuleState{RuleID: id, Port: strconv.Itoa(p), Protocol: "tcp", ForwardType: "gost"})
+				proto := "tcp"
+				node := qaMap{"name": "target", "addr": "127.0.0.4:31000"}
+				if mode == "udp" || mode == "mixed" && id == 2 {
+					proto = "udp"
+					node["connector"] = qaMap{"type": "udp"}
+					node["dialer"] = qaMap{"type": "udp"}
+				}
+				services = append(services, qaMap{"name": fmt.Sprintf("fwx-%d-%s", id, proto), "addr": addr, "handler": qaMap{"type": proto}, "listener": qaMap{"type": proto}, "metadata": qaMap{"enableStats": true, "observer.resetTraffic": false}, "forwarder": qaMap{"nodes": []qaMap{node}}})
+				states = append(states, localRuleState{RuleID: id, Port: strconv.Itoa(p), Protocol: proto, ForwardType: "gost"})
 			}
 			b, _ := json.Marshal(qaMap{"services": services, "api": qaMap{"addr": "unix://" + d + "/api"}, "log": qaMap{"level": "error"}})
 			must3(os.WriteFile(d+"/g.json", b, 0600))
 			qaChild3(t, "gost", os.Getenv("D")+"/gost", "-C", d+"/g.json")
 			time.Sleep(400 * time.Millisecond)
 			for i, svc := range services {
-				c, e := net.DialTimeout("tcp4", svc["addr"].(string), time.Second)
+				proto := states[i].Protocol
+				c, e := net.DialTimeout(proto+"4", svc["addr"].(string), time.Second)
 				must3(e)
-				c.SetDeadline(time.Now().Add(time.Second))
-				buf := make([]byte, (1+i)*64000)
-				_, e = c.Write(buf)
-				must3(e)
-				_, e = io.ReadFull(c, buf)
-				must3(e)
+				c.SetDeadline(time.Now().Add(2 * time.Second))
+				size, count := 64000*(i+1), 1
+				if proto == "udp" {
+					size, count = 1000, 64*(i+1)
+				}
+				buf := make([]byte, size)
+				for j := 0; j < count; j++ {
+					_, e = c.Write(buf)
+					must3(e)
+					_, e = io.ReadFull(c, buf)
+					must3(e)
+				}
 				c.Close()
 			}
 			time.Sleep(200 * time.Millisecond)

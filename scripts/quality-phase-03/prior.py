@@ -1,4 +1,4 @@
-"""Use Phase II workload unmodified except the sampler signature and drop attribution."""
+"""Use Phase II workload unmodified except the sampler signature and diagnostic timings/attribution."""
 from pathlib import Path
 import os
 
@@ -18,4 +18,14 @@ s=s.replace(needle,'''if drops>0{
  t.Logf("drop phase=%s inode=%s role=%s local=%s peer=%s queue=%s drops=%d",c.kind,f[9],role,f[1],f[2],f[4],drops)
  }
  '''+needle)
+if os.environ.get("Q17")=="1":
+    s=s.replace('"encoding/binary"', '"encoding/binary"; "encoding/json"')
+    marker="data := enc.encode(sample)"
+    assert s.count(marker)==1
+    s=s.replace(marker, 'encodeStart:=time.Now(); '+marker).replace("cost := time.Since(sampleStart)", """
+                elapsed:=time.Since(encodeStart)
+                cost:=time.Since(sampleStart)
+                raw,err:=json.Marshal(sample)
+                if err!=nil{t.Fatal(err)}
+                t.Logf("Q17 %s collectUs=%d encodeUs=%d raw=%d gzipB64=%d",c.kind,encodeStart.Sub(sampleStart).Microseconds(),elapsed.Microseconds(),len(raw),len(data))""")
 Path(os.environ["D"],"prior_test.go").write_text(s)

@@ -1,0 +1,102 @@
+// Only built by hol.py. Delay a specific NEW association, not an existing flow.
+package main
+
+import (
+	"net"
+	"sync"
+	"testing"
+	"time"
+)
+
+var thirdOpen struct {
+	sync.Mutex
+	signal chan struct{}
+	wait   time.Duration
+}
+
+func delayedDial3(n, a string, d time.Duration, c net.Addr) (net.Conn, error) {
+	if c.(*net.UDPAddr).Port == 24003 {
+		thirdOpen.Lock()
+		signal, wait := thirdOpen.signal, thirdOpen.wait
+		thirdOpen.Unlock()
+		close(signal)
+		time.Sleep(wait)
+	}
+	return net.DialTimeout(n, a, d)
+}
+func TestHOL3(t *testing.T) {
+	for _, delay := range []time.Duration{0, 80 * time.Millisecond} {
+		t.Run(delay.String(), func(t *testing.T) {
+			ifaces, e := net.Interfaces()
+			if e != nil || len(ifaces) != 1 || ifaces[0].Name != "lo" {
+				t.Fatal("private network required")
+			}
+			addr := func(ip string, port int) *net.UDPAddr { return &net.UDPAddr{IP: net.ParseIP(ip), Port: port} }
+			sink, e := net.ListenUDP("udp4", addr("127.0.0.4", 31000))
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer sink.Close()
+			go func() {
+				b := make([]byte, 2048)
+				for {
+					n, p, e := sink.ReadFromUDP(b)
+					if e != nil {
+						return
+					}
+					sink.WriteToUDP(b[:n], p)
+				}
+			}()
+			var done sync.WaitGroup
+			defer done.Wait()
+			for _, port := range []int{21000, 21001} {
+				s := newProtocolGuardServer(guardRule{RuleID: port, ListenPort: port, Protocol: "udp", TargetIP: "127.0.0.4", TargetPort: 31000})
+				s.udpConn, e = net.ListenUDP("udp4", addr("127.0.0.2", port))
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer s.close()
+				done.Add(1)
+				go func() { defer done.Done(); s.serveUDP() }()
+			}
+			open := func(client, entry int) *net.UDPConn {
+				c, e := net.DialUDP("udp4", addr("127.0.0.8", client), addr("127.0.0.2", entry))
+				if e != nil {
+					t.Fatal(e)
+				}
+				t.Cleanup(func() { c.Close() })
+				return c
+			}
+			old, other, newcomer := open(24001, 21000), open(24002, 21001), open(24003, 21000)
+			echo := func(c *net.UDPConn) time.Duration {
+				start := time.Now()
+				c.SetDeadline(start.Add(time.Second))
+				if _, e := c.Write([]byte{1}); e != nil {
+					t.Fatal(e)
+				}
+				b := make([]byte, 4)
+				if n, e := c.Read(b); e != nil || n != 1 {
+					t.Fatalf("received %d: %v", n, e)
+				}
+				return time.Since(start)
+			}
+			echo(old)
+			echo(other)
+			ch := make(chan struct{})
+			thirdOpen.Lock()
+			thirdOpen.signal, thirdOpen.wait = ch, delay
+			thirdOpen.Unlock()
+			if _, e := newcomer.Write([]byte{1}); e != nil {
+				t.Fatal(e)
+			}
+			select {
+			case <-ch:
+			case <-time.After(time.Second):
+				t.Fatal("missing new association")
+			}
+			independent := echo(other)
+			same := echo(old)
+			t.Logf("inject=%v independent=%v same=%v recovered=%v", delay, independent, same, echo(old))
+		})
+	}
+}

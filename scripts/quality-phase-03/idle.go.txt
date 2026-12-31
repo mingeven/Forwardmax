@@ -1,0 +1,71 @@
+// Compare two simultaneous upload-only clients without changing runtime TTLs.
+package main
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestIdle3(t *testing.T) {
+	requirePrivate3(t)
+	k := os.Getenv("QA_ENGINE")
+	ip, duration := "127.0.0.2", map[string]int{"gost": 68, "guard": 128, "fxp": 324}[k]
+	if k == "fxp" {
+		ip = "127.0.0.1"
+	}
+	if duration == 0 {
+		t.Fatal("unknown runtime")
+	}
+	sink, e := net.ListenUDP("udp4", addr3("127.0.0.4", 31000))
+	must3(e)
+	defer sink.Close()
+	pids, meter := path3(t, k, t.TempDir())
+	time.Sleep(500 * time.Millisecond)
+	var c [2]*net.UDPConn
+	for i := range c {
+		c[i], e = net.DialUDP("udp4", addr3("127.0.0.8", 24000+i), addr3(ip, 21000))
+		must3(e)
+		defer c[i].Close()
+	}
+	paths := [2]map[string]int{{}, {}}
+	firstIdle := ""
+	start := time.Now()
+	for sec := 0; sec <= duration; sec++ {
+		time.Sleep(time.Until(start.Add(time.Duration(sec) * time.Second)))
+		for i, u := range c {
+			if i == 1 && sec != 0 && sec != duration {
+				continue
+			}
+			msg := fmt.Sprintf("FMQ3:%d:%d", i, sec)
+			_, e := u.Write([]byte(msg))
+			must3(e)
+			must3(sink.SetReadDeadline(time.Now().Add(800 * time.Millisecond)))
+			b := make([]byte, 256)
+			n, peer, e := sink.ReadFromUDP(b)
+			if e != nil || string(b[:n]) != msg {
+				t.Errorf("missing %s err=%v", msg, e)
+				continue
+			}
+			paths[i][peer.String()]++
+			if i == 1 && sec == 0 {
+				firstIdle = fmt.Sprintf(":%04X", peer.Port)
+			}
+		}
+		if sec%10 == 0 || sec >= duration-2 {
+			time.Sleep(110 * time.Millisecond)
+			proc := map[string]qaMap{}
+			for name, pid := range pids {
+				proc[name] = resources3(pid)
+			}
+			current := read3("/proc/net/udp")
+			log3(qaMap{"sec": sec, "process": proc, "meter": meter(), "backend": paths, "originalIdleSocketListed": firstIdle != "" && strings.Contains(current, firstIdle+" ")})
+		}
+	}
+	if len(paths[0]) != 1 || len(paths[1]) != 2 {
+		t.Error("unexpected source reuse or rotation; inspect active and expired mappings separately")
+	}
+}
