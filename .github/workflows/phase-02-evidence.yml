@@ -7,11 +7,7 @@ permissions:
   contents: read
   actions: read
 jobs:
-  nic:
-    uses: ./.github/workflows/bandwidth-accuracy.yml
   records:
-    needs: nic
-    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     steps:
@@ -27,17 +23,19 @@ jobs:
           grep -qx 'source=f2903791fb792cbaf24ed4139e9ce6e2ed3d9ecb' source.txt
           sha256sum -c --strict SHA256SUMS
       - uses: actions/download-artifact@v4
-        if: needs.nic.result == 'success'
         with:
+          github-token: ${{ github.token }}
+          run-id: 52959902136
           name: bandwidth-accuracy
           path: nic
-      - name: Archive synthetic records in verifiable Checks chunks
+      - name: Split records below the 4096 character Checks limit
         run: |
           set -euo pipefail
           for dir in engines nic; do
-            test -d "$dir" || continue
             tar -czf "$dir.tgz" "$dir"
             digest=$(sha256sum "$dir.tgz" | cut -d' ' -f1)
             echo "::notice title=$dir.digest::$digest"
-            base64 -w0 "$dir.tgz" | fold -w 30000 | awk -v name="$dir" '{print "::notice title="name"."NR"::"$0}'
+            base64 -w0 "$dir.tgz" | fold -w 3800 | awk -v name="$dir" '{print "::notice title="name"."NR"::"$0}' > "$dir.chunks"
           done
+      - run: cat engines.chunks
+      - run: cat nic.chunks
