@@ -50,6 +50,24 @@ func loadPair(t *testing.T, host string) (net.Listener, net.PacketConn) {
 
 func loadEcho(t *testing.T, host string) int {
 	ln, pc := loadPair(t, host)
+	// One echo sink receives the synchronized burst of up to twelve clients.
+	// Instrument only this fixture. Guard and client sockets keep their defaults.
+	u := pc.(*net.UDPConn)
+	if os.Getenv("FM_ECHO_DEFAULT") == "" {
+		if err := u.SetReadBuffer(2 << 20); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := u.SyscallConn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Control(func(fd uintptr) {
+		b, _ := syscall.GetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_RCVBUF)
+		t.Logf("echo=%s receiveBuffer=%d", pc.LocalAddr(), b)
+	}); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() { ln.Close(); pc.Close() })
 	go func() {
 		for {
@@ -92,9 +110,19 @@ func TestQualityLoad(t *testing.T) {
 			targets := []int{loadEcho(t, "127.0.0.4"), loadEcho(t, "127.0.0.5")}
 			var states []localRuleState
 			var clients []net.Conn
+			ports := map[int]bool{}
 			for i := 0; i < 120; i++ {
 				ln, pc := loadPair(t, fmt.Sprintf("127.0.0.%d", 2+i%2))
 				port := ln.Addr().(*net.TCPAddr).Port
+				// Local inventory and monitoring use the listener port as their key.
+				if ports[port] {
+					t.Logf("retry duplicate fixture port %d", port)
+					ln.Close()
+					pc.Close()
+					i--
+					continue
+				}
+				ports[port] = true
 				r := guardRule{RuleID: i + 1, ListenPort: port, Protocol: "both", TargetIP: fmt.Sprintf("127.0.0.%d", 4+i%2), TargetPort: targets[i%2]}
 				s := newProtocolGuardServer(r)
 				s.tcpLn = ln
@@ -201,6 +229,22 @@ func TestQualityLoad(t *testing.T) {
 				last = got
 			}
 			wg.Wait()
+			if b, err := os.ReadFile("/proc/net/udp"); err == nil {
+				var echoDrops, otherDrops int
+				for _, line := range strings.Split(string(b), "\n") {
+					f := strings.Fields(line)
+					if len(f) < 13 {
+						continue
+					}
+					drops, _ := strconv.Atoi(f[len(f)-1])
+					if strings.HasPrefix(f[1], "0400007F:") || strings.HasPrefix(f[1], "0500007F:") {
+						echoDrops += drops
+					} else {
+						otherDrops += drops
+					}
+				}
+				t.Logf("phase=%s echoDrops=%d otherDrops=%d", c.kind, echoDrops, otherDrops)
+			}
 			endcpu, _, _, _ := loadResources()
 			var sorted, jitter []int64
 			for _, l := range latencies {

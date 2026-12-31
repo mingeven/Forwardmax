@@ -11,8 +11,11 @@ on:
       - 'docs/project/evidence/quality-phase-02/probes/compile-load.sh'
 permissions:
   contents: read
+  actions: read
 jobs:
+  # Engine plans were checked at f2903791. Don't rerun unchanged engines on fixture-only edits.
   engines:
+    if: github.event.created
     uses: ./.github/workflows/port-forward-engines.yml
   paired-guard:
     runs-on: ubuntu-24.04
@@ -37,10 +40,17 @@ jobs:
         run: |
           test "$(git -C prior rev-parse HEAD)" = "$BASELINE"
           D="$RUNNER_TEMP" bash docs/project/evidence/quality-phase-02/probes/compile-load.sh prior/agent agent
+      - name: Check IPv4 INET_DIAG support
+        run: |
+          cd agent
+          go test -count=1 -v -run '^TestMonitoringTCPReadsAnEstablishedIPv4Listener$' . | tee "$RUNNER_TEMP/diag.txt"
+          ! grep -q -- '--- SKIP:' "$RUNNER_TEMP/diag.txt"
+          test "$(grep -c -- '--- PASS: TestMonitoringTCPReadsAnEstablishedIPv4Listener/' "$RUNNER_TEMP/diag.txt")" = 2
       - name: Run in a separate network namespace with audited limits
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
+          failed=0
           for side in before after; do
             echo "side=$side base=$BASELINE head=$GITHUB_SHA" | tee -a paired.txt
             sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=1G -p MemorySwapMax=0 \
@@ -55,10 +65,28 @@ jobs:
                 GOMAXPROCS=2 "$1" -test.v -test.count=1 -test.timeout=55s -test.run "^TestQualityLoad$"
                 cat "$group/memory.events"
                 grep -qx "oom_kill 0" "$group/memory.events"
-              ' bash "$PWD/$side.test" | tee -a paired.txt
+              ' bash "$PWD/$side.test" | tee -a paired.txt || failed=1
           done
           sha256sum paired.txt | tee paired.sha256
           sha256sum -c paired.sha256
+          exit "$failed"
+      - name: Preserve first-run fixture evidence on this retry
+        if: always() && github.event.before == 'f2903791fb792cbaf24ed4139e9ce6e2ed3d9ecb'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52958289983
+          name: guard-paired-f2903791fb792cbaf24ed4139e9ce6e2ed3d9ecb
+          path: ${{ runner.temp }}/original
+      - name: Expose checksummed synthetic records through the Checks API
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"
+          for f in paired.txt diag.txt original/paired.txt; do
+            test -s "$f" || continue
+            sum=$(sha256sum "$f" | cut -d' ' -f1)
+            echo "::notice title=$f::$sum $(gzip -nc "$f" | base64 -w0)"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
