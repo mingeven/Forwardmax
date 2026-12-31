@@ -1,0 +1,270 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func requirePrivate3(t *testing.T) {
+	t.Helper()
+	ifaces, e := net.Interfaces()
+	must3(e)
+	if len(ifaces) != 1 || ifaces[0].Name != "lo" {
+		t.Fatal("lo-only namespace required")
+	}
+}
+func TestPort3(t *testing.T) {
+	requirePrivate3(t)
+	l, e := net.Listen("tcp4", "127.0.0.4:31000")
+	must3(e)
+	defer l.Close()
+	go func() {
+		for {
+			c, e := l.Accept()
+			if e != nil {
+				return
+			}
+			go func() { defer c.Close(); io.Copy(c, c) }()
+		}
+	}()
+	for _, same := range []bool{false, true} {
+		t.Run(fmt.Sprint(same), func(t *testing.T) {
+			d := t.TempDir()
+			var services []qaMap
+			var states []localRuleState
+			for id := 1; id <= 2; id++ {
+				p := 21000 + id
+				if same {
+					p = 21000
+				}
+				addr := fmt.Sprintf("127.0.0.%d:%d", id+1, p)
+				services = append(services, qaMap{"name": fmt.Sprintf("fwx-%d-tcp", id), "addr": addr, "handler": qaMap{"type": "tcp"}, "listener": qaMap{"type": "tcp"}, "metadata": qaMap{"enableStats": true, "observer.resetTraffic": false}, "forwarder": qaMap{"nodes": []qaMap{{"name": "target", "addr": "127.0.0.4:31000"}}}})
+				states = append(states, localRuleState{RuleID: id, Port: strconv.Itoa(p), Protocol: "tcp", ForwardType: "gost"})
+			}
+			b, _ := json.Marshal(qaMap{"services": services, "api": qaMap{"addr": "unix://" + d + "/api"}, "log": qaMap{"level": "error"}})
+			must3(os.WriteFile(d+"/g.json", b, 0600))
+			qaChild3(t, "gost", os.Getenv("D")+"/gost", "-C", d+"/g.json")
+			time.Sleep(400 * time.Millisecond)
+			for i, svc := range services {
+				c, e := net.DialTimeout("tcp4", svc["addr"].(string), time.Second)
+				must3(e)
+				c.SetDeadline(time.Now().Add(time.Second))
+				buf := make([]byte, (1+i)*64000)
+				_, e = c.Write(buf)
+				must3(e)
+				_, e = io.ReadFull(c, buf)
+				must3(e)
+				c.Close()
+			}
+			time.Sleep(200 * time.Millisecond)
+			api, closeIdle := localGostAPI(d + "/api")
+			defer closeIdle()
+			b, e = api.request(context.Background(), "GET", "", nil)
+			must3(e)
+			raw := map[int]uint64{}
+			for _, s := range states {
+				v, e := parseGostTrafficSnapshot(b, []localRuleState{s}, "test")
+				must3(e)
+				raw[s.RuleID] = v[s.Port].counters.In
+			}
+			v, e := parseGostTrafficSnapshot(b, states, "test")
+			must3(e)
+			kept := map[int]uint64{}
+			for _, x := range v {
+				kept[x.ruleID] = x.counters.In
+			}
+			log3(qaMap{"samePort": same, "expected": []int{64000, 128000}, "separate": raw, "combined": kept})
+			if raw[1] != 64000 || raw[2] != 128000 || len(kept) != 2 {
+				t.Error("not independently observable")
+			}
+		})
+	}
+}
+func stream3(c net.Conn) error {
+	buf := make([]byte, 8750)
+	c.SetDeadline(time.Now().Add(500 * time.Millisecond))
+	_, e := c.Write(buf)
+	if e != nil {
+		return e
+	}
+	_, e = io.ReadFull(c, buf)
+	return e
+}
+func TestOutage3(t *testing.T) {
+	requirePrivate3(t)
+	for _, count := range []int{1, 12, 48} {
+		for _, slow := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%d-%t", count, slow), func(t *testing.T) {
+				listen := func(address string) net.Listener {
+					l, e := net.Listen("tcp4", address)
+					must3(e)
+					t.Cleanup(func() { l.Close() })
+					go func() {
+						for {
+							c, e := l.Accept()
+							if e != nil {
+								return
+							}
+							go func() { defer c.Close(); io.Copy(c, c) }()
+						}
+					}()
+					return l
+				}
+				a, b, other := listen("127.0.0.2:0"), listen("127.0.0.3:0"), listen("127.0.0.4:0")
+				target := func(l net.Listener) failoverTarget {
+					x := l.Addr().(*net.TCPAddr)
+					return failoverTarget{TargetIP: x.IP.String(), TargetPort: x.Port}
+				}
+				p := &failoverProxy{ruleID: 33, spec: failoverSpec{Strategy: "fallback", Targets: []failoverTarget{target(a), target(b)}}}
+				var probes, active, peak atomic.Int32
+				orig := dialNetworkTimeout
+				defer func() { dialNetworkTimeout = orig }()
+				dialNetworkTimeout = func(nt, addr string, timeout time.Duration) (net.Conn, error) {
+					probes.Add(1)
+					k := active.Add(1)
+					for {
+						prev := peak.Load()
+						if k <= prev || peak.CompareAndSwap(prev, k) {
+							break
+						}
+					}
+					defer active.Add(-1)
+					if slow {
+						time.Sleep(25 * time.Millisecond)
+					}
+					return orig(nt, addr, timeout)
+				}
+				var wg sync.WaitGroup
+				// Accept each real local socket, then call the product handler and wait for it before restoring instrumentation.
+				open := func(proxy *failoverProxy) net.Conn {
+					l, e := net.Listen("tcp4", "127.0.0.1:0")
+					must3(e)
+					defer l.Close()
+					c, e := net.Dial("tcp4", l.Addr().String())
+					must3(e)
+					s, e := l.Accept()
+					must3(e)
+					wg.Add(1)
+					go func() { defer wg.Done(); proxy.handleConn(s) }()
+					return c
+				}
+				held := open(p)
+				must3(stream3(held))
+				otherProxy := &failoverProxy{ruleID: 34, spec: failoverSpec{Strategy: "fallback", Targets: []failoverTarget{target(other)}}}
+				health := open(otherProxy)
+				must3(stream3(health))
+				a.Close()
+				start := time.Now()
+				backup := open(p)
+				must3(stream3(backup))
+				takeover := time.Since(start).Microseconds()
+				var streams sync.WaitGroup
+				stop := make(chan struct{})
+				var breaks atomic.Int32
+				var lat [3][]int64
+				for i, c := range []net.Conn{held, backup, health} {
+					streams.Add(1)
+					go func() {
+						defer streams.Done()
+						defer c.Close()
+						tick := time.NewTicker(10 * time.Millisecond)
+						defer tick.Stop()
+						for {
+							select {
+							case <-stop:
+								return
+							case <-tick.C:
+								now := time.Now()
+								if stream3(c) != nil {
+									breaks.Add(1)
+									return
+								}
+								lat[i] = append(lat[i], time.Since(now).Microseconds())
+							}
+						}
+					}()
+				}
+				time.Sleep(250 * time.Millisecond)
+				before := resources3(os.Getpid())
+				lo := func() uint64 {
+					n, _ := strconv.ParseUint(strings.TrimSpace(read3("/sys/class/net/lo/statistics/tx_bytes")), 10, 64)
+					return n
+				}
+				b.Close()
+				initial := lo()
+				start = time.Now()
+				wave := func() (int, []int64) {
+					var work sync.WaitGroup
+					var ok atomic.Int32
+					times := make([]int64, count)
+					release := make(chan struct{})
+					for j := 0; j < count; j++ {
+						work.Add(1)
+						go func() {
+							defer work.Done()
+							<-release
+							now := time.Now()
+							c := open(p)
+							if stream3(c) == nil {
+								ok.Add(1)
+							}
+							c.Close()
+							times[j] = time.Since(now).Microseconds()
+						}()
+					}
+					close(release)
+					work.Wait()
+					return int(ok.Load()), pct3(times)
+				}
+				failedDone := make(chan struct{})
+				detection := make(chan int64, 1)
+				go func() {
+					for {
+						p.mu.RLock()
+						down := len(p.targetHealth) == 2 && !p.targetHealth[0] && !p.targetHealth[1]
+						p.mu.RUnlock()
+						if down {
+							detection <- time.Since(start).Microseconds()
+							return
+						}
+						select {
+						case <-failedDone:
+							detection <- -1
+							return
+						case <-time.After(50 * time.Microsecond):
+						}
+					}
+				}()
+				during, cost := wave()
+				close(failedDone)
+				det := <-detection
+				duration := time.Since(start).Microseconds()
+				total := probes.Load()
+				delta := lo() - initial
+				after := resources3(os.Getpid())
+				listen(b.Addr().String())
+				now := time.Now()
+				recovered, waits := wave()
+				restore := time.Since(now).Microseconds()
+				time.Sleep(200 * time.Millisecond)
+				close(stop)
+				streams.Wait()
+				wg.Wait()
+				log3(qaMap{"concurrent": count, "slowProbe": slow, "singleFailureBackupUs": takeover, "bothFailureObservedUs": det, "outageWaveUs": duration, "outageOK": during, "outageTimeUs": cost, "outageExtra": total, "peakHealth": peak.Load(), "allTrafficBytes": delta, "recovered": recovered, "recoveryWaveUs": restore, "recoveryTimeUs": waits, "recoveryExtra": probes.Load() - total, "before": before, "after": after, "breaks": breaks.Load(), "oldFlowRTTsUs": []any{pct3(lat[0]), pct3(lat[1]), pct3(lat[2])}})
+				if breaks.Load() != 0 || recovered != count || during != 0 {
+					t.Error("outage or recovery contract")
+				}
+			})
+		}
+	}
+}
