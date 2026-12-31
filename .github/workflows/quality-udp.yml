@@ -1,0 +1,72 @@
+name: Quality III socket attribution
+on:
+  push:
+    branches: [test/quality-phase-03]
+    paths: ['.github/workflows/quality-udp.yml']
+permissions:
+  contents: read
+jobs:
+  socket:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [direct, gost, guard, fxp]
+    env:
+      ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache-dependency-path: |
+            agent/go.sum
+            forwardx-fxp/go.sum
+      - name: Compile local test overlays and check runtime digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export D="$RUNNER_TEMP/probe"
+          bash scripts/quality-phase-03/compile.sh
+          if [ "$ENGINE" = gost ]; then
+            gh release download v2.3.333-monitor-rc.639abc97 -p forwardx-runtime-linux-amd64 -O "$D/gost"
+            echo "232a3bd87722085d213f716358ead57ae08e64b903e35b7b520d2f4402547b41  $D/gost" | sha256sum -c -
+            chmod 700 "$D/gost"
+          fi
+          (cd "$D"; sha256sum fxp agent.test) | sed 's/^/::notice title=image::/'
+      - name: Attribute each datagram within an isolated loopback
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/probe"
+          status=0
+          sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=1G -p MemorySwapMax=0             env D="$out" ENGINES="$ENGINE" QA_PRIMARY=1 GOMAXPROCS=2 bash -euc '
+              g=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+              grep -qx "200000 100000" "$g/cpu.max"
+              grep -qx 1073741824 "$g/memory.max"
+              grep -qx 0 "$g/memory.swap.max"
+              failed=0
+              bash scripts/quality-phase-03/run-udp.sh records || failed=1
+              cat "$g/memory.events" > "$D/records/memory"
+              exit "$failed"
+            ' || status=$?
+          cd "$out"
+          sudo chown -R "$(id -u):$(id -g)" records
+          tar -czf logs.tgz records
+          echo "::notice title=digest::$(sha256sum logs.tgz|cut -d' ' -f1)"
+          base64 -w0 logs.tgz|fold -w 3800|awk '{print "::notice title=piece."NR"::"$0}' >chunks
+          exit "$status"
+      - if: always()
+        run: sed -n '1,9p' "$RUNNER_TEMP/probe/chunks"
+      - if: always()
+        run: sed -n '10,18p' "$RUNNER_TEMP/probe/chunks"
+      - if: always()
+        run: sed -n '19,27p' "$RUNNER_TEMP/probe/chunks"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: udp-${{ matrix.engine }}
+          path: ${{ runner.temp }}/probe/logs.tgz

@@ -197,8 +197,15 @@ func TestOutage3(t *testing.T) {
 				time.Sleep(250 * time.Millisecond)
 				before := resources3(os.Getpid())
 				lo := func() uint64 {
-					n, _ := strconv.ParseUint(strings.TrimSpace(read3("/sys/class/net/lo/statistics/tx_bytes")), 10, 64)
-					return n
+					for _, ln := range strings.Split(read3("/proc/net/dev"), "\n") {
+						f := strings.Fields(ln)
+						if len(f) >= 10 && f[0] == "lo:" {
+							n, err := strconv.ParseUint(f[9], 10, 64)
+							must3(err)
+							return n
+						}
+					}
+					panic("missing namespace counter")
 				}
 				b.Close()
 				initial := lo()

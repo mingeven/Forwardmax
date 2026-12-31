@@ -1,0 +1,82 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestQualitySlow3(t *testing.T) {
+	resetTrafficBatchesForTest()
+	defer resetTrafficBatchesForTest()
+	var fail atomic.Bool
+	fail.Store(true)
+	var posts atomic.Int32
+	first := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/agent/traffic" {
+			w.WriteHeader(404)
+			return
+		}
+		if posts.Add(1) == 1 {
+			close(first)
+		}
+		time.Sleep(20 * time.Millisecond)
+		if fail.Load() {
+			w.WriteHeader(503)
+			return
+		}
+		w.WriteHeader(200)
+	}))
+	defer server.Close()
+	configFor := func(i int) config {
+		return config{PanelURL: server.URL, Token: strings.Repeat("x", 32), RuleID: i, ListenPort: 20000 + i, Role: "entry", TunnelID: 1}
+	}
+	for i := 1; i <= 24; i++ {
+		enqueueTraffic(configFor(i), 875000, 125, 1)
+	}
+	initial := trafficBatchPendingSnapshot()
+	begin := time.Now()
+	done := make(chan struct{})
+	go func() { flushTrafficBatches(); close(done) }()
+	select {
+	case <-first:
+	case <-time.After(time.Second):
+		t.Fatal("no posts")
+	}
+	start := time.Now()
+	for i := 1; i <= 24; i++ {
+		enqueueTraffic(configFor(i), 1000, 10, 1)
+	}
+	enqueueUs := time.Since(start).Microseconds()
+	<-done
+	pending := trafficBatchPendingSnapshot()
+	for k, v := range initial {
+		if v.reportID != pending[k].reportID || v.reportID == "" {
+			t.Fatal("retry identity")
+		}
+	}
+	t.Logf("slow503 posts=%d elapsed=%s pending=%d enqueue24us=%d idsPreserved=true", posts.Load(), time.Since(begin), len(pending), enqueueUs)
+	fail.Store(false)
+	flushTrafficBatches()
+	rest := trafficBatchSnapshot()
+	if len(rest) != 24 {
+		t.Fatal("new delta incorrectly cleared")
+	}
+	for _, rules := range rest {
+		for _, v := range rules {
+			if v.bytesIn != 1000 || v.bytesOut != 10 || v.connections != 1 {
+				t.Fatal("retry mismatch")
+			}
+		}
+	}
+	t.Logf("after success pendingNew=%d totalPosts=%d", len(rest), posts.Load())
+	flushTrafficBatches()
+	if len(trafficBatchSnapshot()) != 0 || posts.Load() != 72 {
+		t.Fatal("traffic not drained")
+	}
+	t.Logf("all drained posts=%d elapsed=%s", posts.Load(), time.Since(begin))
+}
