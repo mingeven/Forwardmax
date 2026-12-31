@@ -446,7 +446,7 @@ func (s *Session) writeLoop() {
 		}
 		if req.stream != nil {
 			s.mu.Lock()
-			err := req.stream.writeErrorLocked()
+			err := req.stream.writeErrorLocked(false)
 			s.mu.Unlock()
 			if err != nil {
 				req.result <- err
@@ -531,11 +531,14 @@ type Stream struct {
 }
 
 func (st *Stream) signalLocked() { close(st.changed); st.changed = make(chan struct{}) }
-func (st *Stream) writeErrorLocked() error {
-	if st.err != nil {
+func (st *Stream) writeErrorLocked(queued bool) error {
+	// Once queued, the physical writer owns the outcome. A fast peer can
+	// receive the final record, reply and close before Write returns locally.
+	// Keep checking local cancellation and deadlines while awaiting the result.
+	if st.err != nil && !(queued && st.err == io.EOF && st.remoteEOF) {
 		return st.err
 	}
-	if st.remoteEOF {
+	if st.remoteEOF && !queued {
 		return io.ErrClosedPipe
 	}
 	if st.session.err != nil {
@@ -625,7 +628,7 @@ func (st *Stream) send(f Frame) error {
 	queued := false
 	for {
 		s.mu.Lock()
-		err := st.writeErrorLocked()
+		err := st.writeErrorLocked(queued)
 		ch, deadline := st.changed, st.writeDeadline
 		s.mu.Unlock()
 		if err != nil {
@@ -719,7 +722,7 @@ func (st *Stream) reserveCredit(size int) (int, error) {
 	s := st.session
 	for {
 		s.mu.Lock()
-		if err := st.writeErrorLocked(); err != nil {
+		if err := st.writeErrorLocked(false); err != nil {
 			s.mu.Unlock()
 			return 0, err
 		}
