@@ -24,5 +24,12 @@ exec unshare -Urn bash -euo pipefail -c '
   ip -4 -br addr
   peer ip -4 -br addr
   iptables -t nat -S
+  if [[ $1 = guard ]]; then
+    nsenter --net=/proc/$other/ns/net -- python3 "$S/echo.py" & sink=$!
+    trap "kill $sink $other 2>/dev/null || true; wait $sink $other 2>/dev/null || true" EXIT
+    for _ in {1..100};do peer ss -4uln | grep -q :31000 && break; sleep .02;done
+    "$D/agent.test" -test.v -test.count=3 -test.timeout=30s -test.run "^TestOrdinary4$"
+    exit
+  fi
   python3 "$S/dual.py" "$1" "$other"
 ' _ "${1:?absolute path to test FXP}"

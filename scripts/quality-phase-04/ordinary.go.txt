@@ -1,0 +1,97 @@
+// Run only with dual.sh guard. The echo endpoint uses the second veth pair.
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"net"
+	"sort"
+	"testing"
+	"time"
+)
+
+func TestOrdinary4(t *testing.T) {
+	if v, e := net.InterfaceByName("qa2"); e != nil || v == nil {
+		t.Fatal("isolated lab required")
+	}
+	const dst = "10.74.2.2:31000"
+	var guards []*protocolGuardServer
+	for _, port := range []int{21000, 21001} {
+		g := newProtocolGuardServer(guardRule{RuleID: port, ListenPort: port, Protocol: "udp", TargetIP: "10.74.2.2", TargetPort: 31000})
+		u, e := net.ListenUDP("udp4", addr3("10.74.1.11", port))
+		must3(e)
+		g.udpConn = u
+		guards = append(guards, g)
+		defer g.close()
+		go g.serveUDP()
+	}
+	open := func(port int) *net.UDPConn {
+		c, e := net.DialUDP("udp4", addr3("10.74.1.1", 0), addr3("10.74.1.11", port))
+		must3(e)
+		return c
+	}
+	pack := func(d []int64) []int64 {
+		sort.Slice(d, func(i, j int) bool { return d[i] < d[j] })
+		return []int64{d[len(d)/2], d[len(d)*95/100], d[len(d)*99/100], d[len(d)-1]}
+	}
+	ping := func(c *net.UDPConn, seq int) int64 {
+		var b, r [1250]byte
+		binary.BigEndian.PutUint64(b[:], uint64(seq))
+		c.SetDeadline(time.Now().Add(time.Second))
+		at := time.Now()
+		_, e := c.Write(b[:])
+		must3(e)
+		n, e := c.Read(r[:])
+		must3(e)
+		if n != len(b) || !bytes.Equal(b[:], r[:]) {
+			panic("bad reply")
+		}
+		return time.Since(at).Microseconds()
+	}
+	a, b := open(21000), open(21001)
+	defer a.Close()
+	defer b.Close()
+	ping(a, 0)
+	ping(b, 0)
+	for _, fresh := range []bool{false, true} {
+		result := make(chan []int64, 2)
+		run := func(c *net.UDPConn, ch chan<- []int64) {
+			tick := time.NewTicker(time.Second / 700)
+			defer tick.Stop()
+			var d []int64
+			for i := 1; i <= 1400; i++ {
+				<-tick.C
+				d = append(d, ping(c, i))
+			}
+			ch <- pack(d)
+		}
+		ref := make(chan []int64, 1)
+		go run(a, result)
+		go run(b, ref)
+		var timing []int64
+		if fresh {
+			tick := time.NewTicker(5 * time.Millisecond)
+			for i := 0; i < 360; i++ {
+				<-tick.C
+				c := open(21000)
+				defer c.Close()
+				timing = append(timing, ping(c, i))
+			}
+			tick.Stop()
+			timing = pack(timing)
+		}
+		log3(qaMap{"same_us": <-result, "other_us": <-ref, "new_us": timing, "sessions": guards[0].monitoringUDP.Load(), "packets": guards[0].monitoringPacketsIn.Load()})
+	}
+	if guards[0].monitoringUDP.Load() != 361 {
+		t.Fatal("unexpected number of sessions")
+	}
+	var d []int64
+	for i := 0; i < 500; i++ {
+		at := time.Now()
+		c, e := net.DialTimeout("udp4", dst, 10*time.Second)
+		must3(e)
+		d = append(d, time.Since(at).Microseconds())
+		c.Close()
+	}
+	log3(qaMap{"numericDial_us": pack(d)})
+}
