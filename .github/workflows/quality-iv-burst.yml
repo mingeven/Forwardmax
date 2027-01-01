@@ -20,7 +20,7 @@ jobs:
           cache-dependency-path: |
             agent/go.sum
             forwardx-fxp/go.sum
-      - name: Compare both binaries on the same host
+      - name: Compare three builds with and without injected CPU contention
         run: |
           set -euo pipefail
           export D="$RUNNER_TEMP/probe"
@@ -35,7 +35,7 @@ jobs:
           sudo install -m 0700 "$D"/{fxp-before,fxp-after,fxp-final,agent.test} "$scratch/"
           status=0
           sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=1G -p MemorySwapMax=0 \
-            env D="$scratch" bash scripts/quality-phase-04/burst.sh || status=$?
+            env QA_ALTERNATE_CPU=1 D="$scratch" bash scripts/quality-phase-04/burst.sh || status=$?
           cd "$D"
           sudo tar -czf logs.tgz -C "$scratch" {before,after,final}-{1..6}
           sudo chown "$(id -u):$(id -g)" logs.tgz
