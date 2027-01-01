@@ -1,0 +1,38 @@
+400000 100000
+34359738368
+max
+=== RUN   TestQualityLoad
+=== RUN   TestQualityLoad/tcp
+    prior_test.go:103: before rssKiB=13596 fd=6 go=4
+    prior_test.go:67: echo=127.0.0.4:33297 receiveBuffer=4194304
+    prior_test.go:67: echo=127.0.0.5:42997 receiveBuffer=4194304
+    prior_test.go:227: Q17 tcp collectUs=31005 encodeUs=2475 raw=31351 gzipB64=6960
+    prior_test.go:233: phase=tcp second=1 records=120 rxMbps=7.00 sampleUs=33480 gzipB64=6960 rssKiB=20572 fd=256 go=374
+    prior_test.go:227: Q17 tcp collectUs=12494 encodeUs=4128 raw=31370 gzipB64=6980
+    prior_test.go:233: phase=tcp second=2 records=120 rxMbps=7.00 sampleUs=16622 gzipB64=6980 rssKiB=23424 fd=256 go=374
+    prior_test.go:227: Q17 tcp collectUs=61598 encodeUs=5266 raw=31371 gzipB64=6976
+    prior_test.go:233: phase=tcp second=3 records=120 rxMbps=7.07 sampleUs=66865 gzipB64=6976 rssKiB=26124 fd=256 go=374
+    prior_test.go:227: Q17 tcp collectUs=47278 encodeUs=757 raw=31373 gzipB64=6976
+    prior_test.go:233: phase=tcp second=4 records=120 rxMbps=6.72 sampleUs=48035 gzipB64=6976 rssKiB=28808 fd=256 go=372
+    prior_test.go:262: phase=tcp echoDrops=0 otherDrops=0
+    prior_test.go:282: phase=tcp rx=3500000/3500000 cpuOneCorePct=11.65 rttP50us=145 rttP95us=899 rttP99us=3939 maxUs=9143 jitterP95us=143
+    prior_test.go:108: closed rssKiB=31800 fd=8 go=4
+=== RUN   TestQualityLoad/udp
+    prior_test.go:103: before rssKiB=31800 fd=8 go=4
+    prior_test.go:67: echo=127.0.0.4:40277 receiveBuffer=4194304
+    prior_test.go:67: echo=127.0.0.5:42633 receiveBuffer=4194304
+    prior_test.go:227: Q17 udp collectUs=6994 encodeUs=7627 raw=31530 gzipB64=6972
+    prior_test.go:233: phase=udp second=1 records=120 rxMbps=84.00 sampleUs=14621 gzipB64=6972 rssKiB=34504 fd=274 go=404
+    prior_test.go:227: Q17 udp collectUs=21319 encodeUs=6306 raw=31604 gzipB64=7072
+    prior_test.go:233: phase=udp second=2 records=120 rxMbps=84.63 sampleUs=27626 gzipB64=7072 rssKiB=34580 fd=274 go=404
+    prior_test.go:227: Q17 udp collectUs=21410 encodeUs=5640 raw=31604 gzipB64=6988
+    prior_test.go:233: phase=udp second=3 records=120 rxMbps=83.37 sampleUs=27051 gzipB64=6988 rssKiB=36976 fd=274 go=404
+    prior_test.go:227: Q17 udp collectUs=89449 encodeUs=3868 raw=31604 gzipB64=6980
+    prior_test.go:233: phase=udp second=4 records=120 rxMbps=84.00 sampleUs=93318 gzipB64=6980 rssKiB=41036 fd=274 go=380
+    prior_test.go:262: phase=udp echoDrops=0 otherDrops=0
+    prior_test.go:282: phase=udp rx=42000000/42000000 cpuOneCorePct=40.90 rttP50us=546 rttP95us=5014 rttP99us=19112 maxUs=102935 jitterP95us=323
+    prior_test.go:108: closed rssKiB=41400 fd=6 go=4
+--- PASS: TestQualityLoad (9.05s)
+    --- PASS: TestQualityLoad/tcp (4.51s)
+    --- PASS: TestQualityLoad/udp (4.53s)
+PASS

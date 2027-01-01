@@ -1,0 +1,62 @@
+=== RUN   TestQualitySlow3
+2026/12/31 16:54:56 traffic batch report rejected firstRule=19 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=23 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=9 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=2 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=6 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=22 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=21 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=20 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=1 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=8 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=4 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=17 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=16 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=18 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=10 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=24 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=13 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=15 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=11 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=14 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=3 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=7 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=12 rules=1 status=503
+2026/12/31 16:54:57 traffic batch report rejected firstRule=5 rules=1 status=503
+    quality_slow_test.go:62: slow503 posts=24 elapsed=594.921169ms pending=24 enqueue24us=1124 idsPreserved=true
+    quality_slow_test.go:76: after success pendingNew=24 totalPosts=48
+    quality_slow_test.go:81: all drained posts=72 elapsed=1.681933997s
+--- PASS: TestQualitySlow3 (1.69s)
+=== RUN   TestIsolatedTCPExitPolicyRoutesNewConnectionsWithoutRestart
+2026/12/31 16:54:58 exit tcp listening on :43849 tunnel=74312
+2026/12/31 16:54:58 exit tcp listening on :40921 tunnel=74312
+2026/12/31 16:54:58 entry exit selector exits=127.0.0.1:43849,127.0.0.1:40921 strategy=round_robin
+2026/12/31 16:54:58 entry tcp listening on :40587 tunnel=74312 rule=1
+2026/12/31 16:54:58 exit endpoint setup index=0 endpoint=127.0.0.1:43849 setupMs=4
+2026/12/31 16:54:58 traffic report skipped role="entry" tunnel=74312 rule=1 listen=40587 missing=panelUrl,token
+2026/12/31 16:54:59 exit tcp sessions drained tunnel=74312 rule=0
+2026/12/31 16:54:59 exit tcp listening on :43849 tunnel=74312
+2026/12/31 16:55:04 exit tcp sessions drained tunnel=74312 rule=0
+2026/12/31 16:55:04 entry tcp sessions drained tunnel=74312 rule=1
+2026/12/31 16:55:04 exit tcp sessions drained tunnel=74312 rule=0
+--- PASS: TestIsolatedTCPExitPolicyRoutesNewConnectionsWithoutRestart (5.54s)
+=== RUN   TestIsolatedTCPExitResilienceLeaseAndFlapBoundaries
+--- PASS: TestIsolatedTCPExitResilienceLeaseAndFlapBoundaries (0.01s)
+=== RUN   TestIsolatedTCPExitResilienceUsesAuthenticatedPaths
+2026/12/31 16:55:04 exit tcp listening on :38681 tunnel=74317
+2026/12/31 16:55:04 exit tcp listening on :37911 tunnel=74317
+2026/12/31 16:55:04 entry exit selector exits=127.0.0.1:38681,127.0.0.1:37911 strategy=round_robin
+2026/12/31 16:55:10 exit tcp session drain timeout tunnel=74317 rule=0 timeout=5s
+2026/12/31 16:55:10 exit tcp listening on :38681 tunnel=74317
+2026/12/31 16:55:16 exit tcp session drain timeout tunnel=74317 rule=0 timeout=5s
+2026/12/31 16:55:16 exit tcp sessions drained tunnel=74317 rule=0
+--- PASS: TestIsolatedTCPExitResilienceUsesAuthenticatedPaths (12.87s)
+=== RUN   TestIsolatedTCPExitBootFenceRejectsPreviousBootGrant
+--- PASS: TestIsolatedTCPExitBootFenceRejectsPreviousBootGrant (0.03s)
+=== RUN   TestTrafficBatchRetainsFailedReportsAndAcknowledgesSuccess
+2026/12/31 16:55:17 traffic batch report rejected firstRule=42 rules=1 status=503
+--- PASS: TestTrafficBatchRetainsFailedReportsAndAcknowledgesSuccess (0.01s)
+=== RUN   TestTrafficRequestFailureRetainsBatchAndIsRateLimited
+--- PASS: TestTrafficRequestFailureRetainsBatchAndIsRateLimited (0.00s)
+PASS
+ok  	github.com/poouo/Forwardx/forwardx-fxp	21.247s

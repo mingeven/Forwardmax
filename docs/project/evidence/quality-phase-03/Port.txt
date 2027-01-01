@@ -1,0 +1,10 @@
+=== RUN   TestPort3
+=== RUN   TestPort3/false
+{"combined":{"1":64000,"2":128000},"expected":[64000,128000],"samePort":false,"separate":{"1":64000,"2":128000}}
+=== RUN   TestPort3/true
+{"combined":{"2":128000},"expected":[64000,128000],"samePort":true,"separate":{"1":64000,"2":128000}}
+    edges_test.go:88: not independently observable
+--- FAIL: TestPort3 (1.27s)
+    --- PASS: TestPort3/false (0.62s)
+    --- FAIL: TestPort3/true (0.65s)
+FAIL

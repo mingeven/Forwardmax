@@ -1,0 +1,21 @@
+=== RUN   TestUDPPort3
+=== RUN   TestUDPPort3/udp
+=== RUN   TestUDPPort3/udp/false
+{"combined":{"1":64000,"2":128000},"expected":[64000,128000],"samePort":false,"separate":{"1":64000,"2":128000}}
+=== RUN   TestUDPPort3/udp/true
+{"combined":{"2":128000},"expected":[64000,128000],"samePort":true,"separate":{"1":64000,"2":128000}}
+    edges_test.go:123: not independently observable
+=== RUN   TestUDPPort3/mixed
+=== RUN   TestUDPPort3/mixed/false
+{"combined":{"1":64000,"2":128000},"expected":[64000,128000],"samePort":false,"separate":{"1":64000,"2":128000}}
+=== RUN   TestUDPPort3/mixed/true
+{"combined":{"2":128000},"expected":[64000,128000],"samePort":true,"separate":{"1":64000,"2":128000}}
+    edges_test.go:123: not independently observable
+--- FAIL: TestUDPPort3 (3.06s)
+    --- FAIL: TestUDPPort3/udp (1.65s)
+        --- PASS: TestUDPPort3/udp/false (0.82s)
+        --- FAIL: TestUDPPort3/udp/true (0.83s)
+    --- FAIL: TestUDPPort3/mixed (1.42s)
+        --- PASS: TestUDPPort3/mixed/false (0.72s)
+        --- FAIL: TestUDPPort3/mixed/true (0.70s)
+FAIL

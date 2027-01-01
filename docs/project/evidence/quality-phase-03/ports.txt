@@ -1,0 +1,30 @@
+[Security] Using a generated persistent cookie secret.
+[Database] SQLite opened at /tmp/q3-port-u5rqD3/test.db
+{"hostId":1,"sourcePort":21000,"clientEntryAddress":"192.0.2.21","protocol":"tcp","result":1}
+{"hostId":1,"sourcePort":21000,"clientEntryAddress":"192.0.2.22","protocol":"tcp","result":"端口 21000 已被其他规则占用"}
+{"hostId":1,"sourcePort":21000,"clientEntryAddress":"192.0.2.22","protocol":"udp","result":"端口 21000 已被其他规则占用"}
+{"hostId":1,"sourcePort":21001,"clientEntryAddress":"192.0.2.22","protocol":"udp","result":2}
+{"hostId":2,"sourcePort":21000,"clientEntryAddress":"192.0.2.22","protocol":"tcp","result":3}
+[
+  {
+    id: 1,
+    hostId: 1,
+    sourcePort: 21000,
+    clientEntryAddress: '192.0.2.21',
+    protocol: 'tcp'
+  },
+  {
+    id: 2,
+    hostId: 1,
+    sourcePort: 21001,
+    clientEntryAddress: '192.0.2.22',
+    protocol: 'udp'
+  },
+  {
+    id: 3,
+    hostId: 2,
+    sourcePort: 21000,
+    clientEntryAddress: '192.0.2.22',
+    protocol: 'tcp'
+  }
+]

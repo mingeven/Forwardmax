@@ -1,0 +1,7 @@
+{
+  RetransSegs: 2,
+  InErrors: 500,
+  RcvbufErrors: 400,
+  tcp: [ 0, 0, 0, 0 ],
+  udp: [ 0, 0, 0, 0 ]
+}

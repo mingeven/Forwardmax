@@ -1,0 +1,19 @@
+=== RUN   TestWatch3
+=== RUN   TestWatch3/0
+2026/12/31 17:06:36 exit tcp listening on :45593 tunnel=74317
+    quality_watcher_test.go:84: slow=0 firstGood=254.351155ms admitted=763.516426ms allBadObserved=0s slowAccepts=0 maxLockWait=4.415596ms
+2026/12/31 17:06:39 exit tcp sessions drained tunnel=74317 rule=0
+=== RUN   TestWatch3/2
+2026/12/31 17:06:39 exit tcp listening on :37653 tunnel=74317
+    quality_watcher_test.go:84: slow=2 firstGood=254.034126ms admitted=1.00388209s allBadObserved=654.339555ms slowAccepts=11 maxLockWait=2.793346ms
+2026/12/31 17:06:43 exit tcp sessions drained tunnel=74317 rule=0
+=== RUN   TestWatch3/3
+2026/12/31 17:06:43 exit tcp listening on :39593 tunnel=74317
+    quality_watcher_test.go:84: slow=3 firstGood=656.797316ms admitted=1.206127595s allBadObserved=857.405927ms slowAccepts=14 maxLockWait=294.617µs
+2026/12/31 17:06:47 exit tcp sessions drained tunnel=74317 rule=0
+--- PASS: TestWatch3 (11.16s)
+    --- PASS: TestWatch3/0 (3.66s)
+    --- PASS: TestWatch3/2 (3.78s)
+    --- PASS: TestWatch3/3 (3.71s)
+PASS
+ok  	github.com/poouo/Forwardx/forwardx-fxp	12.203s

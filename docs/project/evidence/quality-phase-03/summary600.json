@@ -1,0 +1,722 @@
+{
+  "actualMs": 600096.204392,
+  "churn": 74,
+  "churnFailed": 2,
+  "clientCpuPct": 50.872,
+  "clientFdPeak": 49,
+  "clientRssPeak": 165994496,
+  "control": {
+    "entry1": {
+      "monitorBodyBytes": 5923698,
+      "monitorWrites": 717,
+      "presenceBodyBytes": 6770475,
+      "rx": 21406804,
+      "tcpingAttempts": 1050,
+      "tx": 8101730
+    },
+    "entry2": {
+      "monitorBodyBytes": 4796612,
+      "monitorWrites": 631,
+      "presenceBodyBytes": 5541823,
+      "rx": 23420692,
+      "skippedIntervals": 1,
+      "tcpingAttempts": 1146,
+      "tx": 6462954
+    },
+    "exit1": {
+      "monitorBodyBytes": 531548,
+      "monitorWrites": 237,
+      "presenceBodyBytes": 811445,
+      "rx": 599656,
+      "tcpingAttempts": 300,
+      "tx": 1045810
+    },
+    "exit2": {
+      "monitorBodyBytes": 537232,
+      "monitorWrites": 240,
+      "presenceBodyBytes": 820672,
+      "rx": 619539,
+      "tcpingAttempts": 300,
+      "tx": 1068490
+    }
+  },
+  "cpuPct": 197.051,
+  "db": [
+    {
+      "-shm": 32768,
+      "-wal": 4165352,
+      "db": 2600960
+    },
+    {
+      "-shm": 32768,
+      "-wal": 4276592,
+      "db": 3047424
+    },
+    {
+      "-shm": 32768,
+      "-wal": 4276592,
+      "db": 3047424
+    }
+  ],
+  "elapsedSamples": [
+    0,
+    30.026107524000004,
+    60.194509796999995,
+    90.167423359,
+    120.08391447599999,
+    150.14039301600002,
+    180.044784545,
+    210.19638586000002,
+    240.167550702,
+    270.16259142099995,
+    300.03242218299994,
+    330.015593311,
+    360.06511505199995,
+    390.14548308400003,
+    420.142481416,
+    450.154273637,
+    480.132396068,
+    510.163549675,
+    540.1613952179999,
+    570.1341007110001,
+    600,
+    616
+  ],
+  "flows": {
+    "tcp/fxp-entry-v1": {
+      "afterEcho": 0,
+      "beforeEcho": 0,
+      "breaks": 0,
+      "dup": 0,
+      "echoGap": 0,
+      "errors": 0,
+      "exitReceived": 2137167500,
+      "exitSent": 2137167500,
+      "invalid": 0,
+      "missing": 0,
+      "rx": 1709734,
+      "rxMbps": 28.491,
+      "tx": 1709734,
+      "txMbps": 28.491,
+      "worstJitterus": [
+        30,
+        4830,
+        28890
+      ],
+      "worstRttus": [
+        4320,
+        36630,
+        51500
+      ]
+    },
+    "tcp/gost-native-v1": {
+      "afterEcho": 0,
+      "beforeEcho": 0,
+      "breaks": 0,
+      "dup": 0,
+      "echoGap": 0,
+      "errors": 0,
+      "exitReceived": 2137167500,
+      "exitSent": 2137167500,
+      "invalid": 0,
+      "missing": 0,
+      "rx": 1709734,
+      "rxMbps": 28.491,
+      "tx": 1709734,
+      "txMbps": 28.491,
+      "worstJitterus": [
+        30,
+        4790,
+        27510
+      ],
+      "worstRttus": [
+        2870,
+        33870,
+        49030
+      ]
+    },
+    "tcp/guard-native-v1": {
+      "afterEcho": 0,
+      "beforeEcho": 0,
+      "breaks": 0,
+      "dup": 0,
+      "echoGap": 0,
+      "errors": 0,
+      "exitReceived": 2137167500,
+      "exitSent": 2137167500,
+      "invalid": 0,
+      "missing": 0,
+      "rx": 1709734,
+      "rxMbps": 28.491,
+      "tx": 1709734,
+      "txMbps": 28.491,
+      "worstJitterus": [
+        30,
+        4810,
+        27940
+      ],
+      "worstRttus": [
+        2880,
+        34310,
+        49340
+      ]
+    },
+    "udp/fxp-entry-v1": {
+      "afterEcho": 1660,
+      "beforeEcho": 2230,
+      "breaks": 0,
+      "dup": 0,
+      "echoGap": 0,
+      "errors": 0,
+      "exitReceived": 2134380000,
+      "exitSent": 2134380000,
+      "invalid": 0,
+      "missing": 3890,
+      "rx": 1705844,
+      "rxMbps": 28.42618,
+      "tx": 1709734,
+      "txMbps": 28.491,
+      "worstJitterus": [
+        60,
+        4820,
+        31140
+      ],
+      "worstRttus": [
+        7140,
+        49290,
+        88230
+      ]
+    },
+    "udp/gost-native-v1": {
+      "afterEcho": 0,
+      "beforeEcho": 1027,
+      "breaks": 0,
+      "dup": 0,
+      "echoGap": 0,
+      "errors": 0,
+      "exitReceived": 2135883750,
+      "exitSent": 2135883750,
+      "invalid": 0,
+      "missing": 1027,
+      "rx": 1708707,
+      "rxMbps": 28.47388,
+      "tx": 1709734,
+      "txMbps": 28.491,
+      "worstJitterus": [
+        30,
+        4820,
+        29290
+      ],
+      "worstRttus": [
+        4970,
+        42570,
+        81840
+      ]
+    },
+    "udp/guard-native-v1": {
+      "afterEcho": 0,
+      "beforeEcho": 103,
+      "breaks": 0,
+      "dup": 0,
+      "echoGap": 0,
+      "errors": 0,
+      "exitReceived": 2137038750,
+      "exitSent": 2137038750,
+      "invalid": 0,
+      "missing": 103,
+      "rx": 1709631,
+      "rxMbps": 28.48928,
+      "tx": 1709734,
+      "txMbps": 28.491,
+      "worstJitterus": [
+        30,
+        4820,
+        29130
+      ],
+      "worstRttus": [
+        5010,
+        44340,
+        98230
+      ]
+    }
+  },
+  "hosts": 4,
+  "lagMax": 71.63983800000278,
+  "maxQueues": {
+    "entry1": {
+      "tcp": [
+        165000,
+        71250,
+        13750,
+        0
+      ],
+      "udp": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "entry2": {
+      "tcp": [
+        10612,
+        0,
+        0,
+        0
+      ],
+      "udp": [
+        0,
+        516096,
+        96768,
+        0
+      ]
+    },
+    "exit1": {
+      "tcp": [
+        55000,
+        35000,
+        7500,
+        0
+      ],
+      "udp": [
+        0,
+        55296,
+        16128,
+        103
+      ]
+    },
+    "exit2": {
+      "tcp": [
+        32500,
+        30000,
+        11250,
+        0
+      ],
+      "udp": [
+        2304,
+        684288,
+        292608,
+        33
+      ]
+    },
+    "panel": {
+      "tcp": [
+        1,
+        0,
+        0,
+        0
+      ],
+      "udp": [
+        0,
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "memEvents": {
+    "high": 0,
+    "low": 0,
+    "max": 0,
+    "oom": 0,
+    "oom_group_kill": 0,
+    "oom_kill": 0,
+    "sock_throttled": 0
+  },
+  "memory": [
+    508334080,
+    523251712,
+    522604544
+  ],
+  "memoryPeak": 592547840,
+  "namespaceRetrans": {
+    "entry1": 39574,
+    "entry2": 29,
+    "exit1": 7920,
+    "exit2": 7417,
+    "panel": 20
+  },
+  "observedSeconds": 603.429,
+  "process": {
+    "entry1/forwardx-agent-": {
+      "cpuPct": 11.574,
+      "fds": [
+        68,
+        68,
+        62,
+        54
+      ],
+      "goroutines": [
+        112,
+        158,
+        144,
+        132
+      ],
+      "heap": [
+        16824232,
+        27493560,
+        13947088,
+        17510576
+      ],
+      "rssKiB": [
+        39668,
+        46740,
+        36560,
+        36296
+      ]
+    },
+    "entry1/forwardx-fxp": {
+      "cpuPct": 11.576,
+      "fds": [
+        62,
+        64,
+        64,
+        54
+      ],
+      "goroutines": [
+        null,
+        160,
+        150,
+        138
+      ],
+      "heap": [
+        null,
+        5959176,
+        4209760,
+        4992848
+      ],
+      "rssKiB": [
+        18928,
+        27936,
+        27728,
+        27744
+      ]
+    },
+    "entry1/forwardx-runtim": {
+      "cpuPct": 10.112,
+      "fds": [
+        58,
+        58,
+        54,
+        46
+      ],
+      "rssKiB": [
+        42456,
+        54356,
+        53952,
+        53576
+      ]
+    },
+    "entry1/sleep": {
+      "cpuPct": 0.0,
+      "fds": [
+        3,
+        3,
+        3,
+        3
+      ],
+      "rssKiB": [
+        1440,
+        1440,
+        1440,
+        1440
+      ]
+    },
+    "entry2/forwardx-agent-": {
+      "cpuPct": 16.955,
+      "fds": [
+        60,
+        65,
+        58,
+        59
+      ],
+      "goroutines": [
+        112,
+        149,
+        136,
+        138
+      ],
+      "heap": [
+        22761872,
+        25964400,
+        19332120,
+        15879224
+      ],
+      "rssKiB": [
+        58956,
+        58956,
+        36696,
+        36700
+      ]
+    },
+    "entry2/forwardx-fxp": {
+      "cpuPct": 32.481,
+      "fds": [
+        55,
+        56,
+        56,
+        54
+      ],
+      "goroutines": [
+        null,
+        152,
+        142,
+        146
+      ],
+      "heap": [
+        null,
+        6534944,
+        3908720,
+        2687008
+      ],
+      "rssKiB": [
+        18144,
+        28444,
+        27208,
+        27292
+      ]
+    },
+    "entry2/forwardx-runtim": {
+      "cpuPct": 17.159,
+      "fds": [
+        50,
+        54,
+        50,
+        50
+      ],
+      "rssKiB": [
+        42836,
+        56676,
+        55624,
+        55648
+      ]
+    },
+    "entry2/sleep": {
+      "cpuPct": 0.0,
+      "fds": [
+        3,
+        3,
+        3,
+        3
+      ],
+      "rssKiB": [
+        1404,
+        1404,
+        1404,
+        1404
+      ]
+    },
+    "exit1/echo": {
+      "cpuPct": 24.048,
+      "fds": [
+        268,
+        268,
+        268,
+        261
+      ],
+      "rssKiB": [
+        58348,
+        72828,
+        72828,
+        72832
+      ]
+    },
+    "exit1/forwardx-agent-": {
+      "cpuPct": 0.123,
+      "fds": [
+        14,
+        14,
+        14,
+        14
+      ],
+      "goroutines": [
+        51,
+        51,
+        49,
+        47
+      ],
+      "heap": [
+        8469128,
+        9757920,
+        8583816,
+        9178504
+      ],
+      "rssKiB": [
+        22028,
+        23996,
+        22932,
+        22792
+      ]
+    },
+    "exit1/forwardx-fxp": {
+      "cpuPct": 21.366,
+      "fds": [
+        24,
+        26,
+        22,
+        18
+      ],
+      "goroutines": [
+        null,
+        38,
+        30,
+        24
+      ],
+      "heap": [
+        null,
+        7489832,
+        2739784,
+        4055280
+      ],
+      "rssKiB": [
+        17328,
+        26904,
+        25064,
+        25064
+      ]
+    },
+    "exit1/sleep": {
+      "cpuPct": 0.0,
+      "fds": [
+        3,
+        3,
+        3,
+        3
+      ],
+      "rssKiB": [
+        1404,
+        1404,
+        1404,
+        1404
+      ]
+    },
+    "exit2/echo": {
+      "cpuPct": 23.729,
+      "fds": [
+        268,
+        268,
+        268,
+        261
+      ],
+      "rssKiB": [
+        58376,
+        72780,
+        72780,
+        72780
+      ]
+    },
+    "exit2/forwardx-agent-": {
+      "cpuPct": 0.126,
+      "fds": [
+        14,
+        15,
+        14,
+        14
+      ],
+      "goroutines": [
+        51,
+        51,
+        49,
+        47
+      ],
+      "heap": [
+        6762944,
+        10606464,
+        8577040,
+        9171648
+      ],
+      "rssKiB": [
+        21492,
+        24212,
+        23052,
+        22808
+      ]
+    },
+    "exit2/forwardx-fxp": {
+      "cpuPct": 20.73,
+      "fds": [
+        24,
+        26,
+        22,
+        18
+      ],
+      "goroutines": [
+        null,
+        38,
+        30,
+        24
+      ],
+      "heap": [
+        null,
+        7260400,
+        5182536,
+        2861208
+      ],
+      "rssKiB": [
+        17008,
+        26832,
+        25376,
+        25376
+      ]
+    },
+    "exit2/sleep": {
+      "cpuPct": 0.0,
+      "fds": [
+        3,
+        3,
+        3,
+        3
+      ],
+      "rssKiB": [
+        1428,
+        1428,
+        1428,
+        1428
+      ]
+    },
+    "panel/node": {
+      "cpuPct": 3.212,
+      "fds": [
+        34,
+        36,
+        34,
+        31
+      ],
+      "rssKiB": [
+        290816,
+        296176,
+        239884,
+        240288
+      ]
+    },
+    "panel/tini": {
+      "cpuPct": 0.002,
+      "fds": [
+        3,
+        3,
+        3,
+        3
+      ],
+      "rssKiB": [
+        1296,
+        1296,
+        1284,
+        1284
+      ]
+    }
+  },
+  "seconds": 600,
+  "statuses": {
+    "fresh": 24
+  },
+  "throttled": 5842,
+  "unsentBudget": 1452,
+  "verdict": {
+    "at": "2026-12-31T16:56:41.324Z",
+    "check": "quality-window",
+    "error": "sequence or accounting discrepancy",
+    "result": "failed",
+    "source": "9b4ec524db5090bc299e76484ba3e5007575b4cc",
+    "stage": "result"
+  }
+}

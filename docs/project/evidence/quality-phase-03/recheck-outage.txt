@@ -1,0 +1,301 @@
+=== RUN   TestOutage3
+=== RUN   TestOutage3/1-false
+2026-12-31T16:55:03Z failover target unhealthy rule=33 source=0 index=0 target=127.0.0.2:45171 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:03Z failover switch rule=33 source=0 0->1 target=127.0.0.3:35965 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:04Z failover target unhealthy rule=33 source=0 index=1 target=127.0.0.3:35965 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:04Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:45171: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+{"after":{"fd":37,"pid":169114,"rssPages":"3737","sched":[78003557,763632,401],"sysTicks":"5","userTicks":"2"},"allTrafficBytes":9478,"before":{"fd":38,"pid":169114,"rssPages":"3641","sched":[75768884,763632,377],"sysTicks":"5","userTicks":"2"},"bothFailureObservedUs":1269,"breaks":0,"concurrent":1,"oldFlowRTTsUs":[[204,571,1358,1358],[181,614,1515,1515],[161,660,1401,1401]],"outageExtra":2,"outageOK":0,"outageTimeUs":[1664,1664,1664,1664],"outageWaveUs":1691,"peakHealth":1,"recovered":1,"recoveryExtra":0,"recoveryTimeUs":[3292,3292,3292,3292],"recoveryWaveUs":3318,"singleFailureBackupUs":4151,"slowProbe":false}
+=== RUN   TestOutage3/1-true
+2026-12-31T16:55:04Z failover target unhealthy rule=33 source=0 index=0 target=127.0.0.2:36667 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:04Z failover switch rule=33 source=0 0->1 target=127.0.0.3:45977 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:04Z failover target unhealthy rule=33 source=0 index=1 target=127.0.0.3:45977 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:04Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36667: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+{"after":{"fd":43,"pid":169114,"rssPages":"4281","sched":[134552524,10280521,995],"sysTicks":"10","userTicks":"3"},"allTrafficBytes":537598,"before":{"fd":44,"pid":169114,"rssPages":"4089","sched":[126214284,9221609,941],"sysTicks":"10","userTicks":"2"},"bothFailureObservedUs":3211,"breaks":0,"concurrent":1,"oldFlowRTTsUs":[[146,592,1503,1503],[180,625,1207,1207],[152,548,1763,1763]],"outageExtra":2,"outageOK":0,"outageTimeUs":[52872,52872,52872,52872],"outageWaveUs":52918,"peakHealth":1,"recovered":1,"recoveryExtra":0,"recoveryTimeUs":[999,999,999,999],"recoveryWaveUs":1021,"singleFailureBackupUs":535,"slowProbe":true}
+=== RUN   TestOutage3/12-false
+2026-12-31T16:55:04Z failover target unhealthy rule=33 source=0 index=0 target=127.0.0.2:42471 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:04Z failover switch rule=33 source=0 0->1 target=127.0.0.3:35449 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover target unhealthy rule=33 source=0 index=1 target=127.0.0.3:35449 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35449: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35449: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35449: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35449: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:42471: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35449: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35449: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35449: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35449: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:42471: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:42471: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:42471: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+{"after":{"fd":43,"pid":169114,"rssPages":"4409","sched":[178688811,13510875,1522],"sysTicks":"14","userTicks":"3"},"allTrafficBytes":377796,"before":{"fd":44,"pid":169114,"rssPages":"4377","sched":[162890348,12653552,1434],"sysTicks":"13","userTicks":"3"},"bothFailureObservedUs":17646,"breaks":0,"concurrent":12,"oldFlowRTTsUs":[[107,511,1202,1202],[144,634,1289,1289],[87,483,1229,1229]],"outageExtra":24,"outageOK":0,"outageTimeUs":[19480,20210,20210,20210],"outageWaveUs":20774,"peakHealth":9,"recovered":12,"recoveryExtra":0,"recoveryTimeUs":[27438,27790,27790,27790],"recoveryWaveUs":28400,"singleFailureBackupUs":1162,"slowProbe":false}
+=== RUN   TestOutage3/12-true
+2026-12-31T16:55:05Z failover target unhealthy rule=33 source=0 index=0 target=127.0.0.2:34819 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover switch rule=33 source=0 0->1 target=127.0.0.3:35991 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover target unhealthy rule=33 source=0 index=1 target=127.0.0.3:35991 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34819: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35991: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35991: connect: connection refused
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35991: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35991: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35991: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35991: connect: connection refused
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35991: connect: connection refused
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35991: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35991: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35991: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:35991: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+{"after":{"fd":97,"pid":169114,"rssPages":"4601","sched":[256706317,19135738,2147],"sysTicks":"21","userTicks":"3"},"allTrafficBytes":641856,"before":{"fd":98,"pid":169114,"rssPages":"4601","sched":[239770306,19116448,2101],"sysTicks":"20","userTicks":"3"},"bothFailureObservedUs":4237,"breaks":0,"concurrent":12,"oldFlowRTTsUs":[[177,2336,3063,3063],[152,791,3957,3957],[199,2609,3060,3060]],"outageExtra":24,"outageOK":0,"outageTimeUs":[56322,57083,57083,57083],"outageWaveUs":57151,"peakHealth":12,"recovered":12,"recoveryExtra":0,"recoveryTimeUs":[3896,4446,4446,4446],"recoveryWaveUs":4697,"singleFailureBackupUs":928,"slowProbe":true}
+=== RUN   TestOutage3/48-false
+2026-12-31T16:55:05Z failover target unhealthy rule=33 source=0 index=0 target=127.0.0.2:36217 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:05Z failover switch rule=33 source=0 0->1 target=127.0.0.3:36953 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover target unhealthy rule=33 source=0 index=1 target=127.0.0.3:36953 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:36217: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:36953: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+{"after":{"fd":101,"pid":169114,"rssPages":"4665","sched":[390556986,24086805,2446],"sysTicks":"27","userTicks":"11"},"allTrafficBytes":666192,"before":{"fd":102,"pid":169114,"rssPages":"4601","sched":[349328659,24037752,2426],"sysTicks":"24","userTicks":"9"},"bothFailureObservedUs":9008,"breaks":0,"concurrent":48,"oldFlowRTTsUs":[[145,4810,30426,30426],[147,4256,41993,41993],[131,4868,30418,30418]],"outageExtra":96,"outageOK":0,"outageTimeUs":[14456,19366,19563,19563],"outageWaveUs":22016,"peakHealth":35,"recovered":48,"recoveryExtra":0,"recoveryTimeUs":[39930,42542,42585,42585],"recoveryWaveUs":47144,"singleFailureBackupUs":5323,"slowProbe":false}
+=== RUN   TestOutage3/48-true
+2026-12-31T16:55:06Z failover target unhealthy rule=33 source=0 index=0 target=127.0.0.2:34737 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover switch rule=33 source=0 0->1 target=127.0.0.3:32969 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover target unhealthy rule=33 source=0 index=1 target=127.0.0.3:32969 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.2:34737: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+2026-12-31T16:55:06Z failover dial failed rule=33 no target available after trying 2 targets: dial tcp4 127.0.0.3:32969: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+{"after":{"fd":303,"pid":169114,"rssPages":"5081","sched":[498378780,25848082,2922],"sysTicks":"34","userTicks":"15"},"allTrafficBytes":1053328,"before":{"fd":304,"pid":169114,"rssPages":"5081","sched":[477069457,25579494,2875],"sysTicks":"33","userTicks":"14"},"bothFailureObservedUs":2162,"breaks":0,"concurrent":48,"oldFlowRTTsUs":[[146,552,4378,4378],[154,814,2893,2893],[161,741,2539,2539]],"outageExtra":96,"outageOK":0,"outageTimeUs":[53923,55326,56661,56661],"outageWaveUs":58299,"peakHealth":48,"recovered":48,"recoveryExtra":0,"recoveryTimeUs":[10324,12192,13041,13041],"recoveryWaveUs":15534,"singleFailureBackupUs":372,"slowProbe":true}
+--- PASS: TestOutage3 (3.08s)
+    --- PASS: TestOutage3/1-false (0.47s)
+    --- PASS: TestOutage3/1-true (0.51s)
+    --- PASS: TestOutage3/12-false (0.50s)
+    --- PASS: TestOutage3/12-true (0.53s)
+    --- PASS: TestOutage3/48-false (0.54s)
+    --- PASS: TestOutage3/48-true (0.53s)
+PASS

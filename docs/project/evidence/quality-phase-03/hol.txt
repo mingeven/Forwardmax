@@ -1,0 +1,28 @@
+400000 100000
+34359738368
+max
+=== RUN   TestHOL3
+=== RUN   TestHOL3/0s
+    hol_test.go:99: inject=0s independent=21.291µs same=12.178µs recovered=12.386µs
+=== RUN   TestHOL3/80ms
+    hol_test.go:99: inject=80ms independent=47.79µs same=80.95295ms recovered=13.029µs
+--- PASS: TestHOL3 (0.09s)
+    --- PASS: TestHOL3/0s (0.00s)
+    --- PASS: TestHOL3/80ms (0.09s)
+=== RUN   TestHOL3
+=== RUN   TestHOL3/0s
+    hol_test.go:99: inject=0s independent=20.637µs same=11.033µs recovered=10.252µs
+=== RUN   TestHOL3/80ms
+    hol_test.go:99: inject=80ms independent=16.64µs same=81.161466ms recovered=18.906µs
+--- PASS: TestHOL3 (0.08s)
+    --- PASS: TestHOL3/0s (0.00s)
+    --- PASS: TestHOL3/80ms (0.08s)
+=== RUN   TestHOL3
+=== RUN   TestHOL3/0s
+    hol_test.go:99: inject=0s independent=71.133µs same=15.03µs recovered=11.089µs
+=== RUN   TestHOL3/80ms
+    hol_test.go:99: inject=80ms independent=16.524µs same=80.54796ms recovered=1.674792ms
+--- PASS: TestHOL3 (0.08s)
+    --- PASS: TestHOL3/0s (0.00s)
+    --- PASS: TestHOL3/80ms (0.08s)
+PASS

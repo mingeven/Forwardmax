@@ -1,0 +1,9 @@
+[DatabaseSchema] PostgreSQL schema updated tables=96 columns=0 indexes=297
+[DatabaseSchema] PostgreSQL schema updated tables=0 columns=0 indexes=2
+[DatabaseSchema] PostgreSQL schema updated tables=1 columns=9 indexes=1
+[DatabaseSchema] PostgreSQL schema updated tables=1 columns=0 indexes=2
+{"kind":"postgres","source":331,"columns":1266,"tables":98,"seedTables":14,"oldProjection":"c960999a976471e42c9d39d929c3e6608922e9011a19cb5b8d3da185a26c7b83","dumpBytes":272430,"dumpHash":"4b96af54214ee85ffea177cdb4eaae87fb18797aea90fff0b268463f72e76e02","injected":true,"oldRestored":true,"reentry":true,"orderedShapeMatch":true}
+[DatabaseSchema] PostgreSQL schema updated tables=97 columns=0 indexes=298
+[DatabaseSchema] PostgreSQL schema updated tables=0 columns=0 indexes=2
+[DatabaseSchema] PostgreSQL schema updated tables=1 columns=0 indexes=2
+{"kind":"postgres","source":332,"columns":1266,"tables":98,"seedTables":15,"oldProjection":"a2b59bd6afa68f46a2d38f83c90c618362a1d4023900d7952853a03bfb912475","dumpBytes":274649,"dumpHash":"d3fe5e9888d7b5d3b6a8d89ccb8c58789ad56e03322d9fb1528cf6d750a8cd1c","injected":true,"oldRestored":true,"reentry":true,"orderedShapeMatch":true}

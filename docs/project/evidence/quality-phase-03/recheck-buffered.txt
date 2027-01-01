@@ -1,0 +1,79 @@
+=== RUN   TestQualityLoad
+=== RUN   TestQualityLoad/udp
+    prior_test.go:103: before rssKiB=13644 fd=6 go=4
+    prior_test.go:67: echo=127.0.0.4:36921 receiveBuffer=4194304
+    prior_test.go:67: echo=127.0.0.5:41605 receiveBuffer=4194304
+    prior_test.go:228: phase=udp second=1 records=120 rxMbps=84.00 sampleUs=25869 gzipB64=6964 rssKiB=23696 fd=274 go=404
+    prior_test.go:228: phase=udp second=2 records=120 rxMbps=84.00 sampleUs=8405 gzipB64=6964 rssKiB=27884 fd=274 go=404
+    prior_test.go:228: phase=udp second=3 records=120 rxMbps=84.00 sampleUs=28845 gzipB64=7008 rssKiB=32232 fd=274 go=404
+    prior_test.go:228: phase=udp second=4 records=120 rxMbps=84.00 sampleUs=6017 gzipB64=6972 rssKiB=32820 fd=274 go=380
+    prior_test.go:257: phase=udp echoDrops=0 otherDrops=0
+    prior_test.go:277: phase=udp rx=42000000/42000000 cpuOneCorePct=28.41 rttP50us=563 rttP95us=2562 rttP99us=9539 maxUs=75376 jitterP95us=319
+    prior_test.go:108: closed rssKiB=33024 fd=6 go=4
+=== RUN   TestQualityLoad/mixed
+    prior_test.go:103: before rssKiB=33024 fd=6 go=4
+    prior_test.go:67: echo=127.0.0.4:45073 receiveBuffer=4194304
+    prior_test.go:67: echo=127.0.0.5:33555 receiveBuffer=4194304
+    prior_test.go:228: phase=mixed second=1 records=120 rxMbps=168.00 sampleUs=22896 gzipB64=7336 rssKiB=34836 fd=346 go=476
+    prior_test.go:228: phase=mixed second=2 records=120 rxMbps=168.00 sampleUs=9617 gzipB64=7440 rssKiB=34852 fd=346 go=476
+    prior_test.go:228: phase=mixed second=3 records=120 rxMbps=256.83 sampleUs=30024 gzipB64=7776 rssKiB=39352 fd=346 go=476
+    prior_test.go:228: phase=mixed second=4 records=120 rxMbps=168.00 sampleUs=13403 gzipB64=7700 rssKiB=43288 fd=346 go=440
+    prior_test.go:196: stream 15 received 3040/3300 read udp4 127.0.0.1:40536->127.0.0.3:41497: i/o timeout
+    prior_test.go:196: stream 1 received 3036/3300 read udp4 127.0.0.1:51896->127.0.0.3:44071: i/o timeout
+    prior_test.go:196: stream 9 received 3076/3300 read udp4 127.0.0.1:49103->127.0.0.3:34513: i/o timeout
+    prior_test.go:196: stream 5 received 3088/3300 read udp4 127.0.0.1:41996->127.0.0.3:34301: i/o timeout
+    prior_test.go:196: stream 13 received 2996/3300 read udp4 127.0.0.1:42538->127.0.0.3:38831: i/o timeout
+    prior_test.go:196: stream 21 received 3064/3300 read udp4 127.0.0.1:55822->127.0.0.3:35447: i/o timeout
+    prior_test.go:196: stream 7 received 2984/3300 read udp4 127.0.0.1:41566->127.0.0.3:35203: i/o timeout
+    prior_test.go:196: stream 17 received 3028/3300 read udp4 127.0.0.1:46470->127.0.0.3:38419: i/o timeout
+    prior_test.go:196: stream 19 received 3064/3300 read udp4 127.0.0.1:44428->127.0.0.3:46283: i/o timeout
+    prior_test.go:196: stream 23 received 2987/3300 read udp4 127.0.0.1:39070->127.0.0.3:41679: i/o timeout
+    prior_test.go:196: stream 3 received 3088/3300 read udp4 127.0.0.1:34769->127.0.0.3:44811: i/o timeout
+    prior_test.go:196: stream 11 received 3032/3300 read udp4 127.0.0.1:42446->127.0.0.3:36585: i/o timeout
+    prior_test.go:249: drop phase=mixed inode=624784 role=guard-backend local=0100007F:D997 peer=0500007F:8313 queue=00000000:00000000 drops=120
+    prior_test.go:249: drop phase=mixed inode=624583 role=fixture-client local=0100007F:DA0E peer=0300007F:8A77 queue=00000000:00000000 drops=24
+    prior_test.go:249: drop phase=mixed inode=624779 role=guard-backend local=0100007F:E2D5 peer=0500007F:8313 queue=00000000:00000000 drops=36
+    prior_test.go:249: drop phase=mixed inode=621391 role=guard-backend local=0100007F:E95E peer=0500007F:8313 queue=00000000:00000000 drops=76
+    prior_test.go:249: drop phase=mixed inode=624535 role=guard-entry local=0300007F:85FD peer=00000000:0000 queue=00000000:00000000 drops=176
+    prior_test.go:249: drop phase=mixed inode=624778 role=guard-backend local=0100007F:8610 peer=0500007F:8313 queue=00000000:00000000 drops=22
+    prior_test.go:249: drop phase=mixed inode=624550 role=guard-entry local=0300007F:86D1 peer=00000000:0000 queue=00000000:00000000 drops=188
+    prior_test.go:249: drop phase=mixed inode=621193 role=guard-entry local=0300007F:8983 peer=00000000:0000 queue=00000000:00000000 drops=268
+    prior_test.go:249: drop phase=mixed inode=621390 role=guard-backend local=0100007F:89FD peer=0500007F:8313 queue=00000000:00000000 drops=48
+    prior_test.go:249: drop phase=mixed inode=624582 role=guard-entry local=0300007F:8A77 peer=00000000:0000 queue=00000000:00000000 drops=190
+    prior_test.go:249: drop phase=mixed inode=624562 role=guard-entry local=0300007F:8EE9 peer=00000000:0000 queue=00000000:00000000 drops=148
+    prior_test.go:249: drop phase=mixed inode=623041 role=guard-entry local=0300007F:9613 peer=00000000:0000 queue=00000000:00000000 drops=248
+    prior_test.go:249: drop phase=mixed inode=623029 role=guard-entry local=0300007F:97AF peer=00000000:0000 queue=00000000:00000000 drops=280
+    prior_test.go:249: drop phase=mixed inode=624593 role=fixture-client local=0100007F:989E peer=0300007F:A2CF queue=00000000:00000000 drops=33
+    prior_test.go:249: drop phase=mixed inode=621211 role=fixture-client local=0100007F:9E58 peer=0300007F:A219 queue=00000000:00000000 drops=24
+    prior_test.go:249: drop phase=mixed inode=621210 role=guard-entry local=0300007F:A219 peer=00000000:0000 queue=00000000:00000000 drops=160
+    prior_test.go:249: drop phase=mixed inode=621194 role=fixture-client local=0100007F:A25E peer=0300007F:8983 queue=00000000:00000000 drops=36
+    prior_test.go:249: drop phase=mixed inode=624592 role=guard-entry local=0300007F:A2CF peer=00000000:0000 queue=00000000:00000000 drops=232
+    prior_test.go:249: drop phase=mixed inode=623030 role=fixture-client local=0100007F:A62A peer=0300007F:97AF queue=00000000:00000000 drops=24
+    prior_test.go:249: drop phase=mixed inode=621389 role=guard-backend local=0100007F:A7C5 peer=0500007F:8313 queue=00000000:00000000 drops=36
+    prior_test.go:249: drop phase=mixed inode=624781 role=guard-backend local=0100007F:AB0C peer=0500007F:8313 queue=00000000:00000000 drops=36
+    prior_test.go:249: drop phase=mixed inode=624525 role=guard-entry local=0300007F:AC27 peer=00000000:0000 queue=00000000:00000000 drops=212
+    prior_test.go:249: drop phase=mixed inode=621183 role=guard-entry local=0300007F:AF0B peer=00000000:0000 queue=00000000:00000000 drops=176
+    prior_test.go:249: drop phase=mixed inode=623047 role=guard-entry local=0300007F:B4CB peer=00000000:0000 queue=00000000:00000000 drops=200
+    prior_test.go:249: drop phase=mixed inode=623042 role=fixture-client local=0100007F:B586 peer=0300007F:9613 queue=00000000:00000000 drops=24
+    prior_test.go:249: drop phase=mixed inode=624783 role=guard-backend local=0100007F:BDF0 peer=0500007F:8313 queue=00000000:00000000 drops=36
+    prior_test.go:249: drop phase=mixed inode=621388 role=guard-backend local=0100007F:C558 peer=0500007F:8313 queue=00000000:00000000 drops=12
+    prior_test.go:249: drop phase=mixed inode=624526 role=fixture-client local=0100007F:CAB8 peer=0300007F:AC27 queue=00000000:00000000 drops=52
+    prior_test.go:257: phase=mixed echoDrops=0 otherDrops=3117
+    prior_test.go:277: phase=mixed rx=95103750/99000000 cpuOneCorePct=57.93 rttP50us=1069 rttP95us=144016 rttP99us=328198 maxUs=386866 jitterP95us=553
+    prior_test.go:286: rule=2 rx=3860000 tx=3860000 expected=4125000 conns=1
+    prior_test.go:286: rule=4 rx=3905000 tx=3860000 expected=4125000 conns=1
+    prior_test.go:286: rule=6 rx=3905000 tx=3860000 expected=4125000 conns=1
+    prior_test.go:286: rule=8 rx=3790000 tx=3775000 expected=4125000 conns=1
+    prior_test.go:286: rule=10 rx=3890000 tx=3845000 expected=4125000 conns=1
+    prior_test.go:286: rule=12 rx=3940000 tx=3790000 expected=4125000 conns=1
+    prior_test.go:286: rule=14 rx=3775000 tx=3775000 expected=4125000 conns=1
+    prior_test.go:286: rule=16 rx=3925000 tx=3830000 expected=4125000 conns=1
+    prior_test.go:286: rule=18 rx=3815000 tx=3815000 expected=4125000 conns=1
+    prior_test.go:286: rule=20 rx=3875000 tx=3830000 expected=4125000 conns=1
+    prior_test.go:286: rule=22 rx=3887500 tx=3860000 expected=4125000 conns=1
+    prior_test.go:286: rule=24 rx=3835000 tx=3775000 expected=4125000 conns=1
+    prior_test.go:108: closed rssKiB=43664 fd=30 go=4
+--- FAIL: TestQualityLoad (9.83s)
+    --- PASS: TestQualityLoad/udp (4.41s)
+    --- FAIL: TestQualityLoad/mixed (5.42s)
+FAIL

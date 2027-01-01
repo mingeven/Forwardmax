@@ -1,0 +1,21 @@
+parser fixture {
+  RetransSegs: 2,
+  InErrors: 500,
+  RcvbufErrors: 400,
+  tcp: [ 0, 0, 0, 0 ],
+  udp: [ 0, 0, 0, 0 ]
+}
+{
+  seconds: 600,
+  deficit: 5020,
+  churnFailed: 2,
+  nonIncreasingReceives: [],
+  verdict: 'failed'
+}
+{
+  seconds: 900,
+  deficit: 37,
+  churnFailed: 0,
+  nonIncreasingReceives: [],
+  verdict: 'failed'
+}

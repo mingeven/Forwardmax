@@ -1,0 +1,76 @@
+=== RUN   TestQualityLoad
+=== RUN   TestQualityLoad/udp
+    prior_test.go:103: before rssKiB=13828 fd=6 go=4
+    prior_test.go:67: echo=127.0.0.4:32817 receiveBuffer=212992
+    prior_test.go:67: echo=127.0.0.5:37859 receiveBuffer=212992
+    prior_test.go:119: retry duplicate fixture port 33979
+    prior_test.go:228: phase=udp second=1 records=120 rxMbps=80.42 sampleUs=31282 gzipB64=7212 rssKiB=22020 fd=274 go=404
+    prior_test.go:228: phase=udp second=2 records=120 rxMbps=84.03 sampleUs=6939 gzipB64=7188 rssKiB=26180 fd=274 go=404
+    prior_test.go:228: phase=udp second=3 records=120 rxMbps=84.00 sampleUs=6621 gzipB64=7184 rssKiB=30244 fd=274 go=404
+    prior_test.go:228: phase=udp second=4 records=120 rxMbps=84.00 sampleUs=4750 gzipB64=7124 rssKiB=31808 fd=274 go=390
+    prior_test.go:196: stream 0 received 2751/2800 read udp4 127.0.0.1:52829->127.0.0.2:37255: i/o timeout
+    prior_test.go:196: stream 7 received 2758/2800 read udp4 127.0.0.1:35529->127.0.0.3:37631: i/o timeout
+    prior_test.go:196: stream 4 received 2775/2800 read udp4 127.0.0.1:42878->127.0.0.2:37809: i/o timeout
+    prior_test.go:196: stream 1 received 2751/2800 read udp4 127.0.0.1:50538->127.0.0.3:43637: i/o timeout
+    prior_test.go:196: stream 10 received 2751/2800 read udp4 127.0.0.1:44798->127.0.0.2:43385: i/o timeout
+    prior_test.go:196: stream 9 received 2751/2800 read udp4 127.0.0.1:43957->127.0.0.3:44679: i/o timeout
+    prior_test.go:196: stream 8 received 2793/2800 read udp4 127.0.0.1:58516->127.0.0.2:45003: i/o timeout
+    prior_test.go:196: stream 6 received 2759/2800 read udp4 127.0.0.1:51295->127.0.0.2:34531: i/o timeout
+    prior_test.go:196: stream 3 received 2763/2800 read udp4 127.0.0.1:36255->127.0.0.3:37309: i/o timeout
+    prior_test.go:196: stream 2 received 2793/2800 read udp4 127.0.0.1:41636->127.0.0.2:33929: i/o timeout
+    prior_test.go:249: drop phase=udp inode=620981 role=fixture-echo local=0500007F:93E3 peer=00000000:0000 queue=00000000:00000000 drops=177
+    prior_test.go:249: drop phase=udp inode=620979 role=fixture-echo local=0400007F:8031 peer=00000000:0000 queue=00000000:00000000 drops=178
+    prior_test.go:257: phase=udp echoDrops=355 otherDrops=0
+    prior_test.go:277: phase=udp rx=41556250/42000000 cpuOneCorePct=21.38 rttP50us=535 rttP95us=2106 rttP99us=7185 maxUs=37096 jitterP95us=356
+    prior_test.go:286: rule=1 rx=3500000 tx=3438750 expected=3500000 conns=1
+    prior_test.go:286: rule=2 rx=3500000 tx=3438750 expected=3500000 conns=1
+    prior_test.go:286: rule=3 rx=3500000 tx=3491250 expected=3500000 conns=1
+    prior_test.go:286: rule=4 rx=3500000 tx=3453750 expected=3500000 conns=1
+    prior_test.go:286: rule=5 rx=3500000 tx=3468750 expected=3500000 conns=1
+    prior_test.go:286: rule=7 rx=3500000 tx=3448750 expected=3500000 conns=1
+    prior_test.go:286: rule=8 rx=3500000 tx=3447500 expected=3500000 conns=1
+    prior_test.go:286: rule=9 rx=3500000 tx=3491250 expected=3500000 conns=1
+    prior_test.go:286: rule=10 rx=3500000 tx=3438750 expected=3500000 conns=1
+    prior_test.go:286: rule=11 rx=3500000 tx=3438750 expected=3500000 conns=1
+    prior_test.go:108: closed rssKiB=31948 fd=6 go=4
+=== RUN   TestQualityLoad/mixed
+    prior_test.go:103: before rssKiB=31948 fd=6 go=4
+    prior_test.go:67: echo=127.0.0.4:38863 receiveBuffer=212992
+    prior_test.go:67: echo=127.0.0.5:35709 receiveBuffer=212992
+    prior_test.go:119: retry duplicate fixture port 43599
+    prior_test.go:228: phase=mixed second=1 records=120 rxMbps=166.24 sampleUs=5221 gzipB64=7404 rssKiB=35692 fd=346 go=476
+    prior_test.go:228: phase=mixed second=2 records=120 rxMbps=168.00 sampleUs=8739 gzipB64=7512 rssKiB=35768 fd=346 go=476
+    prior_test.go:228: phase=mixed second=3 records=120 rxMbps=268.54 sampleUs=6773 gzipB64=7572 rssKiB=40360 fd=346 go=476
+    prior_test.go:228: phase=mixed second=4 records=120 rxMbps=168.00 sampleUs=19074 gzipB64=7584 rssKiB=44532 fd=346 go=440
+    prior_test.go:196: stream 1 received 3111/3300 read udp4 127.0.0.1:44993->127.0.0.3:44651: i/o timeout
+    prior_test.go:196: stream 21 received 3169/3300 read udp4 127.0.0.1:50732->127.0.0.3:35981: i/o timeout
+    prior_test.go:196: stream 11 received 3084/3300 read udp4 127.0.0.1:56259->127.0.0.3:43231: i/o timeout
+    prior_test.go:196: stream 13 received 3081/3300 read udp4 127.0.0.1:43495->127.0.0.3:37815: i/o timeout
+    prior_test.go:196: stream 23 received 3085/3300 read udp4 127.0.0.1:49491->127.0.0.3:36273: i/o timeout
+    prior_test.go:196: stream 5 received 3036/3300 read udp4 127.0.0.1:37132->127.0.0.3:37743: i/o timeout
+    prior_test.go:196: stream 15 received 3158/3300 read udp4 127.0.0.1:40649->127.0.0.3:34499: i/o timeout
+    prior_test.go:196: stream 7 received 3103/3300 read udp4 127.0.0.1:54847->127.0.0.3:38629: i/o timeout
+    prior_test.go:196: stream 9 received 3150/3300 read udp4 127.0.0.1:39696->127.0.0.3:33129: i/o timeout
+    prior_test.go:196: stream 17 received 3177/3300 read udp4 127.0.0.1:38077->127.0.0.3:36957: i/o timeout
+    prior_test.go:196: stream 3 received 3163/3300 read udp4 127.0.0.1:50588->127.0.0.3:34011: i/o timeout
+    prior_test.go:196: stream 19 received 3161/3300 read udp4 127.0.0.1:43860->127.0.0.3:40199: i/o timeout
+    prior_test.go:249: drop phase=mixed inode=622116 role=fixture-echo local=0500007F:8B7D peer=00000000:0000 queue=00000000:00000000 drops=2122
+    prior_test.go:257: phase=mixed echoDrops=2122 otherDrops=0
+    prior_test.go:277: phase=mixed rx=96347500/99000000 cpuOneCorePct=34.11 rttP50us=930 rttP95us=2641 rttP99us=6126 maxUs=58844 jitterP95us=505
+    prior_test.go:286: rule=2 rx=4125000 tx=3888750 expected=4125000 conns=1
+    prior_test.go:286: rule=4 rx=4125000 tx=3953750 expected=4125000 conns=1
+    prior_test.go:286: rule=6 rx=4125000 tx=3795000 expected=4125000 conns=1
+    prior_test.go:286: rule=8 rx=4125000 tx=3878750 expected=4125000 conns=1
+    prior_test.go:286: rule=10 rx=4125000 tx=3937500 expected=4125000 conns=1
+    prior_test.go:286: rule=12 rx=4125000 tx=3855000 expected=4125000 conns=1
+    prior_test.go:286: rule=14 rx=4125000 tx=3851250 expected=4125000 conns=1
+    prior_test.go:286: rule=16 rx=4125000 tx=3947500 expected=4125000 conns=1
+    prior_test.go:286: rule=18 rx=4125000 tx=3971250 expected=4125000 conns=1
+    prior_test.go:286: rule=20 rx=4125000 tx=3951250 expected=4125000 conns=1
+    prior_test.go:286: rule=22 rx=4125000 tx=3961250 expected=4125000 conns=1
+    prior_test.go:286: rule=24 rx=4125000 tx=3856250 expected=4125000 conns=1
+    prior_test.go:108: closed rssKiB=44792 fd=30 go=4
+--- FAIL: TestQualityLoad (10.79s)
+    --- FAIL: TestQualityLoad/udp (5.41s)
+    --- FAIL: TestQualityLoad/mixed (5.38s)
+FAIL

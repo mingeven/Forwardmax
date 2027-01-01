@@ -1,6 +1,6 @@
 # 交接
 
-工程质量专项当前停在[第二阶段人工审查](ENGINEERING_QUALITY_PHASE_02.md)。[直接升级初审](UPGRADE_REVIEW_PHASE_02.md)仍需核实实际生产起点，[原始证据](evidence/quality-phase-02/README.md)已按修复前后归档。以下按历史阶段保留。
+工程质量专项当前停在[第三阶段人工审查](ENGINEERING_QUALITY_PHASE_03.md)。[原始记录](evidence/quality-phase-03/README.md)含失败样本。两轮持续负载均有 UDP 缺包，生产直升起点仍待核实。保留[第二阶段修复](ENGINEERING_QUALITY_PHASE_02.md)和[直接升级初审](UPGRADE_REVIEW_PHASE_02.md)。以下按历史阶段保留。
 
 第一阶段工作位于 `feature/phase-01-baseline`。上游基线 v2.3.305、提交 `fad87f16d2e3886a2d4aad7f8af7c9f7176cecad`。项目仍处于实验准备阶段。
 
