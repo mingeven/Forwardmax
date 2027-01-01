@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MonitoringLive } from "./monitoringLive";
-import { evaluateMonitoringCapacity, monitoringCapacitySchema } from "../shared/monitoring";
+import { evaluateMonitoringCapacity, monitoringCapacitySchema, monitoringHistorySeries } from "../shared/monitoring";
 
 const epoch = "a".repeat(64);
 const start = 1_790_000_000_000;
@@ -312,4 +312,16 @@ test("protocol history records unique windows and preserves missing protocols", 
   assert.equal(window.udp?.rx,6.4);
   assert.ok(Math.abs(window.peak - 6.4) < 0.0001);
   assert.deepEqual(await protocolHistory(8,0),[]);
+});
+
+test("history leaves holes across unrecorded buckets and preserves a measured zero", () => {
+  for (const ms of [60_000, 300_000, 1_800_000]) {
+    const row = (n: number, rx: number | null) => ({at: start + n * ms, rx, tx: rx});
+    const measured = [row(1, 8), row(2, 0), row(100, 7), row(101, null)];
+    assert.deepEqual(monitoringHistorySeries(measured, ms), [
+      row(1, 8), row(2, 0), row(3, null), row(100, 7), row(101, null),
+    ]);
+    assert.deepEqual(monitoringHistorySeries([], ms), []);
+    assert.equal(measured.length, 4);
+  }
 });

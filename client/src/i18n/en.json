@@ -278,6 +278,7 @@
   "本次运行累计": "Runtime totals",
   "UDP 数据报": "UDP datagrams",
   "本地错误": "Local errors",
+  "缺口不代表零流量。综合与协议历史保留期不同，最近窗口可能尚未写入。": "Gaps indicate missing data. Retention differs by series and recent windows may still be pending.",
   "协议历史只统计有效采样窗口": "Protocol history uses measured windows",
   "实测峰值": "Measured peak",
   "已采样累计": "Observed total",

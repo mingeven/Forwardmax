@@ -1,0 +1,156 @@
+TAP version 13
+# Subtest: manual choice wins over browser and IP country; unsupported storage resets to auto
+ok 1 - manual choice wins over browser and IP country; unsupported storage resets to auto
+  ---
+  duration_ms: 2.682871
+  type: 'test'
+  ...
+# Subtest: automatic selection follows supported browser language order before country
+ok 2 - automatic selection follows supported browser language order before country
+  ---
+  duration_ms: 0.459015
+  type: 'test'
+  ...
+# Subtest: interpolation preserves user values without recursive substitution or HTML processing
+ok 3 - interpolation preserves user values without recursive substitution or HTML processing
+  ---
+  duration_ms: 0.351913
+  type: 'test'
+  ...
+# Subtest: English catalog preserves every interpolation and numeric limit
+ok 4 - English catalog preserves every interpolation and numeric limit
+  ---
+  duration_ms: 53.207078
+  type: 'test'
+  ...
+# Subtest: English catalog has no duplicate keys
+ok 5 - English catalog has no duplicate keys
+  ---
+  duration_ms: 148.783442
+  type: 'test'
+  ...
+# Subtest: all static client translation keys have English entries
+ok 6 - all static client translation keys have English entries
+  ---
+  duration_ms: 3006.603194
+  type: 'test'
+  ...
+# Subtest: language initialization, persistence and network/storage failures are safe
+ok 7 - language initialization, persistence and network/storage failures are safe
+  ---
+  duration_ms: 127.120473
+  type: 'test'
+  ...
+# Subtest: monitoring gzip preserves samples and bounds compressed and expanded input
+ok 8 - monitoring gzip preserves samples and bounds compressed and expanded input
+  ---
+  duration_ms: 13.126101
+  type: 'test'
+  ...
+# Subtest: uses actual monotonic elapsed time and accepts a measured zero
+ok 9 - uses actual monotonic elapsed time and accepts a measured zero
+  ---
+  duration_ms: 9.317057
+  type: 'test'
+  ...
+# Subtest: rejects duplicates, reordering and stale delivery while handling resets
+ok 10 - rejects duplicates, reordering and stale delivery while handling resets
+  ---
+  duration_ms: 1.308309
+  type: 'test'
+  ...
+# Subtest: detects sustained directional growth from 7 to 12 Mbps and recovers
+ok 11 - detects sustained directional growth from 7 to 12 Mbps and recovers
+  ---
+  duration_ms: 4.815116
+  type: 'test'
+  ...
+# Subtest: separates contracted capacity from limits and shared usable headroom
+ok 12 - separates contracted capacity from limits and shared usable headroom
+  ---
+  duration_ms: 0.550051
+  type: 'test'
+  ...
+# Subtest: legacy UDP connection claims are ignored while native TCP counts remain available
+ok 13 - legacy UDP connection claims are ignored while native TCP counts remain available
+  ---
+  duration_ms: 0.477253
+  type: 'test'
+  ...
+# Subtest: warns on the first large sample and records independent growth and new-traffic events
+ok 14 - warns on the first large sample and records independent growth and new-traffic events
+  ---
+  duration_ms: 7.759091
+  type: 'test'
+  ...
+# Subtest: requires attributable TCP evidence for congestion and confirms and recovers on consecutive samples
+ok 15 - requires attributable TCP evidence for congestion and confirms and recovers on consecutive samples
+  ---
+  duration_ms: 4.390957
+  type: 'test'
+  ...
+# Subtest: corroborated moderate congestion warns early but needs two strong samples to confirm
+ok 16 - corroborated moderate congestion warns early but needs two strong samples to confirm
+  ---
+  duration_ms: 1.533429
+  type: 'test'
+  ...
+# Subtest: stable new traffic becomes a baseline for the next growth event
+ok 17 - stable new traffic becomes a baseline for the next growth event
+  ---
+  duration_ms: 10.376322
+  type: 'test'
+  ...
+# Subtest: physical samples use actual elapsed time, retain a burst and reject replay
+ok 18 - physical samples use actual elapsed time, retain a burst and reject replay
+  ---
+  duration_ms: 1.427337
+  type: 'test'
+  ...
+# Subtest: batched kernel counters keep their own clock, expire and never overwrite native rule samples
+ok 19 - batched kernel counters keep their own clock, expire and never overwrite native rule samples
+  ---
+  duration_ms: 2.575433
+  type: 'test'
+  ...
+# Subtest: mixed protocol counters, resets and legacy agents never invent a split
+ok 20 - mixed protocol counters, resets and legacy agents never invent a split
+  ---
+  duration_ms: 3.563972
+  type: 'test'
+  ...
+# Subtest: UDP degradation and recovery emit once even without TCP sessions
+ok 21 - UDP degradation and recovery emit once even without TCP sessions
+  ---
+  duration_ms: 37.99219
+  type: 'test'
+  ...
+# [Security] Using a generated persistent cookie secret.
+# [Database] SQLite opened at /tmp/protocol-history-iNNwQJ/db
+# Subtest: protocol history records unique windows and preserves missing protocols
+ok 22 - protocol history records unique windows and preserves missing protocols
+  ---
+  duration_ms: 3227.537043
+  type: 'test'
+  ...
+# Subtest: history leaves holes across unrecorded buckets and preserves a measured zero
+ok 23 - history leaves holes across unrecorded buckets and preserves a measured zero
+  ---
+  duration_ms: 0.508087
+  type: 'test'
+  ...
+# Subtest: SQLite monitoring migration preserves the host, rule and existing traffic quota
+ok 24 - SQLite monitoring migration preserves the host, rule and existing traffic quota
+  ---
+  duration_ms: 157.75879
+  type: 'test'
+  ...
+1..24
+# tests 24
+# suites 0
+# pass 24
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 9427.472217

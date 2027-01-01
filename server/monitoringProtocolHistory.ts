@@ -1,9 +1,8 @@
 import type { Rate } from "./monitoringLive";
 import { quoteIdentifier as q } from "./dbCompat";
 import { getDatabaseKind, executeRaw, queryRaw, withDatabaseTransaction } from "./dbRuntime";
-import { monitoringMbps } from "../shared/monitoring";
+import { monitoringMbps, protocolHistoryBucketMs as bucketMs } from "../shared/monitoring";
 
-const bucketMs = 300_000;
 type Window = {
   ruleId: number; bucketAt: number; windowMs: number; peakMbps: number;
   tcpIn: number | null; tcpOut: number | null; tcpPeak: number | null;

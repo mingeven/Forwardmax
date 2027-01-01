@@ -28,6 +28,24 @@ export type MonitoringPage = typeof monitoringPages[number]["key"];
 
 export const monitoringFreshnessMs = 12_000;
 
+export const protocolHistoryBucketMs = 300_000;
+
+type MonitoringPoint = { at: number; rx: number | null; tx: number | null };
+
+// Historical queries omit empty buckets. Break the line once per gap, even
+// for a long outage, without synthesizing zeros or allocating the whole range.
+export function monitoringHistorySeries(rows: MonitoringPoint[], intervalMs: number) {
+  const result: MonitoringPoint[] = [];
+  for (const row of rows) {
+    const previous = result.at(-1);
+    if (previous && intervalMs > 0 && row.at - previous.at >= 2 * intervalMs) {
+      result.push({ at: previous.at + intervalMs, rx: null, tx: null });
+    }
+    result.push(row);
+  }
+  return result;
+}
+
 export function monitoringMbps(bytes: number, milliseconds: number) {
   return bytes * 8 / milliseconds / 1000;
 }

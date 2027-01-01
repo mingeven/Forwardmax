@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { trpc } from "@/lib/trpc";
 import { downloadTextFile } from "@/lib/fileDownload";
 import { getFormatLocale, t } from "@/i18n";
-import { monitoringMbps, monitoringPages, type MonitoringPage } from "@shared/monitoring";
+import { monitoringHistorySeries, protocolHistoryBucketMs, monitoringMbps, monitoringPages, type MonitoringPage } from "@shared/monitoring";
 import type { inferRouterOutputs } from "@trpc/server";
 import type { AppRouter } from "../../../server/routers";
 
@@ -80,16 +80,18 @@ function Trend({ points, labels = ["入向", "出向"] }: {
   points: { at: number; rx: number | null; tx: number | null }[];
   labels?: [string, string];
 }) {
-  if (!points.length) return <div className="grid h-36 place-content-center rounded-lg border border-dashed text-sm text-muted-foreground">{t("该时间范围暂无样本")}</div>;
+  if (!points.some(row => row.rx != null || row.tx != null)) return <div className="grid h-36 place-content-center rounded-lg border border-dashed text-sm text-muted-foreground">{t("该时间范围暂无样本")}</div>;
+  // Keep isolated measurements visible between two missing windows.
+  const dot = points.some(row => row.rx == null || row.tx == null) ? { r: 1.5 } : points.length < 2;
   return <div className="h-44 w-full sm:h-52" role="img" aria-label={t("带宽趋势")}>
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={points} margin={{ left: 4, right: 12, top: 8 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" />
         <XAxis type="number" domain={["dataMin", "dataMax"]} dataKey="at" tickFormatter={at => instant(at)} tick={{ fontSize: 11 }} minTickGap={34} />
         <YAxis width={44} tick={{ fontSize: 11 }} />
-        <Tooltip labelFormatter={at => new Date(at).toLocaleString(locale())} formatter={value => mbps(Number(value))} />
-        <Line isAnimationActive={false} type="linear" dataKey="rx" name={t(labels[0])} stroke="var(--chart-1)" strokeWidth={2} dot={points.length < 2} />
-        <Line isAnimationActive={false} type="linear" dataKey="tx" name={t(labels[1])} stroke="var(--chart-2)" strokeWidth={2} dot={points.length < 2} />
+        <Tooltip labelFormatter={at => new Date(at).toLocaleString(locale())} formatter={value => value == null ? "—" : mbps(Number(value))} />
+        <Line isAnimationActive={false} type="linear" dataKey="rx" name={t(labels[0])} stroke="var(--chart-1)" strokeWidth={2} dot={dot} connectNulls={false} />
+        <Line isAnimationActive={false} type="linear" dataKey="tx" name={t(labels[1])} stroke="var(--chart-2)" strokeWidth={2} dot={dot} connectNulls={false} />
       </LineChart>
     </ResponsiveContainer>
   </div>;
@@ -197,9 +199,11 @@ function RuleDetail({ rule, hostName, linkName }: { rule: Rule; hostName: (id: n
     const rate = row[protocol];
     return rate ? [{ at: row.at, ...rate }] : [];
   });
-  const points = hours === 0 ? recent : protocol === "combined" ? (history.data?.rows ?? []).map(row => ({
+  const historical = protocol === "combined" ? (history.data?.rows ?? []).map(row => ({
     at: row.bucket.getTime(), rx: monitoringMbps(row.bytesIn, bucket! * 60_000), tx: monitoringMbps(row.bytesOut, bucket! * 60_000),
   })) : series.map(row => ({ at: row.at, rx: row[protocol]?.rx ?? null, tx: row[protocol]?.tx ?? null }));
+  const points = hours === 0 ? recent : monitoringHistorySeries(historical,
+    protocol === "combined" ? (bucket ?? 0) * 60_000 : protocolHistoryBucketMs);
   const values = recent.flatMap(row => row.rx === null || row.tx === null ? [] : [row.rx + row.tx]).sort((a,b) => a-b);
   const peaks = protocol === "combined" ? series : recorded;
   const used = (value: number | null | undefined, cap: number | null) => value == null || !cap ? "—" : fixed(value * 100 / cap) + "%";
@@ -230,8 +234,9 @@ function RuleDetail({ rule, hostName, linkName }: { rule: Rule; hostName: (id: n
       </div>
       <p className="text-xs text-muted-foreground">{t("短窗分位与峰值")} · P50 {mbps(percent(0.5))} · P95 {mbps(percent(0.95))} · {t("峰值")} {mbps(values.at(-1))}</p>
       {hours > 0 && <p className="text-xs text-muted-foreground">{protocol === "combined" ? t("历史曲线使用计费采样分桶平均值") : t("协议历史只统计有效采样窗口")}
-        {" · "}{protocol === "combined" ? bucket : 5} min · {t("实测峰值")} {mbps(peaks.length ? Math.max(...peaks.map(row => row.peak)) : null)}
-        {protocol !== "combined" && (recorded.length ? " · " + t("已采样累计") + " " + bytes(recorded.reduce((n, row) => n + row.bytesRx + row.bytesTx, 0)) : " · " + t("无协议历史"))}</p>}
+        {" · "}{protocol === "combined" ? bucket : protocolHistoryBucketMs / 60_000} min · {t("实测峰值")} {mbps(peaks.length ? Math.max(...peaks.map(row => row.peak)) : null)}
+        {protocol !== "combined" && (recorded.length ? " · " + t("已采样累计") + " " + bytes(recorded.reduce((n, row) => n + row.bytesRx + row.bytesTx, 0)) : " · " + t("无协议历史"))}
+        {" · "}{t("缺口不代表零流量。综合与协议历史保留期不同，最近窗口可能尚未写入。")}</p>}
       {hours > 0 && history.error && <p className="text-sm text-destructive">{history.error.message}</p>}
       <Trend points={points} labels={["业务上传", "业务下载"]} />
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
