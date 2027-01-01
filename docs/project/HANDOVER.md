@@ -1,6 +1,6 @@
 # 交接
 
-工程质量专项当前停在[第三阶段人工审查](ENGINEERING_QUALITY_PHASE_03.md)。[原始记录](evidence/quality-phase-03/README.md)含失败样本。两轮持续负载均有 UDP 缺包，生产直升起点仍待核实。保留[第二阶段修复](ENGINEERING_QUALITY_PHASE_02.md)和[直接升级初审](UPGRADE_REVIEW_PHASE_02.md)。以下按历史阶段保留。
+工程质量专项停在[第四阶段人工审查](ENGINEERING_QUALITY_PHASE_04.md)。[持续负载](QUALITY_04_WINDOWS.md)和[原始证据](evidence/quality-phase-04/README.md)已归档。分离资源后六个窗口收齐，FXP 同机资源争用时仍会缺包，生产升级起点未确认。保留[第三阶段失败记录](ENGINEERING_QUALITY_PHASE_03.md)与[直接升级初审](UPGRADE_REVIEW_PHASE_02.md)。未进入第五阶段。
 
 第一阶段工作位于 `feature/phase-01-baseline`。上游基线 v2.3.305、提交 `fad87f16d2e3886a2d4aad7f8af7c9f7176cecad`。项目仍处于实验准备阶段。
 
