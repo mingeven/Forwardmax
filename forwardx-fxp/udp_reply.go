@@ -1,6 +1,9 @@
 package main
 
-import "net"
+import (
+	"encoding/binary"
+	"net"
+)
 
 // One per listening socket. The control buffer belongs to its sole read loop.
 type udpReceiver struct {
@@ -22,7 +25,17 @@ func (r udpReply) write(c *net.UDPConn, payload []byte, peer *net.UDPAddr) (int,
 	return n, err
 }
 
+// These are private map keys, never protocol headers. UDP4 sockets supply
+// a four-byte address or its equivalent IPv4-mapped representation.
+func putUDP4Peer(dst []byte, peer *net.UDPAddr) {
+	copy(dst[:4], peer.IP.To4())
+	binary.BigEndian.PutUint16(dst[4:6], uint16(peer.Port))
+}
+
 func clientSessionKey(peer *net.UDPAddr, local [4]byte) string {
 	// A client may use the same source tuple to reach several local aliases.
-	return peer.String() + string(local[:])
+	var key [10]byte
+	putUDP4Peer(key[:], peer)
+	copy(key[6:], local[:])
+	return string(key[:])
 }

@@ -348,7 +348,7 @@ func serveEntryUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 			}
 		}
 		key := clientSessionKey(addr, local)
-		sourceIP := addr.IP.String()
+		var sourceIP string
 		sessionsMu.Lock()
 		session := sessionsByClient[key]
 		if session != nil {
@@ -356,6 +356,7 @@ func serveEntryUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 		}
 		preflight := fxpUDPAdmission{allow: true}
 		if session == nil {
+			sourceIP = addr.IP.String()
 			preflight = checkFXPUDPSessionCapacity(len(sessionsByClient), sessionsPerIP[sourceIP], sourceIP, policy)
 		}
 		sessionsMu.Unlock()
@@ -1707,7 +1708,14 @@ func udpSessionKey(addr *net.UDPAddr, sessionID uint64) string {
 }
 
 func udpRuleSessionKey(addr *net.UDPAddr, ruleID int, sessionID uint64) string {
-	return strconv.Itoa(ruleID) + "|" + udpSessionKey(addr, sessionID)
+	if addr == nil {
+		return strconv.Itoa(ruleID) + "|" + udpSessionKey(nil, sessionID)
+	}
+	var key [22]byte
+	putUDP4Peer(key[:], addr)
+	binary.BigEndian.PutUint64(key[6:14], uint64(ruleID))
+	binary.BigEndian.PutUint64(key[14:], sessionID)
+	return string(key[:])
 }
 
 func udpAddrEqual(a, b *net.UDPAddr) bool {

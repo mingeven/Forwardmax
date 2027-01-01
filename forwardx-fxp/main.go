@@ -1620,7 +1620,7 @@ func serveEntryUDP(conn *net.UDPConn, cfg config, selector *exitEndpointSelector
 			return err
 		}
 		key := clientSessionKey(clientAddr, local)
-		sourceIP := clientAddr.IP.String()
+		var sourceIP string
 		sessionsMu.Lock()
 		session := sessions[key]
 		if session != nil {
@@ -1628,6 +1628,7 @@ func serveEntryUDP(conn *net.UDPConn, cfg config, selector *exitEndpointSelector
 		}
 		preflight := fxpUDPAdmission{allow: true}
 		if session == nil {
+			sourceIP = clientAddr.IP.String()
 			preflight = checkFXPUDPSessionCapacity(len(sessions), sessionsPerIP[sourceIP], sourceIP, policy)
 		}
 		sessionsMu.Unlock()
