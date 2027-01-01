@@ -9,6 +9,14 @@ func echo() {
  must(unix.Bind(fd,&unix.SockaddrInet4{Port:31000,Addr:[4]byte{127,0,0,4}}))
  limit,e:=unix.GetsockoptInt(fd,unix.SOL_SOCKET,unix.SO_RCVBUF)
  must(e)
+ // Linux doubles SO_RCVBUF. Never exceed the original VA echo limit,
+ // including on runners with a larger distro default.
+ if limit>212992 {
+   must(unix.SetsockoptInt(fd,unix.SOL_SOCKET,unix.SO_RCVBUF,106496))
+   limit,e=unix.GetsockoptInt(fd,unix.SOL_SOCKET,unix.SO_RCVBUF)
+   must(e)
+ }
+ if limit!=212992{panic("VA echo capacity mismatch")}
  read, reply := stage(),stage()
  var hold [2]int64
  var arrivals, delay []int64
