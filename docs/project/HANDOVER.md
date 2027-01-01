@@ -1,6 +1,8 @@
 # 交接
 
-工程质量专项停在[第四阶段人工审查](ENGINEERING_QUALITY_PHASE_04.md)。[持续负载](QUALITY_04_WINDOWS.md)和[原始证据](evidence/quality-phase-04/README.md)已归档。分离资源后六个窗口收齐，FXP 同机资源争用时仍会缺包，生产升级起点未确认。保留[第三阶段失败记录](ENGINEERING_QUALITY_PHASE_03.md)与[直接升级初审](UPGRADE_REVIEW_PHASE_02.md)。未进入第五阶段。
+工程质量专项停在[第五阶段 A 人工审查](ENGINEERING_QUALITY_PHASE_05A.md)。分支 `fix/quality-phase-05a`，运行时修改 `b167a615` 仅涉及 FXP UDP 地址分配。复核 [Q13](QUALITY_05A_Q13.md)、[分组实传](QUALITY_05A_SPLIT.md) 与[失败及成功原始记录](evidence/quality-phase-05a/README.md)。未签署发布通过，保留混跑缺包、过载与观察器缺口，不自动进入后续阶段。
+
+此前[第四阶段人工审查](ENGINEERING_QUALITY_PHASE_04.md)。[持续负载](QUALITY_04_WINDOWS.md)和[原始证据](evidence/quality-phase-04/README.md)已归档。分离资源后六个窗口收齐，FXP 同机资源争用时仍会缺包，生产升级起点未确认。保留[第三阶段失败记录](ENGINEERING_QUALITY_PHASE_03.md)与[直接升级初审](UPGRADE_REVIEW_PHASE_02.md)。未进入第五阶段。
 
 第一阶段工作位于 `feature/phase-01-baseline`。上游基线 v2.3.305、提交 `fad87f16d2e3886a2d4aad7f8af7c9f7176cecad`。项目仍处于实验准备阶段。
 
