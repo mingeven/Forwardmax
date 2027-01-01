@@ -1,0 +1,52 @@
+name: Quality VA Q13 paired recovery
+on:
+  push:
+    branches: [fix/quality-phase-05a]
+    paths: ['.github/workflows/quality-va-q13.yml', 'scripts/quality-phase-05a/q13.sh']
+permissions:
+  contents: read
+jobs:
+  paired:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache-dependency-path: agent/go.sum
+      - name: Compile immutable III and IV Agents with identical phase III fixtures
+        run: D="$RUNNER_TEMP/q13" bash scripts/quality-phase-05a/q13.sh build
+      - name: Run 12 ABBA blocks on the same machine
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/q13"
+          scratch=$(sudo mktemp -d /tmp/q13.XXXXXXXX)
+          sudo install -m 0700 "$D"/{A,B,manifest} "$scratch/"
+          status=0
+          sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=1G -p MemorySwapMax=0 \
+            env D="$scratch" unshare -n bash scripts/quality-phase-05a/q13.sh run || status=$?
+          cd "$D"
+          sudo tar -czf logs.tgz -C "$scratch" records
+          sudo chown "$(id -u):$(id -g)" logs.tgz
+          echo "::notice title=digest::$(sha256sum logs.tgz|cut -d' ' -f1)"
+          base64 -w0 logs.tgz|fold -w 3800|awk '{print "::notice title=piece."NR"::"$0}' >chunks
+          exit "$status"
+      - if: always()
+        run: sed -n '1,9p' "$RUNNER_TEMP/q13/chunks"
+      - if: always()
+        run: sed -n '10,18p' "$RUNNER_TEMP/q13/chunks"
+      - if: always()
+        run: sed -n '19,27p' "$RUNNER_TEMP/q13/chunks"
+      - if: always()
+        run: sed -n '28,36p' "$RUNNER_TEMP/q13/chunks"
+      - if: always()
+        run: sed -n '37,45p' "$RUNNER_TEMP/q13/chunks"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: q13
+          path: ${{ runner.temp }}/q13/logs.tgz
