@@ -1,0 +1,25 @@
+File: fxp
+Build ID: b013976741839dfa5360d1695f32c7c853c89d6d
+Type: alloc_space
+Time: 2027-01-01 07:11:58 UTC
+Showing nodes accounting for 860.53MB, 98.90% of 870.09MB total
+Dropped 133 nodes (cum <= 4.35MB)
+      flat  flat%   sum%        cum   cum%
+  259.30MB 29.80% 29.80%   259.30MB 29.80%  main.(*fxpUDPCodec).sealPacket
+  248.40MB 28.55% 58.35%   248.40MB 28.55%  main.(*udpFragmentReassembler).accept
+  224.93MB 25.85% 84.20%   224.93MB 25.85%  crypto/internal/fips140/aes/gcm.sliceForAppend (inline)
+  114.10MB 13.11% 97.32%   353.33MB 40.61%  main.serveEntryUDPDirect
+    8.30MB  0.95% 98.27%   267.60MB 30.76%  main.sealFXPUDPDatagramsWithCodec
+    5.43MB  0.62% 98.90%   230.37MB 26.48%  main.(*fxpUDPCodec).openParsedPacket
+    0.06MB 0.0072% 98.90%   245.52MB 28.22%  main.serveExitUDPDirect
+         0     0% 98.90%   224.93MB 25.85%  crypto/internal/fips140/aes/gcm.(*GCM).Open
+         0     0% 98.90%   353.33MB 40.61%  main.(*entryRuntime).serve.func4
+         0     0% 98.90%   114.36MB 13.14%  main.(*fxpUDPCodec).openPacket
+         0     0% 98.90%   123.22MB 14.16%  main.(*udpDirectEntrySession).handleResponse
+         0     0% 98.90%   135.26MB 15.55%  main.(*udpDirectEntrySession).writeLoop
+         0     0% 98.90%   133.10MB 15.30%  main.(*udpDirectExitSession).readTargetLoop
+         0     0% 98.90%   353.33MB 40.61%  main.prepareEntryRuntime.func2
+         0     0% 98.90%   245.52MB 28.22%  main.runExit.func4
+         0     0% 98.90%   237.58MB 27.31%  main.serveEntryUDPDirect.func4
+         0     0% 98.90%   241.16MB 27.72%  main.serveExitUDPDirect.func6
+         0     0% 98.90%   268.38MB 30.84%  main.startFXPUDPSessionWorker.func1
