@@ -1,0 +1,242 @@
+cpu=0
+03cab526afa8e2590677cccebea27bebb472d74c98be3a34766b2585d3c87dd4  /workspace/scratch/fm5/socket.test
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/plain         	  100000	      2223 ns/op	       4 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/message         	  100000	      2678 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/pktinfo         	  100000	      2870 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/addrport         	  100000	      2789 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/production         	  100000	      2576 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/production         	  100000	      3093 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/addrport         	  100000	      2559 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/pktinfo         	  100000	      2783 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/message         	  100000	      2526 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/plain         	  100000	      2098 ns/op	       4 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/plain         	  100000	      2148 ns/op	       4 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/message         	  100000	      2501 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/pktinfo         	  100000	      2872 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/addrport         	  100000	      2573 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/production         	  100000	      2599 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/production         	  100000	      2548 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/addrport         	  100000	      2567 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/pktinfo         	  100000	      2752 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/message         	  100000	      2669 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/plain         	  100000	      2162 ns/op	       4 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/plain         	  100000	      2154 ns/op	       4 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/message         	  100000	      3294 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/pktinfo         	  100000	      2865 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/addrport         	  100000	      2641 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/production         	  100000	      2716 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/production         	  100000	      2505 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/addrport         	  100000	      2505 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/pktinfo         	  100000	      2914 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/message         	  100000	      2687 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/plain         	  100000	      2059 ns/op	       4 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/plain         	  100000	      2203 ns/op	       4 B/op	       1 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/message         	  100000	      2560 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/pktinfo         	  100000	      2764 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/addrport         	  100000	      2355 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/production         	  100000	      2558 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/production         	  100000	      2725 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/addrport         	  100000	      2574 ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/pktinfo         	  100000	      2697 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/message         	  100000	      2583 ns/op	      84 B/op	       3 allocs/op
+PASS
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/plain         	  100000	      2088 ns/op	       4 B/op	       1 allocs/op
+PASS

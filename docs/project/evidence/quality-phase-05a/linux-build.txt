@@ -1,0 +1,6 @@
+go version go1.24.13 linux/amd64
+3eaae12f6422049f7afd8217d5b5c5c3d83e143b
+/workspace/scratch/fm5/fxp-amd64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, BuildID[sha1]=874b3650f8695f752b17962ce6c9148a5d972a98, with debug_info, not stripped
+7201985f304b8efde3b003e9f7d3be0bedb3c7096fbfc0212fca4b4f9e542704  fxp-amd64
+/workspace/scratch/fm5/fxp-arm64: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically linked, BuildID[sha1]=d886d8bc2f7128d9a5a3658c8125ef9c47fd6387, with debug_info, not stripped
+841eb6aaa8e691f934dccc247e913216fe64d8583081599e000959c82fc5e6a0  fxp-arm64

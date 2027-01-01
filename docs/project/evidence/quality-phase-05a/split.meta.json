@@ -1,0 +1,10 @@
+{
+  "id": 164446738230,
+  "run_id": 53105203583,
+  "head_sha": "0264fce2810f97f76e3bf2e4a9639d3e3afafa9a",
+  "html_url": "https://github.com/mingeven/Forwardmax/actions/runs/53105203583/job/164446738230",
+  "conclusion": "failure",
+  "started_at": "2027-01-01T07:11:43Z",
+  "completed_at": "2027-01-01T07:16:07Z",
+  "sha256": "3660d27e443fa7dcfd10184f5c35e8348fac1e6237c87e846a49187faf3a5215"
+}

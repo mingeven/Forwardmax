@@ -1,0 +1,10 @@
+run,lost,echoDrops,queueLoss,unattributed,rejectClosed,rejectOversize,rejectCapacity,rejectBudget,evicted,accepted,cleared,dequeued,expired,expiredAfterWait,cancelled,sealError,writeError,written,readTarget
+trace-IV-VA,0,0,0,0,0,0,0,0,0,6300,0,6300,0,0,0,0,0,8400,2100
+trace-VA-IV,0,0,0,0,0,0,0,0,0,6300,0,6300,0,0,0,0,0,8400,2100
+trace-VA-VA,0,0,0,0,0,0,0,0,0,6300,0,6300,0,0,0,0,0,8400,2100
+1-III-queue,2045,2045,0,0,0,0,0,0,0,91555,0,91555,0,0,0,0,0,120710,29155
+1-IV-queue,2104,2104,0,0,0,0,0,0,0,91496,0,91496,0,0,0,0,0,120592,29096
+1-VA-queue,2887,2774,113,0,0,0,0,0,113,90635,0,90522,0,0,0,0,0,118835,28313
+4-III-queue,2678,2678,0,0,0,0,0,0,0,90922,0,90922,0,0,0,0,0,119444,28522
+4-IV-queue,3204,2776,428,0,0,0,0,0,412,90020,0,89608,16,0,0,0,0,117613,28021
+4-VA-queue,2351,2351,0,0,0,0,0,0,0,91249,0,91249,0,0,0,0,0,120098,28849

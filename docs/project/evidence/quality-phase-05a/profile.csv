@@ -1,0 +1,4 @@
+run,strictPass,expected,submit,entryWire,targetWire,read,reply,returnWire,clientWire,receive,lost,entryWireGap,targetWireGap,readGap,replyGap,returnWireGap,clientWireGap,receiveGap,dup,meterPacketsIn,meterPacketsOut,wireCaptureDrops,wireErrors,queueWarnings,expiredWarnings,rtt95us,rtt99us,rttMaxUs,lag99us,lagMaxUs,echoDrops,entryDrops,exitDrops,socketDrops,entryTicks,exitTicks,client+target+observerTicks
+III,0,93600,93600,93600,92673,89991,89991,89991,89741,89741,3859,0,927,2682,0,0,250,0,0,92687,89741,0,0,4,0,29386,62737,160250,10832,95501,2682,0,0,2682,603,565,522
+IV,0,93600,93600,93600,93600,91975,91975,91975,91975,91975,1625,0,0,1625,0,0,0,0,0,93600,91975,0,0,0,0,8341,16583,59046,2811,7306,1625,0,0,1625,518,448,414
+VA,0,93600,93600,93600,93600,92261,92261,92261,92261,92261,1339,0,0,1339,0,0,0,0,0,93600,92261,0,0,0,0,8230,15077,29850,4109,53169,1339,0,0,1339,500,431,411
