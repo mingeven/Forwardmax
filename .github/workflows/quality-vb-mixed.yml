@@ -1,0 +1,39 @@
+name: Quality VB mixed node batches
+on:
+  push:
+    branches: [test/quality-phase-05b]
+    paths: ['.github/workflows/quality-vb-mixed.yml']
+permissions:
+  contents: read
+  actions: read
+  packages: read
+jobs:
+  mix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the exact offline bundle before loading it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api repos/mingeven/Forwardmax/actions/artifacts/18406865026/zip > bundle.zip
+          echo '2611c068381a197b597e05ad0e7f62837bf6ffa7cf1ddd61b7e4051919caa096  bundle.zip' | sha256sum -c -
+          unzip -q bundle.zip
+          sha256sum -c SHA256SUMS
+          gzip -dc candidate.tar.gz | docker load
+          grep -F "$(docker image inspect quality:isolated --format '{{.Id}}')" identity
+      - name: Retain an upgraded node TCP stream while reconnecting the older node
+        env:
+          FORWARDMAX_QUALITY_UPGRADE: '1'
+          QA_MIXED: '1'
+        run: node scripts/operations-footprint.mjs quality:isolated "$GITHUB_SHA" "$RUNNER_TEMP/records"
+      - if: always()
+        run: |
+          if [ -s "$RUNNER_TEMP/records" ]; then
+            echo "::notice title=mixed::$(sha256sum "$RUNNER_TEMP/records" | cut -d' ' -f1) $(gzip -nc "$RUNNER_TEMP/records"|base64 -w0)"
+          fi

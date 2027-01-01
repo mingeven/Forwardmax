@@ -79,7 +79,7 @@ async function measure(ref, previous, mode = "original") {
   stage = (previous ? "331" : "334") + " inspect image and start panel";
   const identity = JSON.parse(docker("image","inspect",ref))[0];
   const revision = identity.Config.Labels["org.opencontainers.image.revision"];
-  assert.equal(revision, previous || revert ? "23cc533979b34e03520d973e27650e8aa6a51acd" : sha);
+  assert.equal(revision, previous || revert ? "23cc533979b34e03520d973e27650e8aa6a51acd" : process.env.QA_MIXED === "1" ? "cca5ee7ece43b668d15e82d44cc5749407c133af" : sha);
   const panel = launch("panel", "-v", (previous || revert ? oldVol : newVol) + ":/data", "-e", "DATABASE_TYPE=sqlite","-e","FORWARDX_TRUST_PROXY=1", ref);
   const origin = "http://" + networkIP(panel) + ":3000";
   let cookie;
@@ -246,6 +246,12 @@ ops.fixture.test {
     backgroundRequests, controlDuringSample, heartbeatAgeSeconds, panel:panelCost, agent:agentCost, caddy:caddyCost };
   appendFileSync(evidence,JSON.stringify(record)+"\n");
   console.log(record);
+  if (upgraded && process.env.QA_MIXED === "1") {
+    stage="two live Agent versions with control interruption";
+    const {mixed}=await import("./quality-phase-05b/mixed.mjs");
+    const result=await mixed({rpc,origin,file,address,launch,baseline,arch,query,docker,agentIP,caddy,networkIP,controlRequests});
+    appendFileSync(evidence,JSON.stringify(result)+"\n");
+  }
   if (previous) {
     stage = "stop 331 and seal a SQLite snapshot";
     docker("stop",agent,panel);
