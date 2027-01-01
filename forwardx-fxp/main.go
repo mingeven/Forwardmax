@@ -1639,7 +1639,7 @@ func serveEntryUDP(conn *net.UDPConn, cfg config, selector *exitEndpointSelector
 		}
 		startSession := false
 		if session == nil {
-			created, err := newUDPEntrySession(conn, clientAddr, cfg, selector, inLimiter, outLimiter, counter, queueBudget, removeSession)
+			created, err := newUDPEntrySession(conn, sessionUDPAddr(clientAddr), cfg, selector, inLimiter, outLimiter, counter, queueBudget, removeSession)
 			if err != nil {
 				if !isClosedErr(err) {
 					log.Printf("entry udp session create failed tunnel=%d rule=%d client=%s: %v", cfg.TunnelID, cfg.RuleID, clientAddr, err)

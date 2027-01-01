@@ -367,7 +367,7 @@ func serveEntryUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 		}
 		startSession := false
 		if session == nil {
-			created, err := newUDPDirectEntrySession(conn, addr, cfg, selector, inLimiter, outLimiter, counter, queueBudget, removeSession)
+			created, err := newUDPDirectEntrySession(conn, sessionUDPAddr(addr), cfg, selector, inLimiter, outLimiter, counter, queueBudget, removeSession)
 			if err != nil {
 				if !isClosedErr(err) {
 					log.Printf("entry udp direct session create failed tunnel=%d rule=%d client=%s: %v", cfg.TunnelID, cfg.RuleID, addr, err)
@@ -781,7 +781,7 @@ func serveExitUDPDirect(conn *net.UDPConn, cfg config) error {
 			continue
 		}
 		if session == nil {
-			created, err := newUDPDirectExitSession(conn, peerAddr, cfg, packet.ruleID, packet.sessionID, target.TargetIP, target.TargetPort, queueBudgetForRule(packet.ruleID), removeSession)
+			created, err := newUDPDirectExitSession(conn, sessionUDPAddr(peerAddr), cfg, packet.ruleID, packet.sessionID, target.TargetIP, target.TargetPort, queueBudgetForRule(packet.ruleID), removeSession)
 			if err != nil {
 				log.Printf("exit udp direct session create failed tunnel=%d rule=%d peer=%s target=%s:%d: %v", cfg.TunnelID, packet.ruleID, peerAddr, target.TargetIP, target.TargetPort, err)
 				continue
@@ -1154,7 +1154,7 @@ func serveRelayUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 			continue
 		}
 		if session == nil {
-			created, err := newUDPDirectRelaySession(conn, addr, cfg, selector, packet.ruleID, packet.sessionID, queueBudget, removeSession)
+			created, err := newUDPDirectRelaySession(conn, sessionUDPAddr(addr), cfg, selector, packet.ruleID, packet.sessionID, queueBudget, removeSession)
 			if err != nil {
 				log.Printf("relay udp direct session create failed tunnel=%d rule=%d upstream=%s: %v", cfg.TunnelID, packet.ruleID, addr, err)
 				continue

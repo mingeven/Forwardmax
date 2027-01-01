@@ -9,6 +9,13 @@ import (
 type udpReceiver struct {
 	conn *net.UDPConn
 	oob  []byte
+	// Borrowed only until the next read. A new session takes a private copy.
+	peer net.UDPAddr
+	ip   [4]byte
+}
+
+func sessionUDPAddr(addr *net.UDPAddr) *net.UDPAddr {
+	return net.UDPAddrFromAddrPort(addr.AddrPort())
 }
 
 // Store immutable ancillary data once per session, never a slice of the read buffer.
@@ -21,7 +28,7 @@ func (r udpReply) write(c *net.UDPConn, payload []byte, peer *net.UDPAddr) (int,
 	if len(r.oob) == 0 {
 		return c.WriteToUDP(payload, peer)
 	}
-	n, _, err := c.WriteMsgUDP(payload, r.oob, peer)
+	n, _, err := c.WriteMsgUDPAddrPort(payload, r.oob, peer.AddrPort())
 	return n, err
 }
 

@@ -64,3 +64,50 @@ func TestUDPUnusablePacketInfo(t *testing.T) {
 		}
 	}
 }
+
+func TestUDPSessionPeerSurvivesNextRead(t *testing.T) {
+	l, err := net.ListenUDP("udp4", &net.UDPAddr{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	r, err := newUDPReceiver(l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	l.SetDeadline(deadline)
+	dst := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 2), Port: l.LocalAddr().(*net.UDPAddr).Port}
+	var clients [2]*net.UDPConn
+	var peers [2]*net.UDPAddr
+	var replies [2]udpReply
+	var buf [10]byte
+	for i := range clients {
+		c, err := net.DialUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, byte(i+3))}, dst)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		c.SetDeadline(deadline)
+		clients[i] = c
+		if _, err := c.Write([]byte{byte(i)}); err != nil {
+			t.Fatal(err)
+		}
+		n, addr, local, err := r.read(buf[:])
+		if err != nil || n != 1 || buf[0] != byte(i) {
+			t.Fatalf("read %d: %v", i, err)
+		}
+		peers[i], replies[i] = sessionUDPAddr(addr), replyFrom(local)
+	}
+	for i, c := range clients {
+		if !udpAddrEqual(peers[i], c.LocalAddr().(*net.UDPAddr)) {
+			t.Fatalf("session %d address changed", i)
+		}
+		if _, err := replies[i].write(l, []byte{byte(i)}, peers[i]); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := c.Read(buf[:]); err != nil || n != 1 || buf[0] != byte(i) {
+			t.Fatalf("reply %d: %v", i, err)
+		}
+	}
+}

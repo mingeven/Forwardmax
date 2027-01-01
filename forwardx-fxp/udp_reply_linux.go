@@ -28,19 +28,24 @@ func newUDPReceiver(c *net.UDPConn) (udpReceiver, error) {
 	return r, nil
 }
 
-func (r udpReceiver) read(buf []byte) (int, *net.UDPAddr, [4]byte, error) {
+func (r *udpReceiver) read(buf []byte) (int, *net.UDPAddr, [4]byte, error) {
 	if r.oob == nil {
 		n, addr, err := r.conn.ReadFromUDP(buf)
 		return n, addr, [4]byte{}, err
 	}
 	for {
-		n, m, flags, addr, err := r.conn.ReadMsgUDP(buf, r.oob)
+		n, m, flags, addr, err := r.conn.ReadMsgUDPAddrPort(buf, r.oob)
 		if err != nil {
 			return 0, nil, [4]byte{}, err
 		}
 		if flags&unix.MSG_CTRUNC == 0 {
 			if dst, ok := packetDestination(r.oob[:m]); ok {
-				return n, addr, dst, nil
+				// Only udp4 sockets enable IP_PKTINFO. Keep the address local
+				// to this serial read loop, never in a session or a worker.
+				r.ip = addr.Addr().As4()
+				r.peer.IP = r.ip[:]
+				r.peer.Port = int(addr.Port())
+				return n, &r.peer, dst, nil
 			}
 		}
 		// A missing/unusable destination must not silently change the reply source.
