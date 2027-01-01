@@ -1,0 +1,21 @@
+[Security] Using a generated persistent cookie secret.
+{"module":"dbRuntime","importMs":1332.02108,"rss":204165120}
+[Database] SQLite opened at /tmp/fmq3-fHsH8c/sqlite
+{"module":"dbSchema","importMs":10.462426999999934,"rss":210591744}
+{"module":"monitoringProtocolHistory","importMs":37.82794100000001,"rss":218619904}
+{"module":"repositories/settingsRepository","importMs":7.888292000000092,"rss":218750976}
+{"module":"repositories/metricsRepository","importMs":87.1986609999999,"rss":226680832}
+{"module":"operationsMonitor","importMs":1240.1277839999998,"rss":282804224}
+{"phase":"before","combined":[31,15,5,1],"protocol":[31,15,5,1]}
+{"phase":"after","combined":[1],"protocol":[15,5,1]}
+{"afterReplacement":[{"at":0,"peak":6.4,"tcp":null,"udp":{"rx":6.4,"tx":0,"bytesRx":800000,"bytesTx":0,"peak":6.4}}],"continuous":[{"at":0,"peak":12,"tcp":null,"udp":{"rx":8.266666666666666,"tx":0,"bytesRx":3100000,"bytesTx":0,"peak":12}}],"partial":[{"at":0,"peak":7,"tcp":null,"udp":null}]}
+{"offered":16384,"rows":[{"bucketAt":600000,"n":4096},{"bucketAt":900000,"n":4096},{"bucketAt":1200000,"n":4096}],"waitMs":[141.36859099999992,141.40621499999997,141.41988999999967,141.432409,141.44555300000002,141.45844699999998,142.04085299999997,142.0953199999999,142.10848399999986,142.12300199999981,142.14195599999994,142.15608099999963,142.16970700000002,142.18283699999984,142.19595299999992,142.20870999999988,142.22064799999998,142.23325699999987,142.24508100000003,142.25891699999966,142.27048299999979,142.28278999999975,142.28698600000007,142.2893509999999],"wallMs":143.22559599999977,"dbWalBefore":[4096,2327832],"dbWalAfter":[4096,3431992]}
+{"writerLockMs":0,"updateMs":1.4612600000000384,"eventLoopMs":1.54835200000025}
+{"writerLockMs":60,"updateMs":65.26960000000008,"eventLoopMs":65.32451800000035}
+{"writerLockMs":200,"updateMs":207.78894600000012,"eventLoopMs":207.86185700000033}
+{"module":"smartBalancing/exitAuthorization","importMs":1.3089749999999185,"rss":296828928}
+{"module":"smartBalancing/exitExecution","importMs":2.472024999999121,"rss":296828928}
+{"rotate":"synthetic-a","reload":"synthetic-b"}
+[ExitExecution] Production authorization could not be loaded
+{"unlink":"synthetic-a","reload":"absent"}
+{"explicitOff":[],"unsupported":true}

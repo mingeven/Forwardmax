@@ -1,0 +1,11 @@
+[Security] Using a generated persistent cookie secret.
+[Database] SQLite opened at /tmp/fm4-lock-zHKZBw/test.db
+{"transaction":false,"hold":0,"budget":5000,"callbacks":1,"waitMs":0.752273999999943,"eventLoopMs":0.8735799999999472}
+{"transaction":false,"hold":60,"budget":5000,"callbacks":1,"waitMs":64.50770200000034,"eventLoopMs":64.58343300000024}
+{"transaction":false,"hold":200,"budget":5000,"callbacks":1,"waitMs":207.55097999999998,"eventLoopMs":207.64466999999968}
+{"transaction":false,"hold":180,"budget":45,"error":"SQLITE_BUSY","callbacks":1,"waitMs":47.137404999999944,"eventLoopMs":47.216415999999754}
+{"transaction":true,"hold":0,"budget":5000,"callbacks":1,"waitMs":1.394549999999981,"eventLoopMs":1.4509459999999308}
+{"transaction":true,"hold":60,"budget":5000,"callbacks":1,"waitMs":64.61779800000022,"eventLoopMs":64.67595100000017}
+{"transaction":true,"hold":200,"budget":5000,"callbacks":1,"waitMs":207.69454900000028,"eventLoopMs":207.7602670000001}
+{"transaction":true,"hold":180,"budget":45,"error":"SQLITE_BUSY","callbacks":0,"waitMs":47.65491400000019,"eventLoopMs":47.709853000000294}
+atomic updates, timeout restoration and rollback verified 6
