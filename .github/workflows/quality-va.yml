@@ -1,7 +1,7 @@
-name: Quality VA separated windows
+name: Quality VB separated windows
 on:
   push:
-    branches: [fix/quality-phase-05a]
+    branches: [test/quality-phase-05b]
     paths: ['.github/workflows/quality-va.yml']
 permissions:
   contents: read
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seconds: [600, 900]
+        seconds: [600]
     env:
       SECONDS_TO_RUN: ${{ matrix.seconds }}
     steps:

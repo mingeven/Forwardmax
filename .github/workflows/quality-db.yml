@@ -1,7 +1,7 @@
 name: Quality III/IV disposable database recovery
 on:
   push:
-    branches: [test/quality-phase-03, fix/quality-phase-04]
+    branches: [test/quality-phase-03, fix/quality-phase-04, test/quality-phase-05b]
     paths: ['.github/workflows/quality-db.yml','scripts/quality-phase-03/external.mjs','scripts/quality-phase-04/ack.mjs']
 permissions:
   contents: read

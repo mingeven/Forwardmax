@@ -1,0 +1,177 @@
+name: Quality VB CI
+
+on:
+  push:
+    branches:
+      - test/quality-phase-05b
+    paths: [".github/workflows/quality-vb-ci.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forwardx-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  postgresql-upgrade:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["12-alpine", "18-alpine"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: forwardx-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify PostgreSQL fresh install, upgrade and restart
+        env:
+          FORWARDX_TEST_POSTGRES_URL: postgresql://postgres:forwardx-ci-only@127.0.0.1:5432/postgres
+        run: node --import tsx --test server/postgresqlSchemaMigration.test.ts server/postgresqlUpgrade.integration.test.ts
+  mysql-upgrade:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql: ["8.0.24", "8.0"]
+    services:
+      mysql:
+        image: mysql:${{ matrix.mysql }}
+        env:
+          MYSQL_ROOT_PASSWORD: forwardx-ci-only
+          MYSQL_ROOT_HOST: "%"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pforwardx-ci-only"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Verify MySQL legacy upgrades and paced retention
+        env:
+          FORWARDX_TEST_MYSQL_URL: mysql://root:forwardx-ci-only@127.0.0.1:3306
+          DATABASE_TYPE: mysql
+        run: pnpm test:database-upgrade
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+          cache-dependency-path: |
+            agent/go.mod
+            forwardx-fxp/go.mod
+            forwardx-fxp/go.sum
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify panel
+        run: |
+          pnpm check:versions
+          pnpm test:release-notes
+          pnpm test:ui
+          pnpm test:developer-announcements
+          pnpm test:globe-ui
+          pnpm test:list-settings
+          pnpm test:resource-traffic
+          pnpm test:network-speed
+          pnpm test:security-boundaries
+          pnpm test:login-ui
+          pnpm test:startup
+          pnpm test:support
+          pnpm test:affiliates
+          pnpm test:avatars
+          pnpm test:latency-history
+          pnpm test:agent-proxy
+          pnpm test:deployment-docs
+          pnpm test:ios
+          pnpm test:i18n
+          pnpm test:google-auth
+          pnpm test:port-access-limits
+          pnpm test:rule-groups
+          pnpm test:rule-batch
+          pnpm test:rule-tasks
+          pnpm test:ai-models
+          pnpm test:plan-display
+          pnpm test:host-deletion
+          pnpm test:host-notifications
+          pnpm test:user-selection
+          pnpm test:operations
+          pnpm test:payments
+          pnpm test:product-stock
+          pnpm test:performance
+          pnpm test:memory
+          pnpm test:database-network
+          pnpm test:plugin-bbr
+          pnpm exec tsc --noEmit
+          pnpm build
+          node --import tsx --test server/agentCrypto.test.ts
+          node --import tsx --test server/tunnelProbeReporting.test.ts
+          pnpm test:server
+          pnpm test:ai
+          pnpm test:selftest-dispatch
+          pnpm test:agent-connectivity
+          pnpm test:china-health
+          pnpm docs:build
+
+      - name: Verify Agent and FXP
+        run: |
+          bash scripts/fetch-runtime.sh amd64
+          export FORWARDX_TEST_GOST_BINARY="$PWD/dist/agent/forwardx-runtime-linux-amd64"
+          "$FORWARDX_TEST_GOST_BINARY" -V
+          "$FORWARDX_TEST_GOST_BINARY" -V | grep -F 'forwardx-runtime 3.2.6-forwardx.2 ('
+          FORWARDX_RUNTIME_TEST_BINARY="$FORWARDX_TEST_GOST_BINARY" node --import tsx --test server/runtimeFailoverIntegration.test.ts
+          (cd agent && go test ./... && go vet ./...)
+          (cd forwardx-fxp && go test ./... && go vet ./...)
+
+      - name: Verify connection and IP limits in isolated Linux network namespaces
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq iptables iproute2 util-linux ipset conntrack
+          port_limit_test_dir=$(mktemp -d)
+          (cd agent && go test -c -o "$port_limit_test_dir/agent.test")
+          sudo env FORWARDX_TEST_PORT_LIMITS=1 "$port_limit_test_dir/agent.test" -test.run '^Test(IPAccessLimits|PortAccessLimits)NetworkNamespace$' -test.v -test.timeout=90s
