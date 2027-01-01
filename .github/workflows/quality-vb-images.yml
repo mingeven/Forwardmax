@@ -1,0 +1,59 @@
+name: Quality VB native offline candidates
+on:
+  push:
+    branches: [test/quality-phase-05b]
+    paths: ['.github/workflows/quality-vb-images.yml']
+permissions:
+  contents: read
+  packages: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the shipping Dockerfile without publishing
+        run: |
+          set -euo pipefail
+          docker build --build-arg FORWARDX_VERSION=2.3.334 --label org.opencontainers.image.revision="$GITHUB_SHA" -t quality:isolated . > "$RUNNER_TEMP/build" 2>&1 || {
+            tail -10 "$RUNNER_TEMP/build" | while read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          mkdir "$RUNNER_TEMP/out"
+          cd "$RUNNER_TEMP/out"
+          docker run --rm --network none --entrypoint sh quality:isolated -ec '
+            cd dist/agent
+            sha256sum -c SHA256SUMS
+            cd ../..
+            node -e "if(require(\"./package.json\").version!==\"2.3.334\") process.exit(1)"
+            uname -m
+          '
+          docker run --rm --network none --entrypoint sh quality:isolated -ec 'cd dist/agent; cat SHA256SUMS' > components
+          docker image inspect quality:isolated --format '{{.Id}} {{.Architecture}} {{index .Config.Labels "org.opencontainers.image.revision"}}' > identity
+          docker save quality:isolated | gzip -1n > candidate.tar.gz
+          sha256sum candidate.tar.gz components identity > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          gzip -dc candidate.tar.gz | docker load
+          grep -F "$(docker image inspect quality:isolated --format '{{.Id}}')" identity
+          cat identity components SHA256SUMS | gzip -nc | base64 -w0 | sed 's/^/::notice title=manifest::/'
+          echo
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-${{ matrix.runner }}-${{ github.sha }}
+          compression-level: 0
+          path: ${{ runner.temp }}/out
+      - name: Actual 331 panel, original node, new panel, upgraded node and rollback
+        env:
+          FORWARDMAX_QUALITY_UPGRADE: '1'
+        run: node scripts/operations-footprint.mjs quality:isolated "$GITHUB_SHA" "$RUNNER_TEMP/records"
+      - if: always()
+        run: |
+          if [ -s "$RUNNER_TEMP/records" ]; then
+            echo "::notice title=staged::$(sha256sum "$RUNNER_TEMP/records" | cut -d' ' -f1) $(gzip -nc "$RUNNER_TEMP/records"|base64 -w0)"
+          fi

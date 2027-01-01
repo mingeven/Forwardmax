@@ -1,4 +1,4 @@
-// GitHub-hosted AMD64 runner only. Keep one isolated volume across the actual 331 -> 334 upgrade.
+// GitHub-hosted native runner only. Keep one isolated volume across the actual 331 -> 334 upgrade.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -70,6 +70,7 @@ function compare(start, end) {
   return { seconds: sec, cpuPctOneCore: (end.cpu - start.cpu) / (10000 * sec),
     rxTxBytes: end.bytes - start.bytes, rssKiB: end.rssKiB, initialRssKiB: start.rssKiB };
 }
+const arch = process.arch === 'arm64' ? 'arm64' : 'amd64';
 const qa = process.env.FORWARDMAX_QUALITY_UPGRADE === "1";
 let originalIdentity;
 async function measure(ref, previous, mode = "original") {
@@ -138,11 +139,11 @@ ops.fixture.test {
   stage = (previous ? "331" : "334") + " Agent heartbeat";
   if (previous) {
     const sums = readFileSync("docs/project/evidence/quality-phase-05b/331.sha256","utf8");
-    const oldPins = docker("exec",panel,"sh","-ec","cd /app/dist/agent && sha256sum forwardx-agent-linux-amd64 forwardx-fxp-linux-amd64 forwardx-runtime-linux-amd64");
+    const oldPins = docker("exec",panel,"sh","-ec",`cd /app/dist/agent && sha256sum forwardx-agent-linux-${arch} forwardx-fxp-linux-${arch} forwardx-runtime-linux-${arch}`);
     for (const pin of oldPins.split("\n")) assert.ok(sums.split("\n").includes(pin));
   }
   const pins = upgraded ? docker("exec",panel,"sh","-ec",
-    "cd /app/dist/agent && sha256sum forwardx-agent-linux-amd64 forwardx-fxp-linux-amd64 forwardx-runtime-linux-amd64") : "";
+    `cd /app/dist/agent && sha256sum forwardx-agent-linux-${arch} forwardx-fxp-linux-${arch} forwardx-runtime-linux-${arch}`) : "";
   if(upgraded) {
     assert.equal(pins.split("\n").length,3);
     writeFileSync(file("pins"),pins+"\n",{mode:0o600});
@@ -163,12 +164,12 @@ ops.fixture.test {
           curl -q -4fsS --proto '=https' --cacert /tmp/root.crt --max-time 20 "https://ops.fixture.test/api/agent/assets/v2.3.334/$name" -o "$name"
         done </pins
         sha256sum -c /pins
-        chmod 700 forwardx-*-linux-amd64
+        chmod 700 forwardx-*-linux-${arch}
       fi
-      ln -sf "$bin/forwardx-runtime-linux-amd64" /usr/local/bin/forwardx-runtime
-      ln -sf "$bin/forwardx-fxp-linux-amd64" /usr/local/bin/forwardx-fxp
-      exec "$bin/forwardx-agent-linux-amd64" -config /qa/agent.json
-    ` : "ln -sf /app/dist/agent/forwardx-runtime-linux-amd64 /usr/local/bin/forwardx-runtime; exec /app/dist/agent/forwardx-agent-linux-amd64 -config /tmp/agent.json");
+      ln -sf "$bin/forwardx-runtime-linux-${arch}` /usr/local/bin/forwardx-runtime
+      ln -sf "$bin/forwardx-fxp-linux-${arch}" /usr/local/bin/forwardx-fxp
+      exec "$bin/forwardx-agent-linux-${arch}" -config /qa/agent.json
+    ` : `ln -sf /app/dist/agent/forwardx-runtime-linux-${arch} /usr/local/bin/forwardx-runtime; exec /app/dist/agent/forwardx-agent-linux-${arch} -config /tmp/agent.json`);
   const query = sql => JSON.parse(docker("exec",panel,"node","-e",
     'console.log(JSON.stringify(require("better-sqlite3")("/data/forwardx.db",{readonly:true}).prepare(process.argv[1]).all()))',sql));
   const agentIP = networkIP(agent);
