@@ -137,7 +137,7 @@ func stream3(c net.Conn) error {
 }
 func TestOutage3(t *testing.T) {
 	requirePrivate3(t)
-	for _, count := range []int{1, 12, 48} {
+	for _, count := range []int{1, 12, 24, 48} {
 		for _, slow := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%d-%t", count, slow), func(t *testing.T) {
 				listen := func(address string) net.Listener {
