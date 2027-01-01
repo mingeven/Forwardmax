@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -84,5 +85,48 @@ func TestFailoverDiscardsStaleHealthFlight(t *testing.T) {
 	<-done
 	if len(destinations) != 2 || destinations[1] != "127.0.0.1:6" || !p.targetHealth[0] {
 		t.Fatal(destinations, p.targetHealth)
+	}
+}
+
+// A new business connection must be able to reach a recovered target while
+// the last failure's probe is still waiting for a reply.
+func TestFailoverRecoveryDuringHealthFlight(t *testing.T) {
+	target, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer target.Close()
+	go func() {
+		c, err := target.Accept()
+		if err == nil {
+			defer c.Close()
+			_, _ = io.Copy(c, c)
+		}
+	}()
+	p := &failoverProxy{targetHealth: []bool{false}, spec: failoverSpec{Strategy: "fallback", Targets: []failoverTarget{
+		{TargetIP: "127.0.0.1", TargetPort: target.Addr().(*net.TCPAddr).Port},
+	}}}
+	original := dialNetworkTimeout
+	waiting, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	dialNetworkTimeout = func(string, string, time.Duration) (net.Conn, error) {
+		close(waiting)
+		<-release
+		return nil, errors.New("previous probe")
+	}
+	go func() { defer close(done); p.checkHealth() }()
+	defer func() { close(release); <-done; dialNetworkTimeout = original }()
+	<-waiting
+	client, server := net.Pipe()
+	defer client.Close()
+	go p.handleConn(server)
+	if err := client.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Write([]byte{42}); err != nil {
+		t.Fatal(err)
+	}
+	var data [1]byte
+	if _, err := io.ReadFull(client, data[:]); err != nil || data[0] != 42 {
+		t.Fatalf("recovery waited for the blocked health check: %v", err)
 	}
 }

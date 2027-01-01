@@ -1,0 +1,52 @@
+=== RUN   TestFailoverCoalescesOnlyInFlight
+2027-01-01T06:51:06Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:1 reason=health check
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T06:51:06Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:2 reason=health check
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestFailoverCoalescesOnlyInFlight (0.00s)
+=== RUN   TestFailoverDiscardsStaleHealthFlight
+--- PASS: TestFailoverDiscardsStaleHealthFlight (0.00s)
+=== RUN   TestFailoverRecoveryDuringHealthFlight
+--- PASS: TestFailoverRecoveryDuringHealthFlight (0.00s)
+=== RUN   TestFailoverCoalescesOnlyInFlight
+2027-01-01T06:51:06Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:1 reason=health check
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T06:51:06Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:2 reason=health check
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestFailoverCoalescesOnlyInFlight (0.00s)
+=== RUN   TestFailoverDiscardsStaleHealthFlight
+--- PASS: TestFailoverDiscardsStaleHealthFlight (0.00s)
+=== RUN   TestFailoverRecoveryDuringHealthFlight
+--- PASS: TestFailoverRecoveryDuringHealthFlight (0.00s)
+=== RUN   TestFailoverCoalescesOnlyInFlight
+2027-01-01T06:51:06Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:1 reason=health check
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T06:51:06Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:2 reason=health check
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestFailoverCoalescesOnlyInFlight (0.00s)
+=== RUN   TestFailoverDiscardsStaleHealthFlight
+--- PASS: TestFailoverDiscardsStaleHealthFlight (0.00s)
+=== RUN   TestFailoverRecoveryDuringHealthFlight
+--- PASS: TestFailoverRecoveryDuringHealthFlight (0.00s)
+=== RUN   TestFailoverCoalescesOnlyInFlight
+2027-01-01T06:51:06Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:1 reason=health check
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T06:51:06Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:2 reason=health check
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestFailoverCoalescesOnlyInFlight (0.00s)
+=== RUN   TestFailoverDiscardsStaleHealthFlight
+--- PASS: TestFailoverDiscardsStaleHealthFlight (0.00s)
+=== RUN   TestFailoverRecoveryDuringHealthFlight
+--- PASS: TestFailoverRecoveryDuringHealthFlight (0.00s)
+=== RUN   TestFailoverCoalescesOnlyInFlight
+2027-01-01T06:51:06Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:1 reason=health check
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T06:51:06Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:2 reason=health check
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestFailoverCoalescesOnlyInFlight (0.00s)
+=== RUN   TestFailoverDiscardsStaleHealthFlight
+--- PASS: TestFailoverDiscardsStaleHealthFlight (0.00s)
+=== RUN   TestFailoverRecoveryDuringHealthFlight
+--- PASS: TestFailoverRecoveryDuringHealthFlight (0.00s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	1.055s
