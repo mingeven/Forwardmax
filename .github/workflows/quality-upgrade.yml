@@ -1,7 +1,7 @@
-name: Quality III isolated staged upgrade
+name: Quality III/IV isolated staged upgrade
 on:
   push:
-    branches: [test/quality-phase-03]
+    branches: [test/quality-phase-03, fix/quality-phase-04]
     paths: ['.github/workflows/quality-upgrade.yml','scripts/operations-footprint.mjs']
 permissions:
   contents: read

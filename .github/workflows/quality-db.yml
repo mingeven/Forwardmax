@@ -1,8 +1,8 @@
-name: Quality III disposable database recovery
+name: Quality III/IV disposable database recovery
 on:
   push:
-    branches: [test/quality-phase-03]
-    paths: ['.github/workflows/quality-db.yml','scripts/quality-phase-03/external.mjs']
+    branches: [test/quality-phase-03, fix/quality-phase-04]
+    paths: ['.github/workflows/quality-db.yml','scripts/quality-phase-03/external.mjs','scripts/quality-phase-04/ack.mjs']
 permissions:
   contents: read
 jobs:
@@ -58,5 +58,26 @@ jobs:
             node --import tsx scripts/quality-phase-03/external.mjs "$kind" >"$out" 2>&1 || failed=1
             cat "$out"
             echo "::notice title=$kind::$(sha256sum "$out" | cut -d' ' -f1) $(gzip -nc "$out" | base64 -w0)"
+          done
+          exit "$failed"
+
+      - name: Crash between commit and response on private databases
+        if: always() && github.ref_name == 'fix/quality-phase-04'
+        env:
+          QA_DISPOSABLE_PASSWORD: fwx-monitoring-ci
+          FORWARDMAX_TEST_MONITORING_MYSQL: mysql://root:fwx-monitoring-ci@127.0.0.1:3306/forwardmax_monitoring_acceptance
+          FORWARDMAX_TEST_MONITORING_POSTGRES: postgresql://postgres:fwx-monitoring-ci@127.0.0.1:5432/forwardmax_monitoring_acceptance
+        run: |
+          set -euo pipefail
+          failed=0
+          for kind in mysql postgresql switch; do
+            out="$RUNNER_TEMP/ack-$kind.log"
+            if [ "$kind" = switch ]; then
+              node --import tsx --test server/monitoringDatabaseSwitch.integration.test.ts >"$out" 2>&1 || failed=1
+            else
+              QA_ACK_KIND="$kind" node --import tsx scripts/quality-phase-04/ack.mjs >"$out" 2>&1 || failed=1
+            fi
+            cat "$out"
+            echo "::notice title=ack-$kind::$(sha256sum "$out" | cut -d' ' -f1) $(gzip -nc "$out" | base64 -w0)"
           done
           exit "$failed"

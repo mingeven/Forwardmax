@@ -5,7 +5,7 @@ job,name=sys.argv[1:3]
 p=Path("docs/project/evidence/quality-phase-04")
 annotations=json.loads(subprocess.check_output(["gh","api","repos/mingeven/Forwardmax/check-runs/"+job+"/annotations?per_page=100"]))
 notes={x["title"]:x["message"] for x in annotations}
-if name in ["staged","mysql","postgres"]:
+if name.startswith("ack-") or name in ["staged","mysql","postgres"]:
     digest,payload=notes[name].split()
     raw=gzip.decompress(base64.b64decode(payload,validate=True))
     path=name+".txt"
