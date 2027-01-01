@@ -1,0 +1,48 @@
+// Replace only the synthetic echo function of the original 54-window lab.
+// Linux/amd64 SO_TIMESTAMPNS measures destination socket arrivals, not ICMP RTT.
+func echo() {
+ fd,e:=unix.Socket(unix.AF_INET,unix.SOCK_DGRAM,0)
+ must(e)
+ defer unix.Close(fd)
+ must(unix.SetsockoptInt(fd,unix.SOL_SOCKET,unix.SO_TIMESTAMPNS,1))
+ must(unix.SetsockoptTimeval(fd,unix.SOL_SOCKET,unix.SO_RCVTIMEO,&unix.Timeval{Usec:100000}))
+ must(unix.Bind(fd,&unix.SockaddrInet4{Port:31000,Addr:[4]byte{127,0,0,4}}))
+ limit,e:=unix.GetsockoptInt(fd,unix.SOL_SOCKET,unix.SO_RCVBUF)
+ must(e)
+ read, reply := stage(),stage()
+ var hold [2]int64
+ var arrivals, delay []int64
+ b,oob:=make([]byte,2048),make([]byte,unix.CmsgSpace(16))
+ start:=rendezvous()
+ for time.Since(start)<3800*time.Millisecond{
+   n,m,flags,peer,err:=unix.Recvmsg(fd,b,oob,0)
+   if err==unix.EAGAIN||err==unix.EINTR{continue}
+   must(err)
+   hdr,d,_,err:=unix.ParseOneSocketControlMessage(oob[:m])
+   must(err)
+   if flags&unix.MSG_CTRUNC!=0||hdr.Level!=unix.SOL_SOCKET||hdr.Type!=unix.SO_TIMESTAMPNS||len(d)!=16{panic("timestamp")}
+   at:=int64(binary.LittleEndian.Uint64(d))*1e9+int64(binary.LittleEndian.Uint64(d[8:]))
+   arrivals=append(arrivals,at)
+   delay=append(delay,time.Now().UnixNano()-at)
+   seq:=decode(b[:n])
+   read.put(seq)
+   must(unix.Sendto(fd,b[:n],0,peer))
+   reply.put(seq)
+   if profile=="pause" && time.Since(start)>1300*time.Millisecond && hold[0]==0{
+     hold[0]=time.Since(start).Microseconds()
+     time.Sleep(65*time.Millisecond)
+     hold[1]=time.Since(start).Microseconds()
+   }
+ }
+ sort.Slice(arrivals,func(i,j int)bool{return arrivals[i]<arrivals[j]})
+ sort.Slice(delay,func(i,j int)bool{return delay[i]<delay[j]})
+ peak:=func(ns int64)int{
+   left,high:=0,0
+   for i,t:=range arrivals{
+     for t-arrivals[left]>=ns{left++}
+     high=max(high,i-left+1)
+   }
+   return high
+ }
+ dump(row{"read":read.summary(),"reply":reply.summary(),"holdUs":hold,"rcvbuf":limit,"peak100us":peak(100000),"peak1ms":peak(1000000),"readP99us":delay[len(delay)*99/100]/1000,"readMaxUs":delay[len(delay)-1]/1000})
+}
