@@ -1,0 +1,6 @@
+[Security] Using a generated persistent cookie secret.
+[DatabaseSchema] MySQL migration failed operation=create-table table=monitoring_protocol_history code=UNKNOWN
+[DatabaseSchema] MySQL schema updated columns=9 indexes=0 widened=0
+{"kind":"mysql","source":331,"columns":1266,"tables":98,"seedTables":14,"oldProjection":"834ca8563ce8daeec5b5c21c27a8be4e5eadb8187132198c1d34cab194dacf67","dumpBytes":144267,"dumpHash":"e10880ab1638b161776da1b2af5e41a65cf3028aa462ca430ba4eeb3411e4f0f","injected":true,"oldRestored":true,"reentry":true,"orderedShapeMatch":true}
+[DatabaseSchema] MySQL migration failed operation=create-table table=monitoring_protocol_history code=UNKNOWN
+{"kind":"mysql","source":332,"columns":1266,"tables":98,"seedTables":15,"oldProjection":"49696cc41356f39c15ef50c88011a19702d6fb36bf1f18517a4f9e8643481b0e","dumpBytes":145724,"dumpHash":"9e968a2c98038bf54d113b2f933e0f8fba824858f108813878f89038d8d4609b","injected":true,"oldRestored":true,"reentry":true,"orderedShapeMatch":true}

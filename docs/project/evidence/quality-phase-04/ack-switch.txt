@@ -1,0 +1,22 @@
+TAP version 13
+# Subtest: monitoring tables and references survive actual SQLite to mysql switch
+ok 1 - monitoring tables and references survive actual SQLite to mysql switch
+  ---
+  duration_ms: 5553.150369
+  type: 'test'
+  ...
+# Subtest: monitoring tables and references survive actual SQLite to postgresql switch
+ok 2 - monitoring tables and references survive actual SQLite to postgresql switch
+  ---
+  duration_ms: 5426.161698
+  type: 'test'
+  ...
+1..2
+# tests 2
+# suites 0
+# pass 2
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 11234.188446

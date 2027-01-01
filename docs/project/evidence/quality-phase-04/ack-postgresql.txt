@@ -1,0 +1,26 @@
+[Security] Using a generated persistent cookie secret.
+[Database] PostgreSQL connected at 127.0.0.1:5432/quality_ack4
+[DatabaseSchema] PostgreSQL schema updated tables=98 columns=0 indexes=300
+[Agent Traffic] summary host=1 name=test reported=1 accepted=1 routedAway=0 ignored=0 bytes=875000/200 duplicate=false duration=43ms
+[Database] PostgreSQL connected at 127.0.0.1:5432/quality_ack4
+[Agent Traffic] summary host=1 name=test reported=1 accepted=0 routedAway=0 ignored=0 bytes=0/0 duplicate=true duration=24ms
+{
+  kind: 'postgresql',
+  stage: 'replay',
+  pid: 4189,
+  replay: true,
+  totals: { i: 875000, o: 200, c: 1 },
+  quota: { quotaUsedIn: 875000, quotaUsedOut: 200 },
+  reports: { n: 1, head: 'quality-report-1' }
+}
+[Database] PostgreSQL connected at 127.0.0.1:5432/quality_ack4
+[Agent Traffic] summary host=1 name=test reported=1 accepted=1 routedAway=0 ignored=0 bytes=875000/200 duplicate=false duration=44ms
+{
+  kind: 'postgresql',
+  stage: 'next',
+  pid: 4203,
+  replay: false,
+  totals: { i: 1750000, o: 400, c: 2 },
+  quota: { quotaUsedIn: 1750000, quotaUsedOut: 400 },
+  reports: { n: 1, head: 'quality-report-2' }
+}
