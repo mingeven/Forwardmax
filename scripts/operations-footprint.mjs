@@ -166,7 +166,7 @@ ops.fixture.test {
         sha256sum -c /pins
         chmod 700 forwardx-*-linux-${arch}
       fi
-      ln -sf "$bin/forwardx-runtime-linux-${arch}` /usr/local/bin/forwardx-runtime
+      ln -sf "$bin/forwardx-runtime-linux-${arch}" /usr/local/bin/forwardx-runtime
       ln -sf "$bin/forwardx-fxp-linux-${arch}" /usr/local/bin/forwardx-fxp
       exec "$bin/forwardx-agent-linux-${arch}" -config /qa/agent.json
     ` : `ln -sf /app/dist/agent/forwardx-runtime-linux-${arch} /usr/local/bin/forwardx-runtime; exec /app/dist/agent/forwardx-agent-linux-${arch} -config /tmp/agent.json`);
