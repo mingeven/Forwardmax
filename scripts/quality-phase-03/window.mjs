@@ -55,6 +55,7 @@ async function connect(rule,address) {
     s.setTimeout(2500,()=>s.destroy(new Error("connect timeout")));
     await once(s,"connect"); s.setTimeout(0);
   }
+  const cuts=[];
   const x={index:rule.index,source:rule.source,udp,tx:0,rx:0,dup:0,errors:0,breaks:0,invalid:0};
   const seen=new Uint8Array(1300000), latency=histogram(), jitter=histogram();
   let carry=Buffer.alloc(0),last=null,ended=false;
@@ -83,7 +84,8 @@ async function connect(rule,address) {
       if(udp)s.send(b);else s.write(b);
       return true;
     },
-    report:()=>({...x,missing:x.tx-x.rx,rttUs:latency.values(),jitterUs:jitter.values()}),
+    cut(){cuts.push(x.tx);},
+    report:()=>({...x,...(cuts.length?{cuts,delivered:cuts.map((begin,i)=>seen.subarray(begin,cuts[i+1]??x.tx).reduce((a,b)=>a+b,0))}:{}),missing:x.tx-x.rx,rttUs:latency.values(),jitterUs:jitter.values()}),
     close(){ended=true;if(udp)s.close();else s.destroy();}
   };
 }
@@ -106,6 +108,11 @@ export async function measure({lab,rules,evidence,readings,snapshot,docker,retry
         if(cmd.includes("phase031-exit-probe"))row.name="echo";
       }
     }
+    if (process.env.FORWARDMAX_QUALITY_SPLIT==="1") {
+      res.isolated=(await import("../quality-phase-04/observe.mjs")).fixtures(res.processes);
+      // Echo containers share the exit network namespace. Never sum their kernel counters twice.
+      for (const key of Object.keys(kernel)) if (/-echo[12]$/.test(key)) delete kernel[key];
+    }
     const p=process.resourceUsage();
     evidence("window-sample",{elapsed,client:{cpuUs:p.userCPUTime+p.systemCPUTime,rss:process.memoryUsage().rss,fd:fs.readdirSync("/proc/self/fd").length},res,kernel,
       traffic:links.map(l=>[l.x.tx,l.x.rx,l.x.breaks,l.x.errors])});
@@ -120,9 +127,14 @@ export async function measure({lab,rules,evidence,readings,snapshot,docker,retry
     await sample(0);
     const start=performance.now(), due=links.map(()=>0);
     let prev=start,lagMax=0,throttle=0;
+    const boundaries=process.env.FORWARDMAX_QUALITY_SPLIT==="1"?[0,120,150,185,225,295,340]:[];
     timer=setInterval(()=>{
       const now=performance.now(), dt=now-prev;
       if(now-start>=seconds*1000)return;
+      while(boundaries.length && now-start>=boundaries[0]*1000){
+        boundaries.shift();
+        for (const link of links) link.cut();
+      }
       prev=now;lagMax=Math.max(lagMax,dt);
       for(const [i,l] of links.entries()){
         const mbps=now-start>=120000 && now-start<150000 && i<12?12:(seconds===600?7:3.5);

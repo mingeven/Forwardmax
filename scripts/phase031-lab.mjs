@@ -48,6 +48,7 @@ export async function startLab({ image, revision, evidence, nodeImage = image, e
   const keeper = prefix + ".service";
   const networks = { control: prefix + "-control", data: prefix + "-data" };
   const names = [];
+  const split = process.env.FORWARDMAX_QUALITY_SPLIT === "1";
   const createdNetworks = [];
 
   const cleanup = async () => {
@@ -87,7 +88,7 @@ export async function startLab({ image, revision, evidence, nodeImage = image, e
     const runContainer = async (suffix, address, extraArgs, commands = [], containerImage = image) => {
       const name = prefix + "-" + suffix;
       await docker("run", "-d", "--name", name, "--label", "io.forwardmax.acceptance=" + prefix,
-        "--cgroup-parent", parent, "--network", networks.control, "--ip", address, ...extraArgs, containerImage, ...commands);
+        ...(split && suffix==="panel" ? ["--cpus","1","--memory","512m","--memory-swap","512m"] : ["--cgroup-parent", parent]), "--network", networks.control, "--ip", address, ...extraArgs, containerImage, ...commands);
       names.push(name);
       return name;
     };
@@ -116,7 +117,8 @@ export async function startLab({ image, revision, evidence, nodeImage = image, e
       const pid = info.State.Pid;
       assert.ok(Number.isInteger(pid) && pid > 1);
       const parent = await root("cat", "/proc/" + pid + "/cgroup");
-      assert.ok(parent.startsWith("0::" + group + "/"), "fixture PID escaped the resource boundary");
+      const external = split && /-(panel|echo[12])$/.test(name);
+      assert.equal(parent.startsWith("0::" + group + "/"), !external, "wrong fixture group");
       return pid;
     };
     const namespace = async (name, ...command) => root("nsenter", "--target", String(await pid(name)), "--net", "--", ...command);
@@ -140,7 +142,14 @@ export async function startLab({ image, revision, evidence, nodeImage = image, e
     }
     const [entry, exit] = [nodes.slice(0, 2), nodes.slice(2)];
     for (const node of exit) {
-      await docker("exec", "-d", node.name, "node", "/fixture/phase031-exit-probe.mjs", node.ip);
+      if (split) {
+        const name = prefix + "-echo" + node.label.slice(-1);
+        await docker("run","-d","--name",name,"--label","io.forwardmax.acceptance="+prefix,
+          "--network","container:"+node.name,"--cpus","1","--memory","256m","--memory-swap","256m",
+          "--mount","type=bind,src="+fixtureScripts+",dst=/fixture,readonly",
+          "-e","FORWARDMAX_QUALITY_ECHO=1","--entrypoint","node",image,"/fixture/phase031-exit-probe.mjs",node.ip);
+        names.push(name);
+      } else await docker("exec", "-d", node.name, "node", "/fixture/phase031-exit-probe.mjs", node.ip);
       await retry(async () => {
         const res = await fetch("http://" + node.ip + ":30999/evidence", { signal: AbortSignal.timeout(3000) });
         assert.ok(res.ok);
