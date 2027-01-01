@@ -1,0 +1,10 @@
+{
+  "job": "164338022337",
+  "digest": "cd52b4972aa4138ea580dfd7e243b2c48b9f73854fc9443180e38eaa22910311",
+  "image": [
+    "20647524dd71997bfcbfba78021752cfe0b176a669b48c3cf299930edbbf0f52  forwardx-fxp-linux-amd64",
+    "79c370eea4863847424ed65f92eb16c14d070b4b42453aee45bbbc926a46f4d4  forwardx-agent-linux-amd64",
+    "7e0481f44718eee54661bb2182e9f22fc05503f2546e10b99e1b53197638c733  index.js",
+    "232a3bd87722085d213f716358ead57ae08e64b903e35b7b520d2f4402547b41  /app/dist/agent/forwardx-runtime-linux-amd64"
+  ]
+}

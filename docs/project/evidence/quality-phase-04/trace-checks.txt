@@ -1,0 +1,11 @@
+CI job sets by conclusion {'failure': 4, 'success': 6}
+dual-after-pair cases 8 valid 7350
+dual-final cases 8 valid 7350
+6 windows: app sequence, byte boundaries, limits, GOST digest and reconnect verified
+unpaused failed 1 of 32
+paused receiver failed 16 of 16
+pairs actual client losses {'before': 71, 'after': 1215} observer drops 1394
+triples actual client losses {'before': 0, 'after': 0, 'final': 0} observer drops 93
+contention actual client losses {'before': 92, 'after': 688, 'final': 294, 'before-pressure': 4882, 'after-pressure': 8351, 'final-pressure': 7446} observer drops 26104
+Q13 recovery, conditional fixtures and authorization verified
+Synthetic migration, replay and rollback verified. No production qualification.

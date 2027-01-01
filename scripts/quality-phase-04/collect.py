@@ -14,7 +14,7 @@ else:
     parts={int(k.split(".")[1]):v for k,v in notes.items() if k.startswith("piece.")}
     raw=base64.b64decode("".join(parts[i+1] for i in range(len(parts))),validate=True)
     gzip.decompress(raw)
-    path=name+(".tgz" if name.startswith("udp-") or name=="pairs" else ".jsonl.gz")
+    path=name+(".tgz" if name.startswith("udp-") or name in ("pairs","triples","recovery","contention") else ".jsonl.gz")
 assert hashlib.sha256(raw).hexdigest()==digest
 (p/path).write_bytes(raw)
 (p/(name+".meta.json")).write_text(json.dumps(dict(job=job,digest=digest,image=[x['message'] for x in annotations if x['title']=='image']),indent=2)+"\n")
