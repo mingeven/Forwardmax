@@ -1502,6 +1502,7 @@ func formatProxyProtocolV1(hello helloFrame) string {
 }
 
 type udpEntrySession struct {
+	reply        udpReply
 	key          string
 	clientAddr   *net.UDPAddr
 	conn         *net.UDPConn
@@ -1537,6 +1538,11 @@ func udpEntrySessionSnapshot(session *udpEntrySession) fxpUDPSessionSnapshot {
 }
 
 func serveEntryUDP(conn *net.UDPConn, cfg config, selector *exitEndpointSelector, inLimiter, outLimiter *limiter) error {
+	receiver, err := newUDPReceiver(conn)
+	if err != nil {
+		return err
+	}
+
 	sessions := map[string]*udpEntrySession{}
 	sessionsPerIP := map[string]int{}
 	policy := defaultFXPUDPSessionPolicy()
@@ -1599,7 +1605,7 @@ func serveEntryUDP(conn *net.UDPConn, cfg config, selector *exitEndpointSelector
 	defer stopSweeper()
 	buf := make([]byte, 65535)
 	for {
-		n, clientAddr, err := conn.ReadFromUDP(buf)
+		n, clientAddr, local, err := receiver.read(buf)
 		if err != nil {
 			var closing []*udpEntrySession
 			sessionsMu.Lock()
@@ -1613,7 +1619,7 @@ func serveEntryUDP(conn *net.UDPConn, cfg config, selector *exitEndpointSelector
 			workerWG.Wait()
 			return err
 		}
-		key := clientAddr.String()
+		key := clientSessionKey(clientAddr, local)
 		sourceIP := clientAddr.IP.String()
 		sessionsMu.Lock()
 		session := sessions[key]
@@ -1639,6 +1645,8 @@ func serveEntryUDP(conn *net.UDPConn, cfg config, selector *exitEndpointSelector
 				}
 				continue
 			}
+			created.reply = replyFrom(local)
+			created.key = key
 			var closeCreated *udpEntrySession
 			var admission fxpUDPAdmission
 			rejected := false
@@ -1800,7 +1808,7 @@ func (s *udpEntrySession) readLoop() {
 			s.inFlight.Add(-1)
 			return
 		}
-		if _, err := s.conn.WriteToUDP(frame, s.clientAddr); err != nil {
+		if _, err := s.reply.write(s.conn, frame, s.clientAddr); err != nil {
 			if !isClosedErr(err) {
 				log.Printf("entry udp client write failed tunnel=%d rule=%d client=%s: %v", s.cfg.TunnelID, s.cfg.RuleID, s.clientAddr, err)
 			}

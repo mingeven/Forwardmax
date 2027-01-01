@@ -90,6 +90,7 @@ func (w *udpReplayWindow) accept(sequence uint64) bool {
 }
 
 type udpDirectEntrySession struct {
+	reply           udpReply
 	key             string
 	sessionID       uint64
 	clientAddr      *net.UDPAddr
@@ -116,6 +117,7 @@ type udpDirectEntrySession struct {
 }
 
 type udpDirectExitSession struct {
+	reply         udpReply
 	key           string
 	sessionID     uint64
 	peerAddr      *net.UDPAddr
@@ -139,6 +141,7 @@ type udpDirectExitSession struct {
 }
 
 type udpDirectRelaySession struct {
+	reply                  udpReply
 	key                    string
 	sessionID              uint64
 	upstreamAddr           *net.UDPAddr
@@ -220,6 +223,11 @@ func udpDirectRelaySessionSnapshot(session *udpDirectRelaySession) fxpUDPSession
 }
 
 func serveEntryUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSelector, inLimiter, outLimiter *limiter) error {
+	receiver, err := newUDPReceiver(conn)
+	if err != nil {
+		return err
+	}
+
 	sessionsByClient := map[string]*udpDirectEntrySession{}
 	sessionsByID := map[uint64]*udpDirectEntrySession{}
 	sessionsPerIP := map[string]int{}
@@ -289,7 +297,7 @@ func serveEntryUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 	defer stopSweeper()
 	buf := make([]byte, 65535)
 	for {
-		n, addr, err := conn.ReadFromUDP(buf)
+		n, addr, local, err := receiver.read(buf)
 		if err != nil {
 			var closing []*udpDirectEntrySession
 			sessionsMu.Lock()
@@ -312,6 +320,13 @@ func serveEntryUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 					session.inFlight.Add(1)
 				}
 				sessionsMu.Unlock()
+				if session != nil && !claimedReturn {
+					// Never reinterpret a return frame from the wrong peer as
+					// client data: that can feed it back through the same tunnel.
+					if header, err := parseFXPUDPHeader(buf[:n]); err == nil && header.packetType == fxpUDPTypeReturn && packetMatchesConfig(header, cfg) {
+						continue
+					}
+				}
 				if claimedReturn {
 					func() {
 						defer session.inFlight.Add(-1)
@@ -332,7 +347,7 @@ func serveEntryUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 				}
 			}
 		}
-		key := addr.String()
+		key := clientSessionKey(addr, local)
 		sourceIP := addr.IP.String()
 		sessionsMu.Lock()
 		session := sessionsByClient[key]
@@ -358,6 +373,8 @@ func serveEntryUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 				}
 				continue
 			}
+			created.reply = replyFrom(local)
+			created.key = key
 			var closeCreated *udpDirectEntrySession
 			var admission fxpUDPAdmission
 			rejected := false
@@ -580,7 +597,7 @@ func (s *udpDirectEntrySession) writeResponse(payload []byte) {
 	if !s.outLimiter.waitDone(s.done, len(payload)) {
 		return
 	}
-	if _, err := s.conn.WriteToUDP(payload, s.clientAddr); err != nil {
+	if _, err := s.reply.write(s.conn, payload, s.clientAddr); err != nil {
 		if !isClosedErr(err) {
 			log.Printf("entry udp direct client write failed tunnel=%d rule=%d client=%s: %v", s.cfg.TunnelID, s.cfg.RuleID, s.clientAddr, err)
 		}
@@ -605,6 +622,11 @@ func (s *udpDirectEntrySession) close() {
 }
 
 func serveExitUDPDirect(conn *net.UDPConn, cfg config) error {
+	receiver, err := newUDPReceiver(conn)
+	if err != nil {
+		return err
+	}
+
 	sessions := map[string]*udpDirectExitSession{}
 	policy := defaultFXPUDPSessionPolicy()
 	targetsByRule := make(map[int]udpTarget, len(cfg.UDPTargets))
@@ -676,7 +698,7 @@ func serveExitUDPDirect(conn *net.UDPConn, cfg config) error {
 	defer stopSweeper()
 	buf := make([]byte, 65535)
 	for {
-		n, peerAddr, err := conn.ReadFromUDP(buf)
+		n, peerAddr, local, err := receiver.read(buf)
 		if err != nil {
 			var closing []*udpDirectExitSession
 			sessionsMu.Lock()
@@ -697,6 +719,11 @@ func serveExitUDPDirect(conn *net.UDPConn, cfg config) error {
 		key := udpRuleSessionKey(peerAddr, header.ruleID, header.sessionID)
 		sessionsMu.Lock()
 		session := sessions[key]
+		// Preserve the authenticated session identity and its single replay window.
+		if session != nil && session.reply.source != local {
+			sessionsMu.Unlock()
+			continue
+		}
 		if session != nil {
 			session.inFlight.Add(1)
 		}
@@ -758,6 +785,8 @@ func serveExitUDPDirect(conn *net.UDPConn, cfg config) error {
 				log.Printf("exit udp direct session create failed tunnel=%d rule=%d peer=%s target=%s:%d: %v", cfg.TunnelID, packet.ruleID, peerAddr, target.TargetIP, target.TargetPort, err)
 				continue
 			}
+			created.reply = replyFrom(local)
+			created.key = key
 			var closeCreated *udpDirectExitSession
 			var admission fxpUDPAdmission
 			rejected := false
@@ -945,7 +974,7 @@ func (s *udpDirectExitSession) readTargetLoop() {
 			return
 		}
 		for _, packet := range packets {
-			if _, err := s.conn.WriteToUDP(packet, s.peerAddr); err != nil {
+			if _, err := s.reply.write(s.conn, packet, s.peerAddr); err != nil {
 				log.Printf("exit udp direct peer write failed tunnel=%d rule=%d peer=%s: %v", s.cfg.TunnelID, s.ruleID, s.peerAddr, err)
 				s.close()
 				return
@@ -969,6 +998,11 @@ func (s *udpDirectExitSession) close() {
 }
 
 func serveRelayUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSelector) error {
+	receiver, err := newUDPReceiver(conn)
+	if err != nil {
+		return err
+	}
+
 	sessionsByUpstream := map[string]*udpDirectRelaySession{}
 	sessionsByID := map[uint64]*udpDirectRelaySession{}
 	policy := defaultFXPUDPSessionPolicy()
@@ -1024,7 +1058,7 @@ func serveRelayUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 	defer stopSweeper()
 	buf := make([]byte, 65535)
 	for {
-		n, addr, err := conn.ReadFromUDP(buf)
+		n, addr, local, err := receiver.read(buf)
 		if err != nil {
 			var closing []*udpDirectRelaySession
 			sessionsMu.Lock()
@@ -1077,6 +1111,11 @@ func serveRelayUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 		key := udpSessionKey(addr, header.sessionID)
 		sessionsMu.Lock()
 		session = sessionsByUpstream[key]
+		// Preserve the authenticated session identity and its single replay window.
+		if session != nil && session.reply.source != local {
+			sessionsMu.Unlock()
+			continue
+		}
 		if session != nil {
 			session.inFlight.Add(1)
 		}
@@ -1119,6 +1158,8 @@ func serveRelayUDPDirect(conn *net.UDPConn, cfg config, selector *exitEndpointSe
 				log.Printf("relay udp direct session create failed tunnel=%d rule=%d upstream=%s: %v", cfg.TunnelID, packet.ruleID, addr, err)
 				continue
 			}
+			created.reply = replyFrom(local)
+			created.key = key
 			var closeCreated *udpDirectRelaySession
 			var admission fxpUDPAdmission
 			rejected := false
@@ -1363,7 +1404,7 @@ func (s *udpDirectRelaySession) writeUpstream(payload []byte) {
 		return
 	}
 	for _, packet := range packets {
-		if _, err := s.conn.WriteToUDP(packet, s.upstreamAddr); err != nil {
+		if _, err := s.reply.write(s.conn, packet, s.upstreamAddr); err != nil {
 			log.Printf("relay udp direct upstream write failed tunnel=%d rule=%d upstream=%s: %v", s.cfg.TunnelID, s.ruleID, s.upstreamAddr, err)
 			s.close()
 			return

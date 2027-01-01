@@ -50,11 +50,15 @@ binfile,ns=sys.argv[1:]
 assert len(os.popen("ip -o link show").readlines())==3
 assert os.readlink("/proc/self/ns/net")!=os.readlink("/proc/"+ns+"/ns/net")
 sink=udp("10.74.1.1",31000)
-echoes=0
+echoes=invalid=0
 def echo():
-    global echoes
+    global echoes,invalid
     while True:
         data,addr=sink.recvfrom(2048)
+        if len(data)!=1250:
+            # Count unexpected frames, but never reflect them back into a loop.
+            invalid+=1
+            continue
         sink.sendto(data,addr)
         echoes+=1
 
@@ -66,25 +70,28 @@ with tempfile.TemporaryDirectory() as d:
         obj=dict(role=role,transportVersion="v1",tunnelId=10,ruleId=1,protocol="udp",
                  listenPort=port,listenHost=fixed,key=key,targetIp="10.74.1.1",targetPort=31000,
                  udpTargets=[dict(ruleId=1,targetIp="10.74.1.1",targetPort=31000)])
-        if upstream:obj.update(exitHost=upstream,exitPort=22000)
+        if upstream:obj.update(exitHost=upstream,exitPort=22001 if port==21003 else 22000)
+        if role=="relay":obj.update(relayExitHost="10.74.2.11",relayExitPort=22000,relayKey=key)
         path=pathlib.Path(d,str(port))
         path.write_text(json.dumps(obj))
         children.append(subprocess.Popen([binfile,"-config",str(path)]))
     def check(case,src,ips,n):
         global failed
-        before=echoes
+        before,bad=echoes,invalid
         cmd=[sys.executable,__file__,"client",src,json.dumps(ips),str(n)]
         if src!="127.0.0.1":cmd=["nsenter","--net=/proc/"+ns+"/ns/net","--"]+cmd
         result=json.loads(subprocess.check_output(cmd,timeout=10))
-        result.update(case=case,echoed=echoes-before)
+        result.update(case=case,echoed=echoes-before,invalid=invalid-bad)
         print(json.dumps(result),flush=True)
-        if result["echoed"]!=n or result["received"]!=n or result["wrong"]:failed+=1
+        if result["invalid"] or result["echoed"]!=n or result["received"]!=n or result["wrong"]:failed+=1
     try:
         key=secrets.token_hex(32)
         spawn("exit",22000)
         spawn("entry",21000,"10.74.2.1")
         spawn("entry",21001,"10.74.2.11")
         spawn("entry",21002,"10.74.2.1","127.0.0.1")
+        spawn("relay",22001)
+        spawn("entry",21003,"10.74.1.11")
         time.sleep(.5)
         assert all(p.poll() is None for p in children)
         check("primary","10.74.1.2",[["10.74.1.1",21000]],210)
@@ -94,6 +101,7 @@ with tempfile.TemporaryDirectory() as d:
         check("dnat","10.74.1.2",[["198.18.3.200",25000]],210)
         check("secondary-exit","10.74.1.2",[["10.74.1.1",21001]],210)
         check("fixed","127.0.0.1",[["127.0.0.1",21002]],210)
+        check("relay","10.74.2.2",[["10.74.2.11",21003]],210)
     finally:
         for p in children:p.terminate()
         for p in children:p.wait(timeout=5)
