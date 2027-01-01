@@ -12036,6 +12036,11 @@ func (p *iperf3Process) markExited(err error) {
 }
 
 type failoverProxy struct {
+	// Only one health scan can use the network per rule. No cached results.
+	healthRunning    bool
+	healthGeneration uint64
+	healthRefresh    bool
+
 	generation     uint64
 	ruleID         int
 	sourcePort     int
@@ -12410,25 +12415,54 @@ func (p *failoverProxy) healthLoop() {
 }
 
 func (p *failoverProxy) checkHealth() {
-	now := time.Now()
-	p.mu.RLock()
-	targets := append([]failoverTarget(nil), p.spec.Targets...)
-	failoverSeconds := p.spec.FailoverSeconds
-	recoverSeconds := p.spec.RecoverSeconds
-	generation := p.generation
-	p.mu.RUnlock()
-	if len(targets) == 0 {
-		return
-	}
-	results := make([]bool, len(targets))
-	for i, target := range targets {
-		_, results[i] = tcpLatency(target.TargetIP, target.TargetPort, 2*time.Second)
-	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.generation != generation {
+	if p.healthRunning {
+		// The failed caller has already attempted its business targets.
+		// Only a different target generation needs a follow-up scan.
+		if p.healthGeneration != p.generation {
+			p.healthRefresh = true
+		}
 		return
 	}
+	p.healthRunning = true
+	defer func() { p.healthRunning = false }()
+	for len(p.spec.Targets) > 0 {
+		p.healthGeneration, p.healthRefresh = p.generation, false
+		now := time.Now()
+		targets := append([]failoverTarget(nil), p.spec.Targets...)
+		results := make([]bool, len(targets))
+		for i, target := range targets {
+			select {
+			case <-p.done:
+				return
+			default:
+			}
+			p.mu.Unlock()
+			_, results[i] = tcpLatency(target.TargetIP, target.TargetPort, 2*time.Second)
+			p.mu.Lock()
+			if p.healthGeneration != p.generation {
+				break
+			}
+		}
+		select {
+		case <-p.done:
+			return
+		default:
+		}
+		if p.healthGeneration == p.generation {
+			p.applyHealthLocked(now, results)
+			return
+		}
+		if !p.healthRefresh {
+			return
+		}
+	}
+}
+
+func (p *failoverProxy) applyHealthLocked(now time.Time, results []bool) {
+	failoverSeconds := p.spec.FailoverSeconds
+	recoverSeconds := p.spec.RecoverSeconds
 	p.ensureHealthStateLocked()
 	for i, ok := range results {
 		if i >= len(p.spec.Targets) {
