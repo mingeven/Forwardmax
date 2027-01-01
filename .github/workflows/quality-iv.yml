@@ -1,4 +1,4 @@
-name: Quality IV separated windows
+name: Quality IV separated windows after
 on:
   push:
     branches: [fix/quality-phase-04]
