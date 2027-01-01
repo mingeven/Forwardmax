@@ -1,0 +1,79 @@
+name: Quality VA split FXP UDP
+on:
+  push:
+    branches: [fix/quality-phase-05a]
+    paths: ['.github/workflows/quality-va-split.yml', 'scripts/quality-phase-05a/split.*']
+permissions:
+  contents: read
+jobs:
+  split:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache-dependency-path: forwardx-fxp/go.sum
+      - name: Build three matched binaries and rotate on this VM
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/split"
+          mkdir "$D"
+          cp scripts/quality-phase-05a/split.go.txt "$D/driver.go"
+          (cd forwardx-fxp; CGO_ENABLED=0 go build -trimpath -o "$D/driver" "$D/driver.go")
+          {
+            go version
+            uname -srmo
+            nproc
+            cat /proc/sys/net/core/{rmem_default,wmem_default,rmem_max}
+            for version in III IV VA; do
+              case "$version" in
+                III) ref=fdf7ab3351386b960edd28f4f5045198466cbfb3 ;;
+                IV) ref=52d50a5ee7dab0dd98e940a4c2da1409e5519ece ;;
+                VA) ref="$GITHUB_SHA" ;;
+              esac
+              echo "$version $ref"
+              git merge-base --is-ancestor "$ref" "$GITHUB_SHA"
+              mkdir "$D/src-$version"
+              git archive "$ref" forwardx-fxp | tar -C "$D/src-$version" -xf -
+              (cd "$D/src-$version/forwardx-fxp"; CGO_ENABLED=0 go build -trimpath -o "$D/$version" .)
+            done
+            (cd "$D"; sha256sum III IV VA driver)
+            sha256sum scripts/quality-phase-05a/split.{py,go.txt} scripts/quality-phase-04/contend.py
+          } | tee "$D/build.txt"
+          scratch=$(sudo mktemp -d /tmp/fmva.XXXXXXXX)
+          sudo install -m 0700 "$D"/{III,IV,VA,driver} "$scratch/"
+          status=0
+          sudo unshare -n bash -ec '
+            ip link set lo up
+            cd "$1"
+            exec systemd-run --scope --quiet -p CPUQuota=100% -p MemoryMax=256M -p MemorySwapMax=0 \
+              env GOMAXPROCS=2 python3 "$2" "$1"
+          ' -- "$scratch" "$PWD/scripts/quality-phase-05a/split.py" || status=$?
+          # Only counters and sequence ranges leave the isolated test directory.
+          sudo cat "$scratch/split.jsonl" > "$D/split.jsonl"
+          cd "$D"
+          tar -czf split.tgz build.txt split.jsonl
+          echo "::notice title=digest::$(sha256sum split.tgz | cut -d' ' -f1)"
+          base64 -w0 split.tgz | fold -w 3800 | awk '{print "::notice title=piece."NR"::"$0}' >chunks
+          awk 'END{print NR " evidence pieces"; if(NR>45) exit 1}' chunks
+          exit "$status"
+      - if: always()
+        run: sed -n '1,9p' "$RUNNER_TEMP/split/chunks"
+      - if: always()
+        run: sed -n '10,18p' "$RUNNER_TEMP/split/chunks"
+      - if: always()
+        run: sed -n '19,27p' "$RUNNER_TEMP/split/chunks"
+      - if: always()
+        run: sed -n '28,36p' "$RUNNER_TEMP/split/chunks"
+      - if: always()
+        run: sed -n '37,45p' "$RUNNER_TEMP/split/chunks"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-va-split
+          path: ${{ runner.temp }}/split/split.tgz

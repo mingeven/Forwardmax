@@ -1,0 +1,259 @@
+// Test-only split of quality-phase-03/udp.go.txt. No buffer changes on UDP sockets.
+// Every sequence maps to one client and a fixed offset within its transmit stream.
+package main
+
+import (
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"sort"
+	"sync"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+type row = map[string]any
+
+const size = 1250
+const clients = 12
+const ticks = 300
+
+var profile, role = os.Args[1], os.Args[2]
+var per = ticks * 7
+
+func must(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+func address(ip string, p int) *net.UDPAddr { return &net.UDPAddr{IP: net.ParseIP(ip), Port: p} }
+func mark(name string, b []byte) {
+	must(os.WriteFile(name+".tmp", b, 0600))
+	must(os.Rename(name+".tmp", name))
+}
+func rendezvous() time.Time {
+	mark(role+".ready", nil)
+	for {
+		if b, e := os.ReadFile("start"); e == nil {
+			var nanos int64
+			must(json.Unmarshal(b, &nanos))
+			now := time.Now()
+			start := now.Add(time.Duration(nanos - now.UnixNano()))
+			if start.Before(now) {
+				panic("late participant")
+			}
+			return start
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+func dump(r row) { b, e := json.Marshal(r); must(e); mark(role+".json", b) }
+
+type sequence struct {
+	seen   []bool
+	n, dup int
+}
+
+func stage() *sequence { return &sequence{seen: make([]bool, clients*per)} }
+func (s *sequence) put(i int) {
+	if s.seen[i] {
+		s.dup++
+	}
+	s.seen[i] = true
+	s.n++
+}
+func (s *sequence) summary() row {
+	var missing [][2]int
+	for i := 0; i < len(s.seen); {
+		if s.seen[i] {
+			i++
+			continue
+		}
+		first := i
+		for i < len(s.seen) && !s.seen[i] {
+			i++
+		}
+		missing = append(missing, [2]int{first, i - 1})
+	}
+	return row{"n": s.n, "duplicate": s.dup, "missing": missing}
+}
+func pct(streams [clients][]int64) []int64 {
+	var a []int64
+	for _, v := range streams {
+		a = append(a, v...)
+	}
+	if len(a) == 0 {
+		return nil
+	}
+	sort.Slice(a, func(i, j int) bool { return a[i] < a[j] })
+	return []int64{a[len(a)/2], a[len(a)*95/100], a[len(a)*99/100], a[len(a)-1]}
+}
+func decode(b []byte) int {
+	if len(b) != size || string(b[:4]) != "FMQ3" {
+		panic("bad payload")
+	}
+	return int(binary.BigEndian.Uint32(b[4:]))
+}
+func echo() {
+	c, e := net.ListenUDP("udp4", address("127.0.0.4", 31000))
+	must(e)
+	defer c.Close()
+	read, reply := stage(), stage()
+	start := rendezvous()
+	must(c.SetReadDeadline(start.Add(3800 * time.Millisecond)))
+	b := make([]byte, 2048)
+	var hold [2]int64
+	for {
+		n, peer, e := c.ReadFromUDP(b)
+		if os.IsTimeout(e) {
+			break
+		}
+		must(e)
+		seq := decode(b[:n])
+		read.put(seq)
+		_, e = c.WriteToUDP(b[:n], peer)
+		must(e)
+		reply.put(seq)
+		if profile == "pause" && time.Since(start) > 1300*time.Millisecond && hold[0] == 0 {
+			hold[0] = time.Since(start).Microseconds()
+			time.Sleep(65 * time.Millisecond)
+			hold[1] = time.Since(start).Microseconds()
+		}
+	}
+	dump(row{"read": read.summary(), "reply": reply.summary(), "holdUs": hold})
+}
+func source() {
+	var sockets [clients]*net.UDPConn
+	for i := range sockets {
+		c, e := net.DialUDP("udp4", address("127.0.0.8", 24000+i), address("127.0.0.1", 21000))
+		must(e)
+		sockets[i] = c
+		defer c.Close()
+	}
+	sent, receive := stage(), stage()
+	var lag, rtt [clients][]int64
+	var lock sync.Mutex
+	var senders, readers sync.WaitGroup
+	start := rendezvous()
+	for i, c := range sockets {
+		i, c := i, c
+		senders.Add(1)
+		readers.Add(1)
+		go func() {
+			defer readers.Done()
+			b := make([]byte, 2048)
+			for {
+				n, e := c.Read(b)
+				if os.IsTimeout(e) {
+					return
+				}
+				must(e)
+				seq := decode(b[:n])
+				if seq/per != i {
+					panic("wrong client")
+				}
+				lock.Lock()
+				receive.put(seq)
+				lock.Unlock()
+				rt := time.Since(start).Microseconds() - int64(binary.BigEndian.Uint64(b[8:]))
+				rtt[i] = append(rtt[i], rt)
+			}
+		}()
+		go func() {
+			defer senders.Done()
+			b := make([]byte, size)
+			copy(b, "FMQ3")
+			seq := i * per
+			for tick := 0; tick < ticks; tick++ {
+				due := start.Add(time.Duration(tick) * 10 * time.Millisecond)
+				time.Sleep(time.Until(due))
+				lag[i] = append(lag[i], time.Since(due).Microseconds())
+				count := 7
+				if profile != "steady" && tick >= 100 && tick < 200 {
+					count = 12
+				}
+				for j := 0; j < count; j++ {
+					binary.BigEndian.PutUint32(b[4:], uint32(seq))
+					binary.BigEndian.PutUint64(b[8:], uint64(time.Since(start).Microseconds()))
+					_, e := c.Write(b)
+					must(e)
+					lock.Lock()
+					sent.put(seq)
+					lock.Unlock()
+					seq++
+				}
+			}
+		}()
+	}
+	senders.Wait()
+	elapsed := time.Since(start)
+	time.Sleep(650 * time.Millisecond)
+	for _, c := range sockets {
+		must(c.SetReadDeadline(time.Now()))
+	}
+	readers.Wait()
+	dump(row{"submit": sent.summary(), "receive": receive.summary(), "lastSendUs": elapsed.Microseconds(), "startLagUs": pct(lag), "rttUs": pct(rtt)})
+}
+func wire(index int) {
+	// Only the private loopback, no tunnel payload, synthetic non-tunnel sequences only.
+	fd, e := unix.Socket(unix.AF_PACKET, unix.SOCK_DGRAM, 0)
+	must(e)
+	defer unix.Close(fd)
+	must(unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, 4<<20))
+	must(unix.Bind(fd, &unix.SockaddrLinklayer{Ifindex: index, Protocol: 0x0008}))
+	must(unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &unix.Timeval{Usec: 100000}))
+	entry, target, back, client := stage(), stage(), stage(), stage()
+	start := rendezvous()
+	b := make([]byte, 65536)
+	for time.Since(start) < 3800*time.Millisecond {
+		n, _, e := unix.Recvfrom(fd, b, 0)
+		if e == unix.EAGAIN || e == unix.EINTR {
+			continue
+		}
+		must(e)
+		if n != 28+size || b[9] != 17 || string(b[28:32]) != "FMQ3" {
+			continue
+		}
+		seq := decode(b[28:n])
+		src, dst := binary.BigEndian.Uint16(b[20:]), binary.BigEndian.Uint16(b[22:])
+		switch {
+		case dst == 21000:
+			entry.put(seq)
+		case dst == 31000:
+			target.put(seq)
+		case src == 31000:
+			back.put(seq)
+		case dst >= 24000 && dst < 24012:
+			if src != 21000 || !net.IP(b[12:16]).Equal(net.IPv4(127, 0, 0, 1)) {
+				panic("wrong source")
+			}
+			client.put(seq)
+		}
+	}
+	stats, e := unix.GetsockoptTpacketStats(fd, unix.SOL_PACKET, unix.PACKET_STATISTICS)
+	must(e)
+	dump(row{"entryWire": entry.summary(), "targetWire": target.summary(), "returnWire": back.summary(), "clientWire": client.summary(), "captureDrops": stats.Drops})
+}
+func main() {
+	ifaces, e := net.Interfaces()
+	must(e)
+	if len(ifaces) != 1 || ifaces[0].Name != "lo" {
+		panic("private loopback only")
+	}
+	if profile != "steady" {
+		per += 500
+	}
+	switch role {
+	case "wire":
+		wire(ifaces[0].Index)
+	case "source":
+		source()
+	case "echo":
+		echo()
+	default:
+		panic(fmt.Sprint("unknown ", role))
+	}
+}
