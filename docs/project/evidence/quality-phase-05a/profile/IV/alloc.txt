@@ -1,0 +1,33 @@
+File: fxp
+Build ID: 7a5200eddacc82fab7d3e2a9e1665f494f37d223
+Type: alloc_space
+Time: 2027-01-01 07:10:21 UTC
+Showing nodes accounting for 884.20MB, 98.89% of 894.11MB total
+Dropped 135 nodes (cum <= 4.47MB)
+      flat  flat%   sum%        cum   cum%
+  258.15MB 28.87% 28.87%   258.15MB 28.87%  main.(*fxpUDPCodec).sealPacket
+  248.82MB 27.83% 56.70%   248.82MB 27.83%  main.(*udpFragmentReassembler).accept
+  221.87MB 24.81% 81.51%   221.87MB 24.81%  crypto/internal/fips140/aes/gcm.sliceForAppend (inline)
+  112.35MB 12.57% 94.08%   362.41MB 40.53%  main.serveEntryUDPDirect
+   20.87MB  2.33% 96.41%    21.40MB  2.39%  net.UDPAddrFromAddrPort
+    8.49MB  0.95% 97.36%   266.64MB 29.82%  main.sealFXPUDPDatagramsWithCodec
+    8.31MB  0.93% 98.29%     8.31MB  0.93%  net.ipToSockaddr
+    5.29MB  0.59% 98.88%   227.15MB 25.41%  main.(*fxpUDPCodec).openParsedPacket
+    0.06MB 0.007% 98.89%   253.13MB 28.31%  main.serveExitUDPDirect
+         0     0% 98.89%   221.87MB 24.81%  crypto/internal/fips140/aes/gcm.(*GCM).Open
+         0     0% 98.89%   362.41MB 40.53%  main.(*entryRuntime).serve.func4
+         0     0% 98.89%   112.26MB 12.56%  main.(*fxpUDPCodec).openPacket
+         0     0% 98.89%   123.40MB 13.80%  main.(*udpDirectEntrySession).handleResponse
+         0     0% 98.89%   133.87MB 14.97%  main.(*udpDirectEntrySession).writeLoop
+         0     0% 98.89%   139.12MB 15.56%  main.(*udpDirectExitSession).readTargetLoop
+         0     0% 98.89%   362.41MB 40.53%  main.prepareEntryRuntime.func2
+         0     0% 98.89%   253.13MB 28.31%  main.runExit.func4
+         0     0% 98.89%   235.67MB 26.36%  main.serveEntryUDPDirect.func4
+         0     0% 98.89%   240.26MB 26.87%  main.serveExitUDPDirect.func6
+         0     0% 98.89%   275.72MB 30.84%  main.startFXPUDPSessionWorker.func1
+         0     0% 98.89%    21.40MB  2.39%  main.udpReceiver.read
+         0     0% 98.89%     8.32MB  0.93%  main.udpReply.write
+         0     0% 98.89%     8.31MB  0.93%  net.(*UDPAddr).sockaddr
+         0     0% 98.89%    21.40MB  2.39%  net.(*UDPConn).ReadMsgUDP
+         0     0% 98.89%     8.32MB  0.93%  net.(*UDPConn).WriteMsgUDP
+         0     0% 98.89%     8.32MB  0.93%  net.(*UDPConn).writeMsg

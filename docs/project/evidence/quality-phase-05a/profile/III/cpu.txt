@@ -1,0 +1,69 @@
+File: fxp
+Build ID: c6d18532063db3aa7e7a47adce0cea8c7dca1caf
+Type: cpu
+Time: 2027-01-01 07:10:01 UTC
+Duration: 19.03s, Total samples = 9.88s (51.92%)
+Showing nodes accounting for 8.11s, 82.09% of 9.88s total
+Dropped 232 nodes (cum <= 0.05s)
+Showing top 60 nodes out of 206
+      flat  flat%   sum%        cum   cum%
+     4.36s 44.13% 44.13%      4.36s 44.13%  internal/runtime/syscall.Syscall6
+     0.49s  4.96% 49.09%      0.49s  4.96%  runtime.futex
+     0.20s  2.02% 51.11%      0.20s  2.02%  time.runtimeNow
+     0.19s  1.92% 53.04%      0.19s  1.92%  runtime.memclrNoHeapPointers
+     0.18s  1.82% 54.86%      0.21s  2.13%  runtime.step
+     0.17s  1.72% 56.58%      0.17s  1.72%  crypto/internal/fips140/aes/gcm.gcmAesDec
+     0.13s  1.32% 57.89%      0.13s  1.32%  crypto/internal/fips140/aes/gcm.gcmAesEnc
+     0.11s  1.11% 59.01%      0.12s  1.21%  runtime.lock2
+     0.11s  1.11% 60.12%      0.38s  3.85%  runtime.pcvalue
+     0.11s  1.11% 61.23%      0.30s  3.04%  runtime.scanobject
+     0.10s  1.01% 62.25%      0.10s  1.01%  crypto/internal/fips140/aes.encryptBlockAsm
+     0.10s  1.01% 63.26%      0.11s  1.11%  internal/sync.(*Mutex).Lock (inline)
+     0.10s  1.01% 64.27%      0.12s  1.21%  runtime.typePointers.next
+     0.09s  0.91% 65.18%      0.11s  1.11%  runtime.scanblock
+     0.08s  0.81% 65.99%      0.10s  1.01%  runtime.casgstatus
+     0.08s  0.81% 66.80%      0.08s  0.81%  runtime.nextFreeFast (inline)
+     0.08s  0.81% 67.61%      0.08s  0.81%  runtime.usleep
+     0.07s  0.71% 68.32%      0.09s  0.91%  runtime.exitsyscallfast
+     0.07s  0.71% 69.03%      1.13s 11.44%  runtime.mallocgcSmallNoscan
+     0.07s  0.71% 69.74%      0.07s  0.71%  runtime.memmove
+     0.07s  0.71% 70.45%      0.07s  0.71%  runtime.nanotime (inline)
+     0.06s  0.61% 71.05%      0.08s  0.81%  internal/poll.(*fdMutex).rwlock
+     0.06s  0.61% 71.66%      0.06s  0.61%  runtime.(*mspan).base (inline)
+     0.06s  0.61% 72.27%      0.06s  0.61%  runtime.madvise
+     0.06s  0.61% 72.87%      0.32s  3.24%  runtime.newobject
+     0.05s  0.51% 73.38%      0.06s  0.61%  internal/poll.runtime_pollReset
+     0.05s  0.51% 73.89%      0.07s  0.71%  internal/sync.(*Mutex).Unlock (inline)
+     0.05s  0.51% 74.39%      0.05s  0.51%  runtime.(*mspan).init
+     0.05s  0.51% 74.90%      0.20s  2.02%  runtime.(*unwinder).resolveInternal
+     0.05s  0.51% 75.40%      0.07s  0.71%  runtime.unlock2
+     0.04s   0.4% 75.81%      0.20s  2.02%  internal/poll.(*fdMutex).rwunlock
+     0.04s   0.4% 76.21%      0.67s  6.78%  main.(*udpFragmentReassembler).accept
+     0.04s   0.4% 76.62%      0.05s  0.51%  runtime.(*spanSet).push
+     0.04s   0.4% 77.02%      0.31s  3.14%  runtime.netpoll
+     0.04s   0.4% 77.43%      0.15s  1.52%  runtime.reentersyscall
+     0.03s   0.3% 77.73%      0.80s  8.10%  main.serveExitUDPDirect.func6
+     0.03s   0.3% 78.04%      0.15s  1.52%  runtime.exitsyscall
+     0.03s   0.3% 78.34%      0.06s  0.61%  runtime.funcInfo.entry (inline)
+     0.02s   0.2% 78.54%      0.12s  1.21%  crypto/internal/fips140/aes.encryptBlock
+     0.02s   0.2% 78.74%      0.29s  2.94%  crypto/internal/fips140/aes/gcm.open
+     0.02s   0.2% 78.95%      0.18s  1.82%  crypto/internal/fips140/aes/gcm.seal
+     0.02s   0.2% 79.15%      3.16s 31.98%  internal/poll.(*FD).WriteToInet4
+     0.02s   0.2% 79.35%      0.70s  7.09%  main.(*fxpUDPCodec).openParsedPacket
+     0.02s   0.2% 79.55%      3.25s 32.89%  net.(*UDPConn).WriteToUDP
+     0.02s   0.2% 79.76%      3.23s 32.69%  net.(*UDPConn).writeTo
+     0.02s   0.2% 79.96%      0.09s  0.91%  runtime.(*mheap).initSpan
+     0.02s   0.2% 80.16%      0.11s  1.11%  runtime.(*sweepLocked).sweep
+     0.02s   0.2% 80.36%      0.48s  4.86%  runtime.callers.func1
+     0.02s   0.2% 80.57%      0.60s  6.07%  runtime.findRunnable
+     0.02s   0.2% 80.77%      0.37s  3.74%  runtime.makeslicecopy
+     0.02s   0.2% 80.97%      0.10s  1.01%  runtime.mallocgcTiny
+     0.02s   0.2% 81.17%      0.22s  2.23%  runtime.newInlineUnwinder
+     0.02s   0.2% 81.38%      0.31s  3.14%  runtime.ready
+     0.01s   0.1% 81.48%      0.21s  2.13%  crypto/internal/fips140/aes/gcm.(*GCM).Seal
+     0.01s   0.1% 81.58%      0.20s  2.02%  crypto/internal/fips140/aes/gcm.(*GCM).sealAfterIndicator
+     0.01s   0.1% 81.68%      0.27s  2.73%  internal/poll.(*FD).Read
+     0.01s   0.1% 81.78%      0.19s  1.92%  internal/poll.(*FD).writeUnlock
+     0.01s   0.1% 81.88%      0.07s  0.71%  internal/poll.(*pollDesc).prepare
+     0.01s   0.1% 81.98%      0.78s  7.89%  main.(*fxpUDPCodec).sealPacket
+     0.01s   0.1% 82.09%      0.10s  1.01%  main.(*udpDirectEntrySession).touch

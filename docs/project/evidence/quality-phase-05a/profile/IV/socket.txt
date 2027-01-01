@@ -1,0 +1,30 @@
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkSocketVA/plain-2         	   50000	      2474 ns/op	       4 B/op	       1 allocs/op
+BenchmarkSocketVA/plain-2         	   50000	      3878 ns/op	       4 B/op	       1 allocs/op
+BenchmarkSocketVA/plain-2         	   50000	      3590 ns/op	       4 B/op	       1 allocs/op
+BenchmarkSocketVA/plain-2         	   50000	      2219 ns/op	       4 B/op	       1 allocs/op
+BenchmarkSocketVA/plain-2         	   50000	      2335 ns/op	       4 B/op	       1 allocs/op
+BenchmarkSocketVA/message-2       	   50000	      5797 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/message-2       	   50000	      2970 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/message-2       	   50000	      4121 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/message-2       	   50000	      3612 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/message-2       	   50000	      4271 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/pktinfo-2       	   50000	      2839 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/pktinfo-2       	   50000	      3563 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/pktinfo-2       	   50000	      3334 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/pktinfo-2       	   50000	      3951 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/pktinfo-2       	   50000	      3605 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/addrport-2      	   50000	      4787 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSocketVA/addrport-2      	   50000	      2380 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSocketVA/addrport-2      	   50000	      2641 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSocketVA/addrport-2      	   50000	      2602 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSocketVA/addrport-2      	   50000	      2500 ns/op	       0 B/op	       0 allocs/op
+BenchmarkSocketVA/production-2    	   50000	      3072 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/production-2    	   50000	      4326 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/production-2    	   50000	      3424 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/production-2    	   50000	      5463 ns/op	      84 B/op	       3 allocs/op
+BenchmarkSocketVA/production-2    	   50000	      2815 ns/op	      84 B/op	       3 allocs/op
+PASS

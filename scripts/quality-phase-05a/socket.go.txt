@@ -1,0 +1,69 @@
+package main
+
+import (
+	"golang.org/x/sys/unix"
+	"net"
+	"testing"
+)
+
+// One local 1250-byte datagram per iteration, no competing readers or forwarders.
+func BenchmarkSocketVA(b *testing.B) {
+	for _, mode := range []string{"plain", "message", "pktinfo", "addrport", "production"} {
+		b.Run(mode, func(b *testing.B) {
+			s, err := net.ListenUDP("udp4", &net.UDPAddr{})
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer s.Close()
+			dst := &net.UDPAddr{IP: net.IP{127, 0, 0, 1}, Port: s.LocalAddr().(*net.UDPAddr).Port}
+			ap := dst.AddrPort()
+			rx := udpReceiver{conn: s}
+			var control []byte
+			if mode != "plain" && mode != "message" {
+				rx, err = newUDPReceiver(s)
+				if err != nil {
+					b.Fatal(err)
+				}
+				control = unix.PktInfo4(&unix.Inet4Pktinfo{Spec_dst: [4]byte{127, 0, 0, 1}})
+			}
+			payload := make([]byte, 1250)
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				var n, m int
+				switch mode {
+				case "plain":
+					_, err = s.WriteToUDP(payload, dst)
+					if err == nil {
+						n, _, err = s.ReadFromUDP(payload)
+					}
+				case "production":
+					_, err = (udpReply{oob: control}).write(s, payload, dst)
+					if err == nil {
+						n, _, _, err = rx.read(payload)
+					}
+				default:
+					if mode == "addrport" {
+						_, _, err = s.WriteMsgUDPAddrPort(payload, control, ap)
+						if err == nil {
+							n, m, _, _, err = s.ReadMsgUDPAddrPort(payload, rx.oob)
+						}
+					} else {
+						_, _, err = s.WriteMsgUDP(payload, control, dst)
+						if err == nil {
+							n, m, _, _, err = s.ReadMsgUDP(payload, rx.oob)
+						}
+					}
+					if mode != "message" {
+						if d, ok := packetDestination(rx.oob[:m]); !ok || d != ap.Addr().As4() {
+							b.Fatal("wrong local address")
+						}
+					}
+				}
+				if n != len(payload) || err != nil {
+					b.Fatal(n, err)
+				}
+			}
+		})
+	}
+}

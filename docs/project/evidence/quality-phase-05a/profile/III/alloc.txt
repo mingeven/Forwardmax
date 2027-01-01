@@ -1,0 +1,30 @@
+File: fxp
+Build ID: c6d18532063db3aa7e7a47adce0cea8c7dca1caf
+Type: alloc_space
+Time: 2027-01-01 07:10:10 UTC
+Showing nodes accounting for 892.70MB, 98.55% of 905.80MB total
+Dropped 146 nodes (cum <= 4.53MB)
+      flat  flat%   sum%        cum   cum%
+  256.56MB 28.32% 28.32%   256.56MB 28.32%  main.(*fxpUDPCodec).sealPacket
+  244.76MB 27.02% 55.34%   244.76MB 27.02%  main.(*udpFragmentReassembler).accept
+  220.23MB 24.31% 79.66%   220.23MB 24.31%  crypto/internal/fips140/aes/gcm.sliceForAppend (inline)
+  113.70MB 12.55% 92.21%   361.88MB 39.95%  main.serveEntryUDPDirect
+   20.76MB  2.29% 94.50%    21.21MB  2.34%  net.(*UDPConn).ReadFromUDP (inline)
+    8.74MB  0.96% 95.47%   265.29MB 29.29%  main.sealFXPUDPDatagramsWithCodec
+    8.61MB  0.95% 96.42%    27.27MB  3.01%  main.udpRuleSessionKey
+    8.34MB  0.92% 97.34%    18.66MB  2.06%  main.udpSessionKey
+    5.57MB  0.61% 97.95%     5.57MB  0.61%  net.IP.String
+    5.37MB  0.59% 98.55%   225.61MB 24.91%  main.(*fxpUDPCodec).openParsedPacket
+    0.06MB 0.0069% 98.55%      275MB 30.36%  main.serveExitUDPDirect
+         0     0% 98.55%   220.23MB 24.31%  crypto/internal/fips140/aes/gcm.(*GCM).Open
+         0     0% 98.55%   361.88MB 39.95%  main.(*entryRuntime).serve.func4
+         0     0% 98.55%   110.79MB 12.23%  main.(*fxpUDPCodec).openPacket
+         0     0% 98.55%   120.38MB 13.29%  main.(*udpDirectEntrySession).handleResponse
+         0     0% 98.55%   134.57MB 14.86%  main.(*udpDirectEntrySession).writeLoop
+         0     0% 98.55%   131.51MB 14.52%  main.(*udpDirectExitSession).readTargetLoop
+         0     0% 98.55%   361.88MB 39.95%  main.prepareEntryRuntime.func2
+         0     0% 98.55%      275MB 30.36%  main.runExit.func4
+         0     0% 98.55%   231.16MB 25.52%  main.serveEntryUDPDirect.func4
+         0     0% 98.55%   239.19MB 26.41%  main.serveExitUDPDirect.func6
+         0     0% 98.55%   266.09MB 29.38%  main.startFXPUDPSessionWorker.func1
+         0     0% 98.55%     8.71MB  0.96%  net.(*UDPAddr).String
