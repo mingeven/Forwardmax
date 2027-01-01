@@ -1,4 +1,4 @@
-name: Quality VB split FXP UDP matched echo capacity
+name: Quality VB split FXP UDP active receive, same socket limit
 on:
   push:
     branches: [test/quality-phase-05b]

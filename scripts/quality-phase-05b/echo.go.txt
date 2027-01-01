@@ -19,11 +19,12 @@ func echo() {
  if limit!=212992{panic("VA echo capacity mismatch")}
  read, reply := stage(),stage()
  var hold [2]int64
- var arrivals, delay []int64
+ arrivals, delay := make([]int64,0,clients*per), make([]int64,0,clients*per)
  b,oob:=make([]byte,2048),make([]byte,unix.CmsgSpace(16))
  start:=rendezvous()
  for time.Since(start)<3800*time.Millisecond{
-   n,m,flags,peer,err:=unix.Recvmsg(fd,b,oob,0)
+   // Dedicated test receiver only. Busy poll its single CPU to separate wakeup lag from FXP bursts.
+   n,m,flags,peer,err:=unix.Recvmsg(fd,b,oob,unix.MSG_DONTWAIT)
    if err==unix.EAGAIN||err==unix.EINTR{continue}
    must(err)
    hdr,d,_,err:=unix.ParseOneSocketControlMessage(oob[:m])
