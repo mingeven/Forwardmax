@@ -2,7 +2,7 @@
 from pathlib import Path
 import json
 root=Path("docs/project/evidence")
-for phase,inputs in [(3,["Port.txt","udp-port.txt"]),(4,["ports-guard.txt"])]:
+for phase,inputs in [(3,["Port.txt","udp-port.txt"]),(4,["ports-guard.txt"]),(4,["ports-marker.txt"])]:
     records=[json.loads(line) for name in inputs for line in (root/f"quality-phase-0{phase}"/name).read_text().splitlines() if line.startswith("{")]
     assert len(records)==6
     for i,row in enumerate(records):
@@ -10,4 +10,4 @@ for phase,inputs in [(3,["Port.txt","udp-port.txt"]),(4,["ports-guard.txt"])]:
         assert row["separate"]=={"1":64000,"2":128000}
         expected=row["separate"] if not i%2 else ({"2":128000} if phase==3 else {})
         assert row["combined"]==expected
-    print(phase,"TCP, UDP, mixed",len(records),"traces match")
+    print(phase,inputs,"TCP, UDP, mixed",len(records),"traces match")

@@ -1,0 +1,7 @@
+=== RUN   TestTrafficIdentityLostPortMarker
+    traffic_identity_test.go:67: surviving marker hid another tcp owner: [{Port:22022 RuleID:42 TunnelID:0 ForwardType:gost TargetIP: TargetPort:0 Protocol:tcp}]
+    traffic_identity_test.go:67: surviving marker hid another udp owner: [{Port:22022 RuleID:42 TunnelID:0 ForwardType:gost TargetIP: TargetPort:0 Protocol:tcp}]
+--- FAIL: TestTrafficIdentityLostPortMarker (0.00s)
+FAIL
+FAIL	github.com/poouo/Forwardx/agent	0.093s
+FAIL

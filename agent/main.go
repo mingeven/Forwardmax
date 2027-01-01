@@ -280,6 +280,9 @@ var latestActionConfigRevision = map[string]int64{}
 var desiredRunningRuleMu sync.Mutex
 var desiredRunningRulesByPort = map[string]runningRule{}
 var desiredRunningRulesByRulePort = map[string]runningRule{}
+
+// Published together with desiredRunningRulesByRulePort. Immutable after publication.
+var ambiguousTrafficPorts map[int]bool
 var iperf3Mu sync.Mutex
 var iperf3Server *iperf3Process
 var dnsWatchMu sync.Mutex
@@ -5724,10 +5727,19 @@ func shouldSkipRemoveForReassignedPort(a action) bool {
 func rememberDesiredRunningRules(rules []runningRule) {
 	next := map[string]runningRule{}
 	nextByRulePort := map[string]runningRule{}
+	owners := make(map[int]int, len(rules))
+	var conflicts map[int]bool
 	for _, r := range rules {
 		if r.RuleID <= 0 || r.SourcePort <= 0 {
 			continue
 		}
+		if id := owners[r.SourcePort]; id != 0 && id != r.RuleID {
+			if conflicts == nil {
+				conflicts = make(map[int]bool)
+			}
+			conflicts[r.SourcePort] = true
+		}
+		owners[r.SourcePort] = r.RuleID
 		next[actionPortProtocolKey(r.SourcePort, r.Protocol)] = r
 		if key := runningRuleIDPortKey(r.RuleID, r.SourcePort); key != "" {
 			nextByRulePort[key] = r
@@ -5736,6 +5748,7 @@ func rememberDesiredRunningRules(rules []runningRule) {
 	desiredRunningRuleMu.Lock()
 	desiredRunningRulesByPort = next
 	desiredRunningRulesByRulePort = nextByRulePort
+	ambiguousTrafficPorts = conflicts
 	desiredRunningRuleMu.Unlock()
 }
 

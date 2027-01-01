@@ -1,0 +1,9 @@
+go version go1.24.13 linux/amd64
+4e0d42b769bc036c5a707191f923636c1d49d96baf6b54bd79852534d45b85e0  agent-amd64
+agent-amd64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, B
+9b39819ed60209302f78356988119f908ec8771d8f63bae22fbeaa90999bafcc  forwardx-fxp-amd64
+forwardx-fxp-amd64: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically li
+bea0d59e441f2d27951208bcdccef7708d4e630868fb6e9f03d4f36537646352  agent-arm64
+agent-arm64: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statically link
+86c68cedbdc97377583a96679456eb07e789de2db889258f774d82d0fcf6e552  forwardx-fxp-arm64
+forwardx-fxp-arm64: ELF 64-bit LSB executable, ARM aarch64, version 1 (SYSV), statical

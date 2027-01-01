@@ -51,3 +51,28 @@ func TestGostTrafficConflictingLocalOwners(t *testing.T) {
 		}
 	}
 }
+
+// The on-disk inventory has one port_N.rule file. A legacy controller can
+// remember two owners even though only the last file is still visible.
+func TestTrafficIdentityLostPortMarker(t *testing.T) {
+	defer rememberDesiredRunningRules(nil)
+	a := runningRule{RuleID: 42, SourcePort: 22022, ForwardType: "gost", Protocol: "tcp"}
+	b := a
+	b.RuleID = 43
+	marker := []localRuleState{{RuleID: 42, Port: "22022", Protocol: "tcp", ForwardType: "gost"}}
+	for _, protocol := range []string{"tcp", "udp"} {
+		b.Protocol = protocol
+		rememberDesiredRunningRules([]runningRule{a, b})
+		if got := collectableRuleTrafficStates(marker); len(got) > 0 {
+			t.Errorf("surviving marker hid another %s owner: %+v", protocol, got)
+		}
+	}
+	rememberDesiredRunningRules([]runningRule{a, a})
+	if got := collectableRuleTrafficStates(marker); len(got) != 1 {
+		t.Fatal("same rule alias")
+	}
+	rememberDesiredRunningRules(nil)
+	if got := collectableRuleTrafficStates(marker); len(got) != 1 {
+		t.Fatal("offline legacy state")
+	}
+}

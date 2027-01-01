@@ -1,0 +1,32 @@
+=== RUN   TestPort3
+=== RUN   TestPort3/false
+{"combined":{"1":64000,"2":128000},"expected":[64000,128000],"samePort":false,"separate":{"1":64000,"2":128000}}
+=== RUN   TestPort3/true
+2027-01-01T06:49:50Z traffic sample omitted: conflicting local owners on port 21000
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+{"combined":{},"expected":[64000,128000],"samePort":true,"separate":{"1":64000,"2":128000}}
+    edges_test.go:123: not independently observable
+--- FAIL: TestPort3 (1.22s)
+    --- PASS: TestPort3/false (0.61s)
+    --- FAIL: TestPort3/true (0.61s)
+=== RUN   TestUDPPort3
+=== RUN   TestUDPPort3/udp
+=== RUN   TestUDPPort3/udp/false
+{"combined":{"1":64000,"2":128000},"expected":[64000,128000],"samePort":false,"separate":{"1":64000,"2":128000}}
+=== RUN   TestUDPPort3/udp/true
+{"combined":{},"expected":[64000,128000],"samePort":true,"separate":{"1":64000,"2":128000}}
+    edges_test.go:123: not independently observable
+=== RUN   TestUDPPort3/mixed
+=== RUN   TestUDPPort3/mixed/false
+{"combined":{"1":64000,"2":128000},"expected":[64000,128000],"samePort":false,"separate":{"1":64000,"2":128000}}
+=== RUN   TestUDPPort3/mixed/true
+{"combined":{},"expected":[64000,128000],"samePort":true,"separate":{"1":64000,"2":128000}}
+    edges_test.go:123: not independently observable
+--- FAIL: TestUDPPort3 (2.71s)
+    --- FAIL: TestUDPPort3/udp (1.40s)
+        --- PASS: TestUDPPort3/udp/false (0.74s)
+        --- FAIL: TestUDPPort3/udp/true (0.66s)
+    --- FAIL: TestUDPPort3/mixed (1.31s)
+        --- PASS: TestUDPPort3/mixed/false (0.65s)
+        --- FAIL: TestUDPPort3/mixed/true (0.65s)
+FAIL

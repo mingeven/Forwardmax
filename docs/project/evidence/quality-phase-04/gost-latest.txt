@@ -1,0 +1,19 @@
+=== RUN   TestMonitoringNativeGOST120Rules
+    monitoring_scale_test.go:145: configured=120 live=24 bytesPerDirection=84000000 elapsed=4.013661313s batchCollection=[17.71953ms 4.371759ms 7.112767ms] connectionErrors=0 nativeMeterErrors=0
+--- PASS: TestMonitoringNativeGOST120Rules (4.16s)
+=== RUN   TestMonitoringMixedGOST
+    monitoring_scale_test.go:328: UDP only 6.396 Mbps
+    monitoring_scale_test.go:329: rule=1 TCP=0/0 UDP=1680000/1680000 combined=1680000/1680000
+    monitoring_scale_test.go:330: rule=2 TCP=0/0 UDP=0/0 combined=0/0
+    monitoring_scale_test.go:332: rule=1 TCP=0/0 UDP=1680000/1680000 combined=1680000/1680000
+    monitoring_scale_test.go:339: rule=1 TCP=1600000/1600000 UDP=3360000/3360000 combined=4960000/4960000
+    monitoring_scale_test.go:341: rule=2 TCP=0/0 UDP=40000/0 combined=40000/0
+    monitoring_scale_test.go:343: rule=2 TCP=0/0 UDP=40050/60000 combined=40050/60000
+    monitoring_scale_test.go:344: rule=1 TCP=1600000/1600000 UDP=3360000/3360000 combined=4960000/4960000
+    monitoring_scale_test.go:389: rule=2 TCP=38464/38464 UDP=40050/60000 combined=78514/98464
+--- PASS: TestMonitoringMixedGOST (4.46s)
+=== RUN   TestTrafficIdentityLostPortMarker
+2027-01-01T06:49:49Z traffic sample omitted: conflicting local owners on port 22022
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: permission denied
+--- PASS: TestTrafficIdentityLostPortMarker (0.00s)
+PASS

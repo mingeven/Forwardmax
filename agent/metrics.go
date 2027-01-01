@@ -192,7 +192,11 @@ func trafficCounterFamilyForForwardType(forwardType string) trafficCounterFamily
 // before protocol, engine or paging filters can hide a competing owner. Alias
 // addresses of a single rule do not create a second billing source.
 func uniqueTrafficOwners(states []localRuleState) []localRuleState {
-	if len(states) < 2 {
+	// A single port_N.rule file cannot represent multiple desired owners.
+	desiredRunningRuleMu.Lock()
+	conflicts := ambiguousTrafficPorts
+	desiredRunningRuleMu.Unlock()
+	if len(states) < 2 && len(conflicts) == 0 {
 		return states
 	}
 	owners := make(map[int]int, len(states))
@@ -200,12 +204,12 @@ func uniqueTrafficOwners(states []localRuleState) []localRuleState {
 	for i, state := range states {
 		port := parseStatePort(state.Port)
 		first, seen := owners[port]
-		if !seen {
+		if !seen && !conflicts[port] {
 			owners[port] = i
 			continue
 		}
 		duplicate = true
-		if first >= 0 && states[first] != state {
+		if !seen || (first >= 0 && states[first] != state) {
 			owners[port] = -1
 			if shouldLogAgentReport("traffic-ambiguous-port", agentReportLogInterval) {
 				logf("traffic sample omitted: conflicting local owners on port %d", port)
