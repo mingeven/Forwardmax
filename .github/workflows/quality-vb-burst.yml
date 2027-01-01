@@ -1,0 +1,76 @@
+name: Quality VB diagnostic queue prefix
+on:
+  push:
+    branches: [test/quality-phase-05b]
+    paths: ['.github/workflows/quality-vb-burst.yml']
+permissions:
+  contents: read
+  packages: read
+jobs:
+  window:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 29
+    strategy:
+      fail-fast: false
+      matrix:
+        seconds: [175]
+    env:
+      SECONDS_TO_RUN: ${{ matrix.seconds }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.13'
+          cache-dependency-path: |
+            agent/go.sum
+            forwardx-fxp/go.sum
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Build instrumented test image
+        run: |
+          set -eo pipefail
+          python3 scripts/quality-phase-05b/burst.py prepare
+          bash "$RUNNER_TEMP/instrument.sh" 2>&1 | tee "$RUNNER_TEMP/build.log" || {
+            tail -10 "$RUNNER_TEMP/build.log" | while read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+          grep -E '^[0-9a-f]{64}  ' "$RUNNER_TEMP/build.log" | while read -r line; do echo "::notice title=image::$line"; done
+      - name: Two entries, two exits, 120 dual-protocol rules, persistent mixed connections
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/measure.jsonl"
+          status=0
+          sudo systemd-run --scope --quiet -p CPUQuota=150% -p MemoryMax=768M -p MemorySwapMax=0 \
+            env PATH="$PATH" FORWARDMAX_QUALITY_SPLIT=1 FORWARDMAX_PHASE031_DISPOSABLE=1 FORWARDMAX_EXIT_EXECUTION_ACCEPTANCE=1 \
+            FORWARDMAX_QUALITY_WINDOW="$SECONDS_TO_RUN" FORWARDMAX_QUALIFICATION_FDS=1 \
+            timeout --kill-after=10s 23m node scripts/test-phase031-acceptance.mjs quality:isolated "$GITHUB_SHA" "$out" || status=$?
+          if [ -s "$out" ]; then
+            sudo chown "$(id -u):$(id -g)" "$out"
+            tail -1 "$out" | cut -c1-600 | sed 's/^/::notice title=terminal::/'
+            gzip -n -9 "$out"
+            echo "::notice title=digest::$(sha256sum "$out.gz" | cut -d' ' -f1)"
+            base64 -w0 "$out.gz" | fold -w 3800 | awk '{print "::notice title=piece."NR"::"$0}' > "$RUNNER_TEMP/chunks"
+          fi
+          exit "$status"
+      - if: always()
+        run: test ! -f "$RUNNER_TEMP/chunks" || sed -n '1,9p' "$RUNNER_TEMP/chunks"
+      - if: always()
+        run: test ! -f "$RUNNER_TEMP/chunks" || sed -n '10,18p' "$RUNNER_TEMP/chunks"
+      - if: always()
+        run: test ! -f "$RUNNER_TEMP/chunks" || sed -n '19,27p' "$RUNNER_TEMP/chunks"
+      - if: always()
+        run: test ! -f "$RUNNER_TEMP/chunks" || sed -n '28,36p' "$RUNNER_TEMP/chunks"
+      - if: always()
+        run: test ! -f "$RUNNER_TEMP/chunks" || sed -n '37,45p' "$RUNNER_TEMP/chunks"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-${{ matrix.seconds }}-${{ github.sha }}
+          path: ${{ runner.temp }}/measure.jsonl.gz
