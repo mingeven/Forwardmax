@@ -1,0 +1,8 @@
+not ok 96 - group DDNS offers both address families and only shows CNAME for saved legacy selections
+  ---
+  duration_ms: 12.157076
+  type: 'test'
+  location: '/workspace/Forwardmax/client/src/components/ui/ui-copy.test.tsx:1:1093'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /<SelectItem value="AAAA">IPv6 \/ AAAA<\/SelectItem>/. Input:

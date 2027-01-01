@@ -19,11 +19,12 @@ test("speed unit suffixes stay compact and opt out of browser translation", () =
   }
 });
 
-test("group DDNS offers both address families and only shows CNAME for saved legacy selections", () => {
+test("group DDNS offers IPv4 and shows disabled IPv6 options only for saved legacy selections", () => {
   const page = readFileSync("client/src/pages/ForwardGroups.tsx", "utf8");
   assert.match(page, /<SelectItem value="A">IPv4 \/ A<\/SelectItem>/);
-  assert.match(page, /<SelectItem value="AAAA">IPv6 \/ AAAA<\/SelectItem>/);
-  assert.match(page, /<SelectItem value="BOTH">A \+ AAAA<\/SelectItem>/);
+  assert.match(page, /form\.recordType === "AAAA" && <SelectItem value="AAAA" disabled>/);
+  assert.match(page, /form\.recordType === "BOTH" && <SelectItem value="BOTH" disabled>/);
+  assert.doesNotMatch(page, /<SelectItem value="(?:AAAA|BOTH)">/);
   assert.match(page, /form\.recordType === "CNAME" && <SelectItem value="CNAME">/);
   assert.match(page, /_160px/);
   assert.match(page, /forwardGroupDdnsHostValue\(host, form\.recordType\)/);

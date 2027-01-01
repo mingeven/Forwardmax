@@ -1,0 +1,106 @@
+TAP version 13
+# Subtest: speed unit suffixes stay compact and opt out of browser translation
+ok 1 - speed unit suffixes stay compact and opt out of browser translation
+  ---
+  duration_ms: 5.44279
+  type: 'test'
+  ...
+# Subtest: group DDNS offers IPv4 and shows disabled IPv6 options only for saved legacy selections
+ok 2 - group DDNS offers IPv4 and shows disabled IPv6 options only for saved legacy selections
+  ---
+  duration_ms: 2.159276
+  type: 'test'
+  ...
+# Subtest: operations monitor is display-only and sits below the other dashboard sections
+ok 3 - operations monitor is display-only and sits below the other dashboard sections
+  ---
+  duration_ms: 0.898594
+  type: 'test'
+  ...
+# Subtest: public homepage branding renders only one logo, including uploaded site logos
+ok 4 - public homepage branding renders only one logo, including uploaded site logos
+  ---
+  duration_ms: 14.591358
+  type: 'test'
+  ...
+# Subtest: sidebar menu toggles use consistent single-line rows without descriptions
+ok 5 - sidebar menu toggles use consistent single-line rows without descriptions
+  ---
+  duration_ms: 2.155712
+  type: 'test'
+  ...
+# Subtest: ticket navigation belongs to management for both roles and keeps unread badges
+ok 6 - ticket navigation belongs to management for both roles and keeps unread badges
+  ---
+  duration_ms: 1.504944
+  type: 'test'
+  ...
+# Subtest: ticket actions distinguish administrator handling from user submission in both languages
+ok 7 - ticket actions distinguish administrator handling from user submission in both languages
+  ---
+  duration_ms: 777.947144
+  type: 'test'
+  ...
+# Subtest: cancelled subscriptions stay in default billing history, not in the package view
+ok 8 - cancelled subscriptions stay in default billing history, not in the package view
+  ---
+  duration_ms: 1.859699
+  type: 'test'
+  ...
+# Subtest: secondary help is native, collapsed, touch/keyboard accessible and retains full content
+ok 9 - secondary help is native, collapsed, touch/keyboard accessible and retains full content
+  ---
+  duration_ms: 1.947536
+  type: 'test'
+  ...
+# Subtest: card and dialog typography stay readable without forced desktop enlargement or clipping
+ok 10 - card and dialog typography stay readable without forced desktop enlargement or clipping
+  ---
+  duration_ms: 3.566718
+  type: 'test'
+  ...
+# Subtest: short pagination retains visible range, total, mobile page state and navigation
+ok 11 - short pagination retains visible range, total, mobile page state and navigation
+  ---
+  duration_ms: 3.153871
+  type: 'test'
+  ...
+# Subtest: English help and link selectors update without reloading module-level labels
+ok 12 - English help and link selectors update without reloading module-level labels
+  ---
+  duration_ms: 4.886816
+  type: 'test'
+  ...
+# Subtest: quota guidance stays available without changing the editable policy
+ok 13 - quota guidance stays available without changing the editable policy
+  ---
+  duration_ms: 35.313066
+  type: 'test'
+  ...
+# Subtest: destructive and security warnings are preserved; no global CSS hides descriptions
+ok 14 - destructive and security warnings are preserved; no global CSS hides descriptions
+  ---
+  duration_ms: 7.097999
+  type: 'test'
+  ...
+# Subtest: Google login settings precede the final contact card without duplication
+ok 15 - Google login settings precede the final contact card without duplication
+  ---
+  duration_ms: 4.086498
+  type: 'test'
+  ...
+# Subtest: financial status badges and positive balances adapt to dark mode
+ok 16 - financial status badges and positive balances adapt to dark mode
+  ---
+  duration_ms: 1.628129
+  type: 'test'
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 1891.991433

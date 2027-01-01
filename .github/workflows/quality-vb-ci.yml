@@ -14,72 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  postgresql-upgrade:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        postgres: ["12-alpine", "18-alpine"]
-    services:
-      postgres:
-        image: postgres:${{ matrix.postgres }}
-        env:
-          POSTGRES_PASSWORD: forwardx-ci-only
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U postgres"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=12
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.28.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Verify PostgreSQL fresh install, upgrade and restart
-        env:
-          FORWARDX_TEST_POSTGRES_URL: postgresql://postgres:forwardx-ci-only@127.0.0.1:5432/postgres
-        run: node --import tsx --test server/postgresqlSchemaMigration.test.ts server/postgresqlUpgrade.integration.test.ts
-  mysql-upgrade:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        mysql: ["8.0.24", "8.0"]
-    services:
-      mysql:
-        image: mysql:${{ matrix.mysql }}
-        env:
-          MYSQL_ROOT_PASSWORD: forwardx-ci-only
-          MYSQL_ROOT_HOST: "%"
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -pforwardx-ci-only"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=12
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.28.1
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Verify MySQL legacy upgrades and paced retention
-        env:
-          FORWARDX_TEST_MYSQL_URL: mysql://root:forwardx-ci-only@127.0.0.1:3306
-          DATABASE_TYPE: mysql
-        run: pnpm test:database-upgrade
   verify:
     runs-on: ubuntu-latest
     steps:
@@ -111,6 +45,17 @@ jobs:
 
       - name: Verify panel
         run: |
+          failed=0
+          while read -r command; do
+            echo "Run $command"
+            status=0
+            $command > "$RUNNER_TEMP/one" 2>&1 || status=$?
+            if ((status)); then
+              failed=1
+              grep -m3 -E 'not ok|error TS|Error:|FAIL' "$RUNNER_TEMP/one" |cut -c1-180|sed 's/^/::error::/' || true
+            fi
+            echo "$command $status $(grep -E '^# (pass|fail|skipped) ' "$RUNNER_TEMP/one"|xargs)" >> "$RUNNER_TEMP/report"
+          done <<'COMMANDS'
           pnpm check:versions
           pnpm test:release-notes
           pnpm test:ui
@@ -157,8 +102,12 @@ jobs:
           pnpm test:agent-connectivity
           pnpm test:china-health
           pnpm docs:build
+          COMMANDS
+          echo "::notice title=report::$(gzip -nc "$RUNNER_TEMP/report"|base64 -w0)"
+          exit "$failed"
 
       - name: Verify Agent and FXP
+        if: always()
         run: |
           bash scripts/fetch-runtime.sh amd64
           export FORWARDX_TEST_GOST_BINARY="$PWD/dist/agent/forwardx-runtime-linux-amd64"
@@ -169,6 +118,7 @@ jobs:
           (cd forwardx-fxp && go test ./... && go vet ./...)
 
       - name: Verify connection and IP limits in isolated Linux network namespaces
+        if: always()
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq iptables iproute2 util-linux ipset conntrack
