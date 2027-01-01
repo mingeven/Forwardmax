@@ -244,7 +244,7 @@ func monitoringHostTCP(data string) *monitoringTCP {
 
 func monitoringRuleStates() []localRuleState {
 	var states []localRuleState
-	for _, state := range readLocalRuleStates() {
+	for _, state := range uniqueTrafficOwners(readLocalRuleStates()) {
 		switch strings.ToLower(state.ForwardType) {
 		case "gost", "guard", "forwardx", "fxp":
 			if state.RuleID > 0 && parseStatePort(state.Port) > 0 {

@@ -188,7 +188,44 @@ func trafficCounterFamilyForForwardType(forwardType string) trafficCounterFamily
 	return trafficCounterFamilyProcess
 }
 
+// A numeric listening port owns one local baseline. Check the entire inventory
+// before protocol, engine or paging filters can hide a competing owner. Alias
+// addresses of a single rule do not create a second billing source.
+func uniqueTrafficOwners(states []localRuleState) []localRuleState {
+	if len(states) < 2 {
+		return states
+	}
+	owners := make(map[int]int, len(states))
+	duplicate := false
+	for i, state := range states {
+		port := parseStatePort(state.Port)
+		first, seen := owners[port]
+		if !seen {
+			owners[port] = i
+			continue
+		}
+		duplicate = true
+		if first >= 0 && states[first] != state {
+			owners[port] = -1
+			if shouldLogAgentReport("traffic-ambiguous-port", agentReportLogInterval) {
+				logf("traffic sample omitted: conflicting local owners on port %d", port)
+			}
+		}
+	}
+	if !duplicate {
+		return states
+	}
+	out := make([]localRuleState, 0, len(owners))
+	for i, state := range states {
+		if owners[parseStatePort(state.Port)] == i {
+			out = append(out, state)
+		}
+	}
+	return out
+}
+
 func collectableRuleTrafficStates(states []localRuleState) []localRuleState {
+	states = uniqueTrafficOwners(states)
 	filtered := make([]localRuleState, 0, len(states))
 	for _, state := range states {
 		if shouldCollectRuleTraffic(state) {

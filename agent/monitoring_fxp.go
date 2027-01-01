@@ -58,7 +58,7 @@ func readFXPMonitoring(ctx context.Context, socket string) []fxpMonitoringRow {
 func fxpNativeMonitoring(states []localRuleState, next *int) map[string]nativeTrafficSample {
 	expected := make(map[int]localRuleState)
 	tunnels := make(map[int]bool)
-	for _, state := range states {
+	for _, state := range uniqueTrafficOwners(states) {
 		if strings.EqualFold(state.ForwardType, "forwardx") || strings.EqualFold(state.ForwardType, "fxp") {
 			expected[parseStatePort(state.Port)] = state
 			tunnels[state.TunnelID] = true

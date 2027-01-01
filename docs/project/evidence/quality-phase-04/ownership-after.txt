@@ -1,0 +1,173 @@
+=== RUN   TestFailoverCoalescesOnlyInFlight
+2027-01-01T01:41:16Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:1 reason=health check
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:2 reason=health check
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestFailoverCoalescesOnlyInFlight (0.00s)
+=== RUN   TestFailoverDiscardsStaleHealthFlight
+--- PASS: TestFailoverDiscardsStaleHealthFlight (0.00s)
+=== RUN   TestFailoverProxyReplacementKeepsWorkingListenerUntilNewBindSucceeds
+2027-01-01T01:41:16Z failover proxy started rule=910001 source=61001 listen=127.0.0.1:46239 strategy=fallback targets=2
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover proxy updated rule=910001 source=61001 listen=127.0.0.1:46239 strategy=fallback targets=2
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover proxy listen failed rule=910001 addr=127.0.0.1:37873: listen tcp4 127.0.0.1:37873: bind: address already in use
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover target unhealthy rule=910001 source=61001 index=0 target=127.0.0.1:9 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover switch rule=910001 source=61001 0->1 target=127.0.0.1:11 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover target unhealthy rule=910001 source=61001 index=1 target=127.0.0.1:11 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover dial failed rule=910001 no target available after trying 2 targets: dial tcp4 127.0.0.1:11: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover proxy started rule=910001 source=61001 listen=127.0.0.1:40955 strategy=fallback targets=2
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover target unhealthy rule=910001 source=61001 index=0 target=127.0.0.1:9 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover switch rule=910001 source=61001 0->1 target=127.0.0.1:11 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover target unhealthy rule=910001 source=61001 index=1 target=127.0.0.1:11 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover dial failed rule=910001 no target available after trying 2 targets: dial tcp4 127.0.0.1:11: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestFailoverProxyReplacementKeepsWorkingListenerUntilNewBindSucceeds (0.01s)
+=== RUN   TestFailoverConcurrentUpdate
+2027-01-01T01:41:16Z failover dial failed rule=0 target=127.0.0.1:36801: dial tcp4 127.0.0.1:36801: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover dial failed rule=0 target=127.0.0.1:36801: dial tcp4 127.0.0.1:36801: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover dial failed rule=0 target=127.0.0.1:36801: dial tcp4 127.0.0.1:36801: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover dial failed rule=0 target=127.0.0.1:36801: dial tcp4 127.0.0.1:36801: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover target unhealthy rule=0 source=0 index=0 target=127.0.0.1:36801 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover target unhealthy rule=0 source=0 index=1 target=127.0.0.1:36801 reason=dial failed
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+2027-01-01T01:41:16Z failover dial failed rule=0 no target available after trying 2 targets: dial tcp4 127.0.0.1:36801: connect: connection refused
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestFailoverConcurrentUpdate (0.02s)
+=== RUN   TestFailoverStaleFailureAfterReplacement
+--- PASS: TestFailoverStaleFailureAfterReplacement (0.00s)
+=== RUN   TestGostNativeStatsMetadataCasingKeepsAdditionsIncremental
+--- PASS: TestGostNativeStatsMetadataCasingKeepsAdditionsIncremental (0.00s)
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/complete
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/missing-udp
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/stale-port
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/wrong-rule
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/disabled-stats
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/reset-on-read
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/missing-stats
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/closed
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/wrong-listener
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/duplicate
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/overflow
+=== RUN   TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/wrong-tool
+--- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners (0.01s)
+    --- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/complete (0.00s)
+    --- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/missing-udp (0.00s)
+    --- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/stale-port (0.00s)
+    --- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/wrong-rule (0.00s)
+    --- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/disabled-stats (0.00s)
+    --- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/reset-on-read (0.00s)
+    --- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/missing-stats (0.00s)
+    --- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/closed (0.00s)
+    --- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/wrong-listener (0.00s)
+    --- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/duplicate (0.00s)
+    --- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/overflow (0.00s)
+    --- PASS: TestGostNativeTrafficSnapshotRequiresCompleteCurrentListeners/wrong-tool (0.00s)
+=== RUN   TestGuardNativeTrafficSnapshotIdentityAndLifetime
+--- PASS: TestGuardNativeTrafficSnapshotIdentityAndLifetime (0.00s)
+=== RUN   TestGostNativeTrafficSingleProtocol
+--- PASS: TestGostNativeTrafficSingleProtocol (0.00s)
+=== RUN   TestGuardNativeTrafficCountsLiveTCP
+--- PASS: TestGuardNativeTrafficCountsLiveTCP (0.00s)
+=== RUN   TestGuardNativeTrafficCountsTCPReplies
+--- PASS: TestGuardNativeTrafficCountsTCPReplies (0.00s)
+=== RUN   TestGuardNativeTrafficCountsLiveUDP
+--- PASS: TestGuardNativeTrafficCountsLiveUDP (0.00s)
+=== RUN   TestCollectableRuleTrafficStatesDriveIntervalsAndConntrackPorts
+--- PASS: TestCollectableRuleTrafficStatesDriveIntervalsAndConntrackPorts (0.00s)
+=== RUN   TestMonitoringNetworkIperfCapture
+    monitoring_network_test.go:17: set FORWARDMAX_IPERF3 and FORWARDMAX_BANDWIDTH_CAPTURE for actual isolated IPv4 traffic
+--- SKIP: TestMonitoringNetworkIperfCapture (0.00s)
+=== RUN   TestMonitoringNativeGOST120Rules
+    monitoring_scale_test.go:20: set FORWARDX_TEST_GOST_BINARY to qualify actual GOST counters
+--- SKIP: TestMonitoringNativeGOST120Rules (0.00s)
+=== RUN   TestMonitoringMixedGOST
+    monitoring_scale_test.go:178: set FORWARDX_TEST_GOST_BINARY to qualify actual GOST counters
+--- SKIP: TestMonitoringMixedGOST (0.00s)
+=== RUN   TestMonitoringTCPReadsAnEstablishedIPv4Listener
+=== RUN   TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp4
+    monitoring_tcp_linux_test.go:40: kernel INET_DIAG is unavailable: no such file or directory
+=== RUN   TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp
+    monitoring_tcp_linux_test.go:40: kernel INET_DIAG is unavailable: no such file or directory
+--- PASS: TestMonitoringTCPReadsAnEstablishedIPv4Listener (0.00s)
+    --- SKIP: TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp4 (0.00s)
+    --- SKIP: TestMonitoringTCPReadsAnEstablishedIPv4Listener/tcp (0.00s)
+=== RUN   TestMonitoringParsesLinuxCounters
+--- PASS: TestMonitoringParsesLinuxCounters (0.00s)
+=== RUN   TestMonitoringEncodingPreservesCompleteSnapshot
+--- PASS: TestMonitoringEncodingPreservesCompleteSnapshot (0.01s)
+=== RUN   TestMonitoringEvidenceMatchesEncryptedRequestBodies
+--- PASS: TestMonitoringEvidenceMatchesEncryptedRequestBodies (0.00s)
+=== RUN   TestMonitoringFXPSocketRotation
+    monitoring_window_test.go:56: round=1 sockets=65 returned=64 covered=64 duration=86.650812ms
+    monitoring_window_test.go:56: round=2 sockets=65 returned=64 covered=65 duration=96.302276ms
+--- PASS: TestMonitoringFXPSocketRotation (0.22s)
+=== RUN   TestMonitoringInventoryPages
+--- PASS: TestMonitoringInventoryPages (0.00s)
+=== RUN   TestProtocolGuardRateLimitNormalizationAndBurst
+--- PASS: TestProtocolGuardRateLimitNormalizationAndBurst (0.00s)
+=== RUN   TestProtocolGuardRateLimiterSharedByScopeAndDirection
+--- PASS: TestProtocolGuardRateLimiterSharedByScopeAndDirection (0.01s)
+=== RUN   TestProtocolGuardRateOnlyUpdateKeepsRoutingSignature
+--- PASS: TestProtocolGuardRateOnlyUpdateKeepsRoutingSignature (0.00s)
+=== RUN   TestProtocolGuardRuleReadinessRequiresLiveListeners
+--- PASS: TestProtocolGuardRuleReadinessRequiresLiveListeners (0.00s)
+=== RUN   TestProtocolGuardRejectsLocalSelfTarget
+--- PASS: TestProtocolGuardRejectsLocalSelfTarget (0.00s)
+=== RUN   TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation
+--- PASS: TestProtocolGuardRateLimiterHotUpdateAndCloseCancellation (0.00s)
+=== RUN   TestProtocolGuardRateWaitRetriesAfterHotUpdate
+--- PASS: TestProtocolGuardRateWaitRetriesAfterHotUpdate (0.00s)
+=== RUN   TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait
+--- PASS: TestProtocolGuardTCPPeerExitCancelsOtherDirectionWait (0.00s)
+=== RUN   TestProtocolGuardCloseReapsIdleTCPConnection
+--- PASS: TestProtocolGuardCloseReapsIdleTCPConnection (0.00s)
+=== RUN   TestProtocolGuardRequiresSocksServerConfirmation
+--- PASS: TestProtocolGuardRequiresSocksServerConfirmation (0.00s)
+=== RUN   TestProtocolGuardDoesNotBlockSS2022CollisionPrefix
+--- PASS: TestProtocolGuardDoesNotBlockSS2022CollisionPrefix (0.00s)
+=== RUN   TestProtocolGuardProxyProtocolEndToEnd
+=== RUN   TestProtocolGuardProxyProtocolEndToEnd/plain_input_generates_v1
+=== RUN   TestProtocolGuardProxyProtocolEndToEnd/v1_source_is_preserved
+=== RUN   TestProtocolGuardProxyProtocolEndToEnd/v2_source_is_preserved
+=== RUN   TestProtocolGuardProxyProtocolEndToEnd/receive_without_send_strips_header
+--- PASS: TestProtocolGuardProxyProtocolEndToEnd (0.01s)
+    --- PASS: TestProtocolGuardProxyProtocolEndToEnd/plain_input_generates_v1 (0.01s)
+    --- PASS: TestProtocolGuardProxyProtocolEndToEnd/v1_source_is_preserved (0.00s)
+    --- PASS: TestProtocolGuardProxyProtocolEndToEnd/v2_source_is_preserved (0.00s)
+    --- PASS: TestProtocolGuardProxyProtocolEndToEnd/receive_without_send_strips_header (0.00s)
+=== RUN   TestTrafficIdentityRejectsConflictingPorts
+2027-01-01T01:41:16Z traffic sample omitted: conflicting local owners on port 22022
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestTrafficIdentityRejectsConflictingPorts (0.00s)
+=== RUN   TestGostTrafficConflictingLocalOwners
+--- PASS: TestGostTrafficConflictingLocalOwners (0.01s)
+=== RUN   TestProtocolGuardUDPMultiIPReplySource
+=== RUN   TestProtocolGuardUDPMultiIPReplySource/IPv4_wildcard
+=== RUN   TestProtocolGuardUDPMultiIPReplySource/dual_stack_wildcard
+=== RUN   TestProtocolGuardUDPMultiIPReplySource/explicit_IPv4_bind
+=== RUN   TestProtocolGuardUDPMultiIPReplySource/explicit_IPv6_bind
+--- PASS: TestProtocolGuardUDPMultiIPReplySource (0.03s)
+    --- PASS: TestProtocolGuardUDPMultiIPReplySource/IPv4_wildcard (0.02s)
+    --- PASS: TestProtocolGuardUDPMultiIPReplySource/dual_stack_wildcard (0.00s)
+    --- PASS: TestProtocolGuardUDPMultiIPReplySource/explicit_IPv4_bind (0.00s)
+    --- PASS: TestProtocolGuardUDPMultiIPReplySource/explicit_IPv6_bind (0.00s)
+=== RUN   TestProtocolGuardUDPReplyMetadataSessionLifecycle
+--- PASS: TestProtocolGuardUDPReplyMetadataSessionLifecycle (0.01s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	1.474s

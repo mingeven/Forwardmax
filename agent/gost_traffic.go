@@ -111,7 +111,7 @@ func parseGostTrafficSnapshot(data []byte, states []localRuleState, runtimeEpoch
 		services[service.Name] = service
 	}
 	result := map[string]nativeTrafficSample{}
-	for _, state := range states {
+	for _, state := range uniqueTrafficOwners(states) {
 		if strings.ToLower(strings.TrimSpace(state.ForwardType)) != "gost" || !shouldCollectRuleTraffic(state) {
 			continue // Never count FXP, probe, relay or exit services a second time.
 		}
@@ -239,6 +239,7 @@ func trafficByteDeltas(previous trafficPrevState, ruleID int, counters trafficCo
 // process. Count that point without introducing another proxy or changing the
 // selected forwarding engine. Closed/replaced guards are never misattributed.
 func guardNativeTrafficSnapshot(states []localRuleState) map[string]nativeTrafficSample {
+	states = uniqueTrafficOwners(states)
 	result := map[string]nativeTrafficSample{}
 	protocolGuardMu.Lock()
 	defer protocolGuardMu.Unlock()
