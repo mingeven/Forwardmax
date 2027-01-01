@@ -169,6 +169,28 @@ async function withSqliteConnectionLock<T>(
   }
 }
 
+// Called under the existing connection lock, only for BEGIN IMMEDIATE or one
+// standalone WAL write. Never retry callbacks, transaction statements or COMMIT.
+// Restore the connection's native timeout before yielding to the event loop.
+async function admitSqliteWrite<T>(sqlite: Database.Database, attempt: () => T): Promise<T> {
+  if (sqlite.inTransaction) return attempt();
+  const budget = Number(sqlite.pragma("busy_timeout", { simple: true }));
+  if (!budget) return attempt();
+  const deadline = performance.now() + budget;
+  for (let delay = 2; ; delay = Math.min(16, delay * 2)) {
+    sqlite.pragma("busy_timeout = 0");
+    try {
+      return attempt();
+    } catch (error) {
+      if ((error as { code?: string })?.code !== "SQLITE_BUSY" || sqlite.inTransaction) throw error;
+      if (performance.now() >= deadline) throw error;
+    } finally {
+      sqlite.pragma("busy_timeout = " + budget);
+    }
+    await new Promise(resolve => setTimeout(resolve, Math.min(delay, deadline - performance.now())));
+  }
+}
+
 async function createSqliteDrizzleDatabase(sqlite: Database.Database): Promise<Db> {
   const { drizzle: drizzleSqliteProxy } = await import("drizzle-orm/sqlite-proxy");
   const callback: any = (sqlText: string, params: any[], method: "run" | "all" | "get" | "values") => (
@@ -828,7 +850,7 @@ async function runDatabaseTransaction<T>(work: () => Promise<T>, attempt: Transa
       result = await withSqliteConnectionLock(sqlite, async () => {
         let transactionResult: T;
         try {
-          sqlite.exec("BEGIN IMMEDIATE");
+          await admitSqliteWrite(sqlite, () => sqlite.exec("BEGIN IMMEDIATE"));
           transactionResult = await transactionContext.run({ db, sqlite, afterCommit, afterSettled }, work);
           sqlite.exec("COMMIT");
         } catch (error) {
@@ -922,7 +944,11 @@ async function executeRawImpl(sqlText: string, params: any[] = []) {
   if (_kind === "sqlite") {
     const sqlite = active?.sqlite || _sqlite;
     if (!sqlite) throw new DatabaseNotConfiguredError("SQLite database is not connected");
-    return withSqliteConnectionLock(sqlite, () => sqlite.prepare(sqlText).run(...normalizedParams), "executeRaw");
+    return withSqliteConnectionLock(sqlite, () => {
+      const run = () => sqlite.prepare(sqlText).run(...normalizedParams);
+      return !sqlite.inTransaction && /^\s*(INSERT|REPLACE|DELETE|UPDATE)\b/i.test(sqlText)
+        ? admitSqliteWrite(sqlite, run) : run();
+    }, "executeRaw");
   }
   if (_kind === "postgresql") {
     const executor = active?.postgresClient || _pgPool;

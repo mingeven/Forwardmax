@@ -1,0 +1,209 @@
+TAP version 13
+# Subtest: SQLite Agent traffic route is atomic, idempotent, and follows the current tunnel topology
+ok 1 - SQLite Agent traffic route is atomic, idempotent, and follows the current tunnel topology
+  ---
+  duration_ms: 5303.145937
+  type: 'test'
+  ...
+# Subtest: database pool capacity scales automatically with the host count
+ok 2 - database pool capacity scales automatically with the host count
+  ---
+  duration_ms: 4.590476
+  type: 'test'
+  ...
+# Subtest: MySQL pool tiers retain opened connections and bound queued work
+ok 3 - MySQL pool tiers retain opened connections and bound queued work
+  ---
+  duration_ms: 0.323139
+  type: 'test'
+  ...
+# Subtest: MySQL pool does not start the rapid excess-idle connection reaper
+ok 4 - MySQL pool does not start the rapid excess-idle connection reaper
+  ---
+  duration_ms: 1.354126
+  type: 'test'
+  ...
+# Subtest: PostgreSQL pool retains opened clients without synchronized lifetime rotation
+ok 5 - PostgreSQL pool retains opened clients without synchronized lifetime rotation
+  ---
+  duration_ms: 0.761443
+  type: 'test'
+  ...
+# Subtest: database checks allow user-provided loopback MySQL and PostgreSQL hosts
+ok 6 - database checks allow user-provided loopback MySQL and PostgreSQL hosts
+  ---
+  duration_ms: 53.216968
+  type: 'test'
+  ...
+# Subtest: SQLite billing transactions roll back and serialize concurrent updates
+ok 7 - SQLite billing transactions roll back and serialize concurrent updates
+  ---
+  duration_ms: 4465.617078
+  type: 'test'
+  ...
+# Subtest: forward protocol migration keeps an explicit current value
+ok 8 - forward protocol migration keeps an explicit current value
+  ---
+  duration_ms: 2.549229
+  type: 'test'
+  ...
+# Subtest: session lease detection accepts only the current shape
+ok 9 - session lease detection accepts only the current shape
+  ---
+  duration_ms: 2.359648
+  type: 'test'
+  ...
+# Subtest: legacy migration applies once and is idempotent
+ok 10 - legacy migration applies once and is idempotent
+  ---
+  duration_ms: 8.806663
+  type: 'test'
+  ...
+# Subtest: invalid forward protocol JSON blocks apply and rolls back
+ok 11 - invalid forward protocol JSON blocks apply and rolls back
+  ---
+  duration_ms: 4.175508
+  type: 'test'
+  ...
+# [Database] SQLite opened at /tmp/forwardx-metrics-ogOMNU/metrics.db
+# Subtest: SQLite host metric summaries seek only the latest two rows per host
+ok 12 - SQLite host metric summaries seek only the latest two rows per host
+  ---
+  duration_ms: 2483.882346
+  type: 'test'
+  ...
+# Subtest: monitoring tables and references survive actual SQLite to mysql switch
+ok 13 - monitoring tables and references survive actual SQLite to mysql switch # SKIP
+  ---
+  duration_ms: 1.011307
+  type: 'test'
+  ...
+# Subtest: monitoring tables and references survive actual SQLite to postgresql switch
+ok 14 - monitoring tables and references survive actual SQLite to postgresql switch # SKIP
+  ---
+  duration_ms: 0.215388
+  type: 'test'
+  ...
+# Subtest: panel migration directives only reach imported hosts when scoped
+ok 15 - panel migration directives only reach imported hosts when scoped
+  ---
+  duration_ms: 2525.849347
+  type: 'test'
+  ...
+# Subtest: panel migration settings merge concurrent cache loads
+ok 16 - panel migration settings merge concurrent cache loads
+  ---
+  duration_ms: 564.27029
+  type: 'test'
+  ...
+# Subtest: migration approval binds seamless mode, not just the code and URL
+ok 17 - migration approval binds seamless mode, not just the code and URL
+  ---
+  duration_ms: 5.446423
+  type: 'test'
+  ...
+# Subtest: structured monitoring backup remaps business, event, rule and capacity references with retention
+ok 18 - structured monitoring backup remaps business, event, rule and capacity references with retention
+  ---
+  duration_ms: 4398.299773
+  type: 'test'
+  ...
+# Subtest: freeze drains admitted work, rejects later writes, and never expires committed ownership
+ok 19 - freeze drains admitted work, rejects later writes, and never expires committed ownership
+  ---
+  duration_ms: 572.19418
+  type: 'test'
+  ...
+# Subtest: SQLite health probes stay healthy behind migration write fences without allowing business writes
+ok 20 - SQLite health probes stay healthy behind migration write fences without allowing business writes
+  ---
+  duration_ms: 2684.620875
+  type: 'test'
+  ...
+# Subtest: exact-ID import rolls back entirely on an invalid row and preserves runtime fields
+ok 21 - exact-ID import rolls back entirely on an invalid row and preserves runtime fields
+  ---
+  duration_ms: 2903.677991
+  type: 'test'
+  ...
+# Subtest: complete online migration goes through real approval, export, import and runtime verification
+ok 22 - complete online migration goes through real approval, export, import and runtime verification
+  ---
+  duration_ms: 12246.408871
+  type: 'test'
+  ...
+# Subtest: two panels preserve signed ingress, SSE and a live TCP connection; restart keeps source read-only
+ok 23 - two panels preserve signed ingress, SSE and a live TCP connection; restart keeps source read-only
+  ---
+  duration_ms: 12527.678829
+  type: 'test'
+  ...
+# Subtest: exit execution defaults off and rejects overlapping rule and endpoint ownership
+ok 24 - exit execution defaults off and rejects overlapping rule and endpoint ownership
+  ---
+  duration_ms: 3.541045
+  type: 'test'
+  ...
+# Subtest: isolated partitions cannot assign the same shared headroom to competing entries
+ok 25 - isolated partitions cannot assign the same shared headroom to competing entries
+  ---
+  duration_ms: 0.279008
+  type: 'test'
+  ...
+# Subtest: resilience stays optional and limits local autonomy and probe timing
+ok 26 - resilience stays optional and limits local autonomy and probe timing
+  ---
+  duration_ms: 6.787205
+  type: 'test'
+  ...
+# Subtest: production requires explicit authorization and uses only the approved TLS Agent profile
+ok 27 - production requires explicit authorization and uses only the approved TLS Agent profile
+  ---
+  duration_ms: 14.418251
+  type: 'test'
+  ...
+# Subtest: batched quota accounting is narrow, atomic and bounded across users
+ok 28 - batched quota accounting is narrow, atomic and bounded across users
+  ---
+  duration_ms: 2937.824532
+  type: 'test'
+  ...
+# Subtest: traffic reports batch raw samples and counters without losing totals
+ok 29 - traffic reports batch raw samples and counters without losing totals
+  ---
+  duration_ms: 3663.236593
+  type: 'test'
+  ...
+# Subtest: only explicit transaction conflicts, including wrapped driver errors, qualify
+ok 30 - only explicit transaction conflicts, including wrapped driver errors, qualify
+  ---
+  duration_ms: 1.143042
+  type: 'test'
+  ...
+# Subtest: opt-in retries a rolled-back transaction, with fresh per-attempt state
+ok 31 - opt-in retries a rolled-back transaction, with fresh per-attempt state
+  ---
+  duration_ms: 60.427617
+  type: 'test'
+  ...
+# Subtest: default transactions, ambiguous failures and post-commit errors never replay
+ok 32 - default transactions, ambiguous failures and post-commit errors never replay
+  ---
+  duration_ms: 0.681406
+  type: 'test'
+  ...
+# Subtest: conflict retries are bounded to three total attempts
+ok 33 - conflict retries are bounded to three total attempts
+  ---
+  duration_ms: 59.349891
+  type: 'test'
+  ...
+1..33
+# tests 33
+# suites 0
+# pass 31
+# fail 0
+# cancelled 0
+# skipped 2
+# todo 0
+# duration_ms 45981.114133

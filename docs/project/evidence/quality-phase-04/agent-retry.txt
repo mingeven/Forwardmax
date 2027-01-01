@@ -1,0 +1,102 @@
+=== RUN   TestPostToPanelURLUsesTheTrafficIdentitySnapshot
+--- PASS: TestPostToPanelURLUsesTheTrafficIdentitySnapshot (0.01s)
+=== RUN   TestPendingDNSChangeForcesFullHeartbeat
+--- PASS: TestPendingDNSChangeForcesFullHeartbeat (0.00s)
+=== RUN   TestTrafficBaselinesCommitOnlyAfterSuccessfulReport
+--- PASS: TestTrafficBaselinesCommitOnlyAfterSuccessfulReport (0.01s)
+=== RUN   TestPendingTrafficReportPersistsPayloadAndCommitsSnapshot
+--- PASS: TestPendingTrafficReportPersistsPayloadAndCommitsSnapshot (0.01s)
+=== RUN   TestTrafficConnectionBaselineFormatsRemainCompatible
+--- PASS: TestTrafficConnectionBaselineFormatsRemainCompatible (0.01s)
+=== RUN   TestPendingTrafficReportStaysPendingUntilBaselinePersists
+--- PASS: TestPendingTrafficReportStaysPendingUntilBaselinePersists (0.01s)
+=== RUN   TestPendingTrafficReportStaysPendingOnRuleStateReadFailure
+--- PASS: TestPendingTrafficReportStaysPendingOnRuleStateReadFailure (0.01s)
+=== RUN   TestPendingTrafficReportRejectsAnotherPanelIdentity
+--- PASS: TestPendingTrafficReportRejectsAnotherPanelIdentity (0.01s)
+=== RUN   TestTrafficReportIdentityChangeClearsPendingState
+--- PASS: TestTrafficReportIdentityChangeClearsPendingState (0.01s)
+=== RUN   TestTrafficReportIdentityDoesNotAdvanceWhenStateCleanupFails
+--- PASS: TestTrafficReportIdentityDoesNotAdvanceWhenStateCleanupFails (0.01s)
+=== RUN   TestPendingTrafficReportDoesNotRestoreAnOldRuleBaseline
+--- PASS: TestPendingTrafficReportDoesNotRestoreAnOldRuleBaseline (0.01s)
+=== RUN   TestPendingTrafficReportKeepsMalformedStateForDiagnosis
+=== RUN   TestPendingTrafficReportKeepsMalformedStateForDiagnosis/truncated
+=== RUN   TestPendingTrafficReportKeepsMalformedStateForDiagnosis/trailing_value
+--- PASS: TestPendingTrafficReportKeepsMalformedStateForDiagnosis (0.00s)
+    --- PASS: TestPendingTrafficReportKeepsMalformedStateForDiagnosis/truncated (0.00s)
+    --- PASS: TestPendingTrafficReportKeepsMalformedStateForDiagnosis/trailing_value (0.00s)
+=== RUN   TestPendingTrafficReportRequiresStableIdentifiers
+=== RUN   TestPendingTrafficReportRequiresStableIdentifiers/missing_report_id
+=== RUN   TestPendingTrafficReportRequiresStableIdentifiers/null_report_id
+=== RUN   TestPendingTrafficReportRequiresStableIdentifiers/empty_report_id
+=== RUN   TestPendingTrafficReportRequiresStableIdentifiers/missing_producer_id
+=== RUN   TestPendingTrafficReportRequiresStableIdentifiers/null_producer_id
+=== RUN   TestPendingTrafficReportRequiresStableIdentifiers/empty_producer_id
+=== RUN   TestPendingTrafficReportRequiresStableIdentifiers/wrong_producer_id
+--- PASS: TestPendingTrafficReportRequiresStableIdentifiers (0.00s)
+    --- PASS: TestPendingTrafficReportRequiresStableIdentifiers/missing_report_id (0.00s)
+    --- PASS: TestPendingTrafficReportRequiresStableIdentifiers/null_report_id (0.00s)
+    --- PASS: TestPendingTrafficReportRequiresStableIdentifiers/empty_report_id (0.00s)
+    --- PASS: TestPendingTrafficReportRequiresStableIdentifiers/missing_producer_id (0.00s)
+    --- PASS: TestPendingTrafficReportRequiresStableIdentifiers/null_producer_id (0.00s)
+    --- PASS: TestPendingTrafficReportRequiresStableIdentifiers/empty_producer_id (0.00s)
+    --- PASS: TestPendingTrafficReportRequiresStableIdentifiers/wrong_producer_id (0.00s)
+=== RUN   TestPendingTrafficReportRejectsInconsistentSnapshot
+=== RUN   TestPendingTrafficReportRejectsInconsistentSnapshot/stat_count
+=== RUN   TestPendingTrafficReportRejectsInconsistentSnapshot/missing_baseline
+=== RUN   TestPendingTrafficReportRejectsInconsistentSnapshot/payload_rule
+=== RUN   TestPendingTrafficReportRejectsInconsistentSnapshot/mixed_payload_formats
+=== RUN   TestPendingTrafficReportRejectsInconsistentSnapshot/rule_traffic_flag
+--- PASS: TestPendingTrafficReportRejectsInconsistentSnapshot (0.00s)
+    --- PASS: TestPendingTrafficReportRejectsInconsistentSnapshot/stat_count (0.00s)
+    --- PASS: TestPendingTrafficReportRejectsInconsistentSnapshot/missing_baseline (0.00s)
+    --- PASS: TestPendingTrafficReportRejectsInconsistentSnapshot/payload_rule (0.00s)
+    --- PASS: TestPendingTrafficReportRejectsInconsistentSnapshot/mixed_payload_formats (0.00s)
+    --- PASS: TestPendingTrafficReportRejectsInconsistentSnapshot/rule_traffic_flag (0.00s)
+=== RUN   TestPendingTrafficReportLoadPreservesLargeIntegers
+--- PASS: TestPendingTrafficReportLoadPreservesLargeIntegers (0.00s)
+=== RUN   TestTrafficStateRenameAndRemoveSyncDirectory
+--- PASS: TestTrafficStateRenameAndRemoveSyncDirectory (0.00s)
+=== RUN   TestPendingTrafficReportWaitsForDirectorySyncRecovery
+--- PASS: TestPendingTrafficReportWaitsForDirectorySyncRecovery (0.00s)
+=== RUN   TestFirstTrafficReportIdentityClearsLegacyState
+--- PASS: TestFirstTrafficReportIdentityClearsLegacyState (0.02s)
+=== RUN   TestTrafficReportIdentityUsesExactTokenBytes
+--- PASS: TestTrafficReportIdentityUsesExactTokenBytes (0.00s)
+=== RUN   TestTrafficReportIDsAreUniqueAcrossEqualBatches
+--- PASS: TestTrafficReportIDsAreUniqueAcrossEqualBatches (0.00s)
+=== RUN   TestTrafficReportProducerIDIsStableForOnePanelIdentity
+--- PASS: TestTrafficReportProducerIDIsStableForOnePanelIdentity (0.00s)
+=== RUN   TestTrafficSnapshotRequirementsFollowForwardTypes
+=== RUN   TestTrafficSnapshotRequirementsFollowForwardTypes/self_reported_only
+=== RUN   TestTrafficSnapshotRequirementsFollowForwardTypes/iptables
+=== RUN   TestTrafficSnapshotRequirementsFollowForwardTypes/native_nft
+=== RUN   TestTrafficSnapshotRequirementsFollowForwardTypes/process_nft_first
+=== RUN   TestTrafficSnapshotRequirementsFollowForwardTypes/mixed
+--- PASS: TestTrafficSnapshotRequirementsFollowForwardTypes (0.00s)
+    --- PASS: TestTrafficSnapshotRequirementsFollowForwardTypes/self_reported_only (0.00s)
+    --- PASS: TestTrafficSnapshotRequirementsFollowForwardTypes/iptables (0.00s)
+    --- PASS: TestTrafficSnapshotRequirementsFollowForwardTypes/native_nft (0.00s)
+    --- PASS: TestTrafficSnapshotRequirementsFollowForwardTypes/process_nft_first (0.00s)
+    --- PASS: TestTrafficSnapshotRequirementsFollowForwardTypes/mixed (0.00s)
+=== RUN   TestTrafficIdentityRejectsConflictingPorts
+2027-01-01T01:48:28Z traffic sample omitted: conflicting local owners on port 22022
+[ForwardX] Agent log write failed: mkdir /var/log/forwardx-agent: read-only file system
+--- PASS: TestTrafficIdentityRejectsConflictingPorts (0.00s)
+=== RUN   TestTrafficShutdownRequiresFreshAuthorization
+=== RUN   TestTrafficShutdownRequiresFreshAuthorization/unsupported_host
+=== RUN   TestTrafficShutdownRequiresFreshAuthorization/disabled_or_below_threshold
+=== RUN   TestTrafficShutdownRequiresFreshAuthorization/network_failure
+=== RUN   TestTrafficShutdownRequiresFreshAuthorization/allowed
+=== RUN   TestTrafficShutdownRequiresFreshAuthorization/native_command_failure
+--- PASS: TestTrafficShutdownRequiresFreshAuthorization (0.00s)
+    --- PASS: TestTrafficShutdownRequiresFreshAuthorization/unsupported_host (0.00s)
+    --- PASS: TestTrafficShutdownRequiresFreshAuthorization/disabled_or_below_threshold (0.00s)
+    --- PASS: TestTrafficShutdownRequiresFreshAuthorization/network_failure (0.00s)
+    --- PASS: TestTrafficShutdownRequiresFreshAuthorization/allowed (0.00s)
+    --- PASS: TestTrafficShutdownRequiresFreshAuthorization/native_command_failure (0.00s)
+=== RUN   TestTrafficShutdownEmptyCommandFailsClosed
+--- PASS: TestTrafficShutdownEmptyCommandFailsClosed (0.00s)
+PASS
+ok  	github.com/poouo/Forwardx/agent	1.208s

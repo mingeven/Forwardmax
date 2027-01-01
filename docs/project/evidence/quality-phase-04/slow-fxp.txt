@@ -1,0 +1,60 @@
+=== RUN   TestQualitySlow3
+2027/01/01 01:48:21 traffic batch report rejected firstRule=9 rules=1 status=503
+2027/01/01 01:48:21 traffic batch report rejected firstRule=18 rules=1 status=503
+2027/01/01 01:48:21 traffic batch report rejected firstRule=23 rules=1 status=503
+2027/01/01 01:48:21 traffic batch report rejected firstRule=14 rules=1 status=503
+2027/01/01 01:48:21 traffic batch report rejected firstRule=4 rules=1 status=503
+2027/01/01 01:48:21 traffic batch report rejected firstRule=2 rules=1 status=503
+2027/01/01 01:48:21 traffic batch report rejected firstRule=10 rules=1 status=503
+2027/01/01 01:48:21 traffic batch report rejected firstRule=24 rules=1 status=503
+2027/01/01 01:48:21 traffic batch report rejected firstRule=6 rules=1 status=503
+2027/01/01 01:48:21 traffic batch report rejected firstRule=21 rules=1 status=503
+2027/01/01 01:48:21 traffic batch report rejected firstRule=19 rules=1 status=503
+2027/01/01 01:48:21 traffic batch report rejected firstRule=22 rules=1 status=503
+2027/01/01 01:48:22 traffic batch report rejected firstRule=15 rules=1 status=503
+2027/01/01 01:48:22 traffic batch report rejected firstRule=8 rules=1 status=503
+2027/01/01 01:48:22 traffic batch report rejected firstRule=16 rules=1 status=503
+2027/01/01 01:48:22 traffic batch report rejected firstRule=12 rules=1 status=503
+2027/01/01 01:48:22 traffic batch report rejected firstRule=7 rules=1 status=503
+2027/01/01 01:48:22 traffic batch report rejected firstRule=13 rules=1 status=503
+2027/01/01 01:48:22 traffic batch report rejected firstRule=11 rules=1 status=503
+2027/01/01 01:48:22 traffic batch report rejected firstRule=17 rules=1 status=503
+2027/01/01 01:48:22 traffic batch report rejected firstRule=20 rules=1 status=503
+2027/01/01 01:48:22 traffic batch report rejected firstRule=3 rules=1 status=503
+2027/01/01 01:48:22 traffic batch report rejected firstRule=5 rules=1 status=503
+2027/01/01 01:48:22 traffic batch report rejected firstRule=1 rules=1 status=503
+    quality_slow_test.go:62: slow503 posts=24 elapsed=594.204778ms pending=24 enqueue24us=1409 idsPreserved=true
+    quality_slow_test.go:76: after success pendingNew=24 totalPosts=48
+    quality_slow_test.go:81: all drained posts=72 elapsed=1.686771613s
+--- PASS: TestQualitySlow3 (1.69s)
+=== RUN   TestQualitySlow3
+2027/01/01 01:48:23 traffic batch report rejected firstRule=24 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=6 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=3 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=7 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=22 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=23 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=14 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=15 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=8 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=1 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=21 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=10 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=2 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=9 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=17 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=12 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=18 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=16 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=11 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=20 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=13 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=19 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=4 rules=1 status=503
+2027/01/01 01:48:23 traffic batch report rejected firstRule=5 rules=1 status=503
+    quality_slow_test.go:62: slow503 posts=24 elapsed=547.650978ms pending=24 enqueue24us=389 idsPreserved=true
+    quality_slow_test.go:76: after success pendingNew=24 totalPosts=48
+    quality_slow_test.go:81: all drained posts=72 elapsed=1.584173417s
+--- PASS: TestQualitySlow3 (1.59s)
+PASS
+ok  	github.com/poouo/Forwardx/forwardx-fxp	4.348s
