@@ -52,8 +52,8 @@ def groups(sample):
     return dict(totals)
 
 
-def reduce_window(seconds):
-    with gzip.open(root/f"window{seconds}.jsonl.gz") as inp:
+def reduce_window(seconds, source=None):
+    with gzip.open(source or root/f"window{seconds}.jsonl.gz") as inp:
         logs=list(map(json.loads,inp))
     def stage(key):
         row,=[s for s in logs if s["stage"]==key]
@@ -66,7 +66,7 @@ def reduce_window(seconds):
     active=samples[:-1]
     first,last=active[0],active[-1]
     period=(datetime.fromisoformat(last["at"])-datetime.fromisoformat(first["at"])).total_seconds()
-    out=dict(verdict=stage("result"),seconds=seconds,actualMs=result["actualMs"],observedSeconds=period,
+    out=dict(verdict=stage("result") if not source or any(r["stage"]=="result" for r in logs) else None,seconds=seconds,actualMs=result["actualMs"],observedSeconds=period,
              elapsedSamples=[s["elapsed"] for s in samples],churn=result["churn"],churnFailed=result["churnFailed"],
              lagMax=result["lagMax"],unsentBudget=result["throttle"],hosts=stage("after-reconnect")["hosts"],
              statuses=Counter(r["status"] for r in stage("after-reconnect")["rows"]))
@@ -132,6 +132,8 @@ def reduce_window(seconds):
                db=[s["res"]["sqlite"] for s in (first,last,samples[-1])],
                clientCpuPct=round((last["client"]["cpuUs"]-first["client"]["cpuUs"])/1e4/period,3),
                clientRssPeak=max(s["client"]["rss"] for s in active),clientFdPeak=max(s["client"]["fd"] for s in active))
+    if source:
+        return out
     (root/f"summary{seconds}.json").write_text(json.dumps(out,indent=2,sort_keys=True)+"\n")
 
 

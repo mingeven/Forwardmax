@@ -1,0 +1,14 @@
+goos: linux
+goarch: amd64
+pkg: github.com/poouo/Forwardx/forwardx-fxp
+cpu: INTEL(R) XEON(R) PLATINUM 8573C
+BenchmarkUDPHotKey/client-5         	 1598914	       268.9 ns/op	      56 B/op	       4 allocs/op
+BenchmarkUDPHotKey/client-5         	 1557099	       269.8 ns/op	      56 B/op	       4 allocs/op
+BenchmarkUDPHotKey/client-5         	 1814571	       239.2 ns/op	      56 B/op	       4 allocs/op
+BenchmarkUDPHotKey/client-5         	 1826156	       231.2 ns/op	      56 B/op	       4 allocs/op
+BenchmarkUDPHotKey/exit-5           	  825450	       461.4 ns/op	     157 B/op	       7 allocs/op
+BenchmarkUDPHotKey/exit-5           	  751736	       474.3 ns/op	     157 B/op	       7 allocs/op
+BenchmarkUDPHotKey/exit-5           	  902827	       478.9 ns/op	     157 B/op	       7 allocs/op
+BenchmarkUDPHotKey/exit-5           	  984040	       530.1 ns/op	     157 B/op	       7 allocs/op
+PASS
+ok  	github.com/poouo/Forwardx/forwardx-fxp	5.390s
