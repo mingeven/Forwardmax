@@ -25,17 +25,19 @@ jobs:
           set -euo pipefail
           export D="$RUNNER_TEMP/probe"
           bash scripts/quality-phase-03/compile.sh
-          mv "$D/fxp" "$D/fxp-after"
+          mv "$D/fxp" "$D/fxp-final"
+          git restore --source=db8bb6cfc2efccca87c79de9d2541c5572de1111 -- forwardx-fxp
+          (cd forwardx-fxp; CGO_ENABLED=0 go build -trimpath -o "$D/fxp-after" .)
           git restore --source=fdf7ab3351386b960edd28f4f5045198466cbfb3 -- forwardx-fxp
           (cd forwardx-fxp; CGO_ENABLED=0 go build -trimpath -o "$D/fxp-before" .)
           (cd "$D"; sha256sum fxp-* agent.test) | sed 's/^/::notice title=image::/'
           scratch=$(sudo mktemp -d /tmp/fmq4.XXXXXXXX)
-          sudo install -m 0700 "$D"/{fxp-before,fxp-after,agent.test} "$scratch/"
+          sudo install -m 0700 "$D"/{fxp-before,fxp-after,fxp-final,agent.test} "$scratch/"
           status=0
           sudo systemd-run --scope --quiet -p CPUQuota=200% -p MemoryMax=1G -p MemorySwapMax=0 \
             env D="$scratch" bash scripts/quality-phase-04/burst.sh || status=$?
           cd "$D"
-          sudo tar -czf logs.tgz -C "$scratch" {before,after}-{1..4}
+          sudo tar -czf logs.tgz -C "$scratch" {before,after,final}-{1..6}
           sudo chown "$(id -u):$(id -g)" logs.tgz
           echo "::notice title=digest::$(sha256sum logs.tgz|cut -d' ' -f1)"
           base64 -w0 logs.tgz|fold -w 3800|awk '{print "::notice title=piece."NR"::"$0}' >chunks
