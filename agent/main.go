@@ -39,7 +39,7 @@ import (
 	"os/signal"
 )
 
-var Version = "2.2.233"
+var Version = "2.2.234"
 var agentProcessStartedAt = time.Now()
 var agentBootID = readAgentBootID()
 var runtimeAgentToken atomic.Value

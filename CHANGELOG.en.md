@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.md) | [English](CHANGELOG.en.md)
 
+## [2.3.334] - 2027-01-01
+
+- Quality qualification candidate. Includes IPv4 reply selection, monitoring and probe coalescing fixes and reduces UDP address allocations.
+- Agent 2.2.234. ForwardX FXP runtime `v2.2.127`.
+
 ## [2.3.333] - 2026-12-23
 
 - Separate TCP and UDP rule counters with legacy aggregate reporting and independent billing.
