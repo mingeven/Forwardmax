@@ -1,0 +1,5 @@
+pinned True 2.3.334 revision True accepted True expected True
+pinned True 2.3.332 revision True accepted True expected True
+pinned True 2.3.334 revision False accepted False expected False
+pinned True 2.3.335 revision True accepted False expected False
+pinned False 2.3.334 revision True accepted False expected False

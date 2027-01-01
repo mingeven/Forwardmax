@@ -1,0 +1,8 @@
+{
+  "panel_version": "2.3.331",
+  "agent_version": "2.2.232",
+  "source_sha": "23cc533979b34e03520d973e27650e8aa6a51acd",
+  "image": "ghcr.io/mingeven/forwardmax@sha256:68fa36b2c3f17ff8b281d708b2f8cc75c4e94f5bbb1d43f509d09e10960b957f",
+  "ci": "https://github.com/mingeven/Forwardmax/actions/runs/47976942283",
+  "channel": "test"
+}

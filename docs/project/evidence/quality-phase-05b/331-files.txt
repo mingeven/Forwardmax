@@ -1,0 +1,14 @@
+agent-proxy.sh: OK
+deploy-forwardmax-vps.sh: OK
+forwardmax-agent-delivery.sh: OK
+forwardmax-delivery.sh: OK
+forwardmax-release.json: OK
+forwardx-agent-linux-amd64: OK
+forwardx-fxp-linux-amd64: OK
+forwardx-runtime-linux-amd64: OK
+install-agent.sh: OK
+install-forwardmax-lab.sh: OK
+install-panel-docker.sh: OK
+install-panel-local.sh: OK
+panel-release-upgrade.sh: OK
+upgrade-forwardmax-vps.sh: OK

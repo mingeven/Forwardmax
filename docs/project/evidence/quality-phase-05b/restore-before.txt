@@ -1,0 +1,6 @@
+pinned True 2.3.334 revision True accepted False expected True
+Traceback (most recent call last):
+  File "/workspace/Forwardmax/scripts/quality-phase-05b/recovery.py", line 17, in <module>
+    assert allow==ok
+           ^^^^^^^^^
+AssertionError
