@@ -1,0 +1,10 @@
+2027/01/01 14:23:00.507916 forwardx-fxp runtime version=2.2.127 role=entry tunnel=10 rule=1 listen=:21000 udpListen=:21000 protocol=both exit=127.0.0.1:22000 udpExit=22000 relayNext=:0 udpRelayNext=0 target=127.0.0.4:31000 proxyReceive=false proxySend=false proxyExitReceive=false proxyExitSend=false limits=maxConnections:0,maxIPs:0,limitIn:0,limitOut:0
+2027/01/01 14:23:00.508066 forwardx-fxp runtime version=2.2.127 role=exit tunnel=10 rule=1 listen=:22000 udpListen=:22000 protocol=both exit=:0 udpExit=0 relayNext=:0 udpRelayNext=0 target=127.0.0.4:31000 proxyReceive=false proxySend=false proxyExitReceive=false proxyExitSend=false limits=maxConnections:0,maxIPs:0,limitIn:0,limitOut:0
+2027/01/01 14:23:00.509499 entry tcp listening on :21000 tunnel=10 rule=1
+2027/01/01 14:23:00.509510 entry udp listening on :21000 tunnel=10 rule=1
+2027/01/01 14:23:00.512944 exit tcp listening on :22000 tunnel=10
+2027/01/01 14:23:00.513447 exit udp listening on :22000 tunnel=10
+2027/01/01 14:23:00.968605 exit endpoint setup index=0 endpoint=127.0.0.1:22000 setupMs=3
+2027/01/01 14:23:07.860424 traffic report skipped role="entry" tunnel=10 rule=1 listen=21000 missing=panelUrl,token
+2027/01/01 14:23:07.860663 entry tcp sessions drained tunnel=10 rule=1
+2027/01/01 14:23:07.863655 exit tcp sessions drained tunnel=10 rule=1

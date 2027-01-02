@@ -1,0 +1,4 @@
+release == tag server/dbSchema.ts
+release == tag shared/versions.ts
+release == tag agent/main.go
+release == tag forwardx-fxp/main.go

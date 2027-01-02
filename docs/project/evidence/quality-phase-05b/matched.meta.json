@@ -1,0 +1,69 @@
+{
+  "id": 164590854695,
+  "run_id": 53151297184,
+  "head_sha": "bf4510e6222f7dc8d2f14ded56d60f1df2b91d3f",
+  "name": "split",
+  "conclusion": "failure",
+  "started_at": "2027-01-01T14:23:28Z",
+  "completed_at": "2027-01-01T14:27:55Z",
+  "html_url": "https://github.com/mingeven/Forwardmax/actions/runs/53151297184/job/164590854695",
+  "steps": [
+    [
+      "Set up job",
+      "success"
+    ],
+    [
+      "Run actions/checkout@v4",
+      "success"
+    ],
+    [
+      "Run actions/setup-go@v5",
+      "success"
+    ],
+    [
+      "Build three matched binaries and rotate on this VM",
+      "failure"
+    ],
+    [
+      "Run sed -n '1,9p' \"$RUNNER_TEMP/split/chunks\"",
+      "success"
+    ],
+    [
+      "Run sed -n '10,18p' \"$RUNNER_TEMP/split/chunks\"",
+      "success"
+    ],
+    [
+      "Run sed -n '19,27p' \"$RUNNER_TEMP/split/chunks\"",
+      "success"
+    ],
+    [
+      "Run sed -n '28,36p' \"$RUNNER_TEMP/split/chunks\"",
+      "success"
+    ],
+    [
+      "Run sed -n '37,45p' \"$RUNNER_TEMP/split/chunks\"",
+      "success"
+    ],
+    [
+      "Run actions/upload-artifact@v4",
+      "success"
+    ],
+    [
+      "Post Run actions/setup-go@v5",
+      "skipped"
+    ],
+    [
+      "Post Run actions/checkout@v4",
+      "success"
+    ],
+    [
+      "Complete job",
+      "success"
+    ]
+  ],
+  "errors": [
+    "Process completed with exit code 1."
+  ],
+  "images": [],
+  "tgz": "7afaf06fca4614e5c4698ae39ccaa808974c709fe13582aec40c1d3b44d26f00"
+}

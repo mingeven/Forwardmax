@@ -1,0 +1,52 @@
+{
+  "id": 164588687478,
+  "run_id": 53150604120,
+  "head_sha": "cca5ee7ece43b668d15e82d44cc5749407c133af",
+  "name": "native (ubuntu-24.04-arm)",
+  "conclusion": "success",
+  "started_at": "2027-01-01T14:17:31Z",
+  "completed_at": "2027-01-01T14:22:12Z",
+  "html_url": "https://github.com/mingeven/Forwardmax/actions/runs/53150604120/job/164588687478",
+  "steps": [
+    [
+      "Set up job",
+      "success"
+    ],
+    [
+      "Run actions/checkout@v4",
+      "success"
+    ],
+    [
+      "Run node --check scripts/operations-footprint.mjs",
+      "success"
+    ],
+    [
+      "Build the shipping Dockerfile without publishing",
+      "success"
+    ],
+    [
+      "Run actions/upload-artifact@v4",
+      "success"
+    ],
+    [
+      "Actual 331 panel, original node, new panel, upgraded node and rollback",
+      "success"
+    ],
+    [
+      "Run if [ -s \"$RUNNER_TEMP/records\" ]; then",
+      "success"
+    ],
+    [
+      "Post Run actions/checkout@v4",
+      "success"
+    ],
+    [
+      "Complete job",
+      "success"
+    ]
+  ],
+  "errors": [],
+  "images": [],
+  "staged.txt": "de1bbcb588c0be2a044ddf3862a3061a5fe388986902c9ba82aa0d3ee98a5191",
+  "manifest.txt": "26b294b8f6454621f6b65df025165c3ca6ab544aa2f84885e14b03d487a614d4"
+}

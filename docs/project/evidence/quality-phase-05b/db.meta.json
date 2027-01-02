@@ -1,0 +1,68 @@
+{
+  "id": 164588392112,
+  "run_id": 53150507108,
+  "head_sha": "2c7cc94673e4f99c15c26579e25231647bf3adfd",
+  "name": "direct",
+  "conclusion": "success",
+  "started_at": "2027-01-01T14:16:40Z",
+  "completed_at": "2027-01-01T14:17:46Z",
+  "html_url": "https://github.com/mingeven/Forwardmax/actions/runs/53150507108/job/164588392112",
+  "steps": [
+    [
+      "Set up job",
+      "success"
+    ],
+    [
+      "Initialize containers",
+      "success"
+    ],
+    [
+      "Run actions/checkout@v4",
+      "success"
+    ],
+    [
+      "Run pnpm/action-setup@v4",
+      "success"
+    ],
+    [
+      "Run actions/setup-node@v4",
+      "success"
+    ],
+    [
+      "Run pnpm install --frozen-lockfile",
+      "success"
+    ],
+    [
+      "Compare upgraded and restored projections in clean private schemas",
+      "success"
+    ],
+    [
+      "Crash between commit and response on private databases",
+      "skipped"
+    ],
+    [
+      "Post Run actions/setup-node@v4",
+      "success"
+    ],
+    [
+      "Post Run pnpm/action-setup@v4",
+      "success"
+    ],
+    [
+      "Post Run actions/checkout@v4",
+      "success"
+    ],
+    [
+      "Stop containers",
+      "success"
+    ],
+    [
+      "Complete job",
+      "success"
+    ]
+  ],
+  "errors": [],
+  "images": [],
+  "mysql.txt": "1299de5afc050ea94f2ad6c767c385e84410ab90432bcbb6e3ee32d62f3df846",
+  "postgres.txt": "077c913c2a6855da467dced85878e90fcfe0b3b24f51239655033968cf6a25fc"
+}

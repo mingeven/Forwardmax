@@ -27,5 +27,10 @@ for job,label in zip(sys.argv[1::2],sys.argv[2::2]):
         if key not in notes: continue
         pair=notes[key].split()
         save(key+'.txt',gzip.decompress(base64.b64decode(pair[-1],validate=True)),pair[0] if len(pair)==2 else None)
+    if label=='ci' and 'report.txt' in info:
+        raw=(root/'ci.report.txt').read_bytes()
+        (root/'ci.report.raw.gz').write_bytes(gzip.compress(raw,mtime=0))
+        info['uncompressedOriginalSHA256']=info['report.txt']
+        save('report.txt', b''.join(line.rstrip()+b'\n' for line in raw.splitlines()), None)
     (root/(label+'.meta.json')).write_text(json.dumps(info,indent=2)+'\n')
     print(label,info["conclusion"],info["errors"][:3],list(notes)[:8])

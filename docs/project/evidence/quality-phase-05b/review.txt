@@ -1,0 +1,47 @@
+split strictPass 45 of 54
+III contention {'lost': 0, 'submit': 0, 'entryWire': 0, 'targetWire': 0, 'read': 0, 'reply': 0, 'returnWire': 0, 'clientWire': 0, 'receive': 0, 'echoDrop': 0, 'otherDrop': 0, 'entryDrop': 0, 'exitDrop': 0}
+IV contention {'lost': 0, 'submit': 0, 'entryWire': 0, 'targetWire': 0, 'read': 0, 'reply': 0, 'returnWire': 0, 'clientWire': 0, 'receive': 0, 'echoDrop': 0, 'otherDrop': 0, 'entryDrop': 0, 'exitDrop': 0}
+VA contention {'lost': 0, 'submit': 0, 'entryWire': 0, 'targetWire': 0, 'read': 0, 'reply': 0, 'returnWire': 0, 'clientWire': 0, 'receive': 0, 'echoDrop': 0, 'otherDrop': 0, 'entryDrop': 0, 'exitDrop': 0}
+matched strictPass 22 of 54
+III contention {'lost': 27, 'submit': 0, 'entryWire': 0, 'targetWire': 0, 'read': 27, 'reply': 0, 'returnWire': 0, 'clientWire': 0, 'receive': 0, 'echoDrop': 27, 'otherDrop': 0, 'entryDrop': 0, 'exitDrop': 0}
+IV contention {'lost': 81, 'submit': 0, 'entryWire': 0, 'targetWire': 0, 'read': 81, 'reply': 0, 'returnWire': 0, 'clientWire': 0, 'receive': 0, 'echoDrop': 81, 'otherDrop': 0, 'entryDrop': 0, 'exitDrop': 0}
+VA contention {'lost': 98, 'submit': 0, 'entryWire': 0, 'targetWire': 0, 'read': 98, 'reply': 0, 'returnWire': 0, 'clientWire': 0, 'receive': 0, 'echoDrop': 98, 'otherDrop': 0, 'entryDrop': 0, 'exitDrop': 0}
+active strictPass 16 of 54
+III contention {'lost': 402, 'submit': 0, 'entryWire': 0, 'targetWire': 2, 'read': 359, 'reply': 0, 'returnWire': 0, 'clientWire': 41, 'receive': 0, 'echoDrop': 359, 'otherDrop': 0, 'entryDrop': 0, 'exitDrop': 0}
+IV contention {'lost': 441, 'submit': 0, 'entryWire': 0, 'targetWire': 32, 'read': 318, 'reply': 0, 'returnWire': 0, 'clientWire': 91, 'receive': 0, 'echoDrop': 318, 'otherDrop': 0, 'entryDrop': 0, 'exitDrop': 0}
+meter discrepancy 5 [('sent', '31200'), ('lost', '91'), ('meterRx', '31188'), ('meterTx', '31109'), ('meterMonotonicAndScaled', 'True'), ('meterMatchesPath', 'False')]
+VA contention {'lost': 173, 'submit': 0, 'entryWire': 0, 'targetWire': 0, 'read': 169, 'reply': 0, 'returnWire': 0, 'clientWire': 4, 'receive': 0, 'echoDrop': 169, 'otherDrop': 0, 'entryDrop': 0, 'exitDrop': 0}
+final600 failure unsent 1560
+tcp 12 {'tx': 5129154, 'rx': 5129154, 'missing': 0, 'errors': 0, 'dup': 0, 'invalid': 0, 'breaks': 0} worst RTT us [2390, 11030, 25440]
+udp 12 {'tx': 5129154, 'rx': 5129078, 'missing': 76, 'errors': 0, 'dup': 0, 'invalid': 0, 'breaks': 0} worst RTT us [2990, 15450, 36600]
+1 fxp-entry-v1 pre/echo/post 53 0 0
+7 fxp-entry-v1 pre/echo/post 0 0 5
+13 fxp-entry-v1 pre/echo/post 0 0 18
+entry1 forwardx-agent- 5891 N 22 GC delta 229 pause ms 208.74 goroutines min/max/end 107 157 132
+entry1 forwardx-fxp 7833 N 21 GC delta 11 pause ms 2.73 goroutines min/max/end 69 81 69
+entry1 forwardx-fxp 7939 N 21 GC delta 11 pause ms 1.65 goroutines min/max/end 69 81 69
+entry2 forwardx-agent- 6013 N 22 GC delta 287 pause ms 330.92 goroutines min/max/end 107 150 136
+entry2 forwardx-fxp 7801 N 21 GC delta 1781 pause ms 1054.5 goroutines min/max/end 71 76 73
+entry2 forwardx-fxp 7928 N 21 GC delta 1782 pause ms 1099.34 goroutines min/max/end 71 77 73
+exit1 forwardx-agent- 6156 N 22 GC delta 10 pause ms 6.17 goroutines min/max/end 47 51 47
+exit1 forwardx-fxp 6553 N 21 GC delta 1104 pause ms 168.65 goroutines min/max/end 14 21 14
+exit1 forwardx-fxp 7153 N 21 GC delta 4 pause ms 0.32 goroutines min/max/end 10 20 10
+exit2 forwardx-agent- 6297 N 22 GC delta 8 pause ms 4.26 goroutines min/max/end 47 51 47
+exit2 forwardx-fxp 6592 N 21 GC delta 1105 pause ms 176.37 goroutines min/max/end 14 20 14
+exit2 forwardx-fxp 6743 N 21 GC delta 4 pause ms 0.22 goroutines min/max/end 10 20 10
+diag success unsent 0
+tcp 12 {'tx': 1559952, 'rx': 1559952, 'missing': 0, 'errors': 0, 'dup': 0, 'invalid': 0, 'breaks': 0} worst RTT us [1020, 5070, 5970]
+udp 12 {'tx': 1559952, 'rx': 1559952, 'missing': 0, 'errors': 0, 'dup': 0, 'invalid': 0, 'breaks': 0} worst RTT us [1200, 2500, 5220]
+entry1 forwardx-agent- 5586 N 7 GC delta 56 pause ms 5.99 goroutines min/max/end 131 156 131
+entry1 forwardx-fxp 7760 N 7 GC delta 3 pause ms 0.72 goroutines min/max/end 71 79 71
+entry1 forwardx-fxp 8025 N 7 GC delta 3 pause ms 0.32 goroutines min/max/end 71 79 71
+entry2 forwardx-agent- 5707 N 7 GC delta 80 pause ms 17.05 goroutines min/max/end 135 148 135
+entry2 forwardx-fxp 7596 N 7 GC delta 482 pause ms 102.61 goroutines min/max/end 75 75 75
+entry2 forwardx-fxp 7854 N 7 GC delta 478 pause ms 99.26 goroutines min/max/end 75 77 77
+exit1 forwardx-agent- 5858 N 7 GC delta 2 pause ms 0.08 goroutines min/max/end 47 47 47
+exit1 forwardx-fxp 6273 N 7 GC delta 311 pause ms 32.96 goroutines min/max/end 18 18 18
+exit1 forwardx-fxp 6827 N 7 GC delta 1 pause ms 0.09 goroutines min/max/end 14 20 14
+exit2 forwardx-agent- 5999 N 7 GC delta 2 pause ms 0.07 goroutines min/max/end 47 47 47
+exit2 forwardx-fxp 6289 N 7 GC delta 311 pause ms 36.26 goroutines min/max/end 18 18 18
+exit2 forwardx-fxp 6846 N 7 GC delta 1 pause ms 0.1 goroutines min/max/end 14 20 14
+diagnostic counters including warmups {('entrySend', 'accepted'): 519992, ('entrySend', 'dequeued'): 519992, ('entrySend', 'written'): 519992, ('entryReturn', 'accepted'): 519992, ('entryReturn', 'dequeued'): 519992, ('entryReturn', 'written'): 519992, ('exitTarget', 'accepted'): 519992, ('exitTarget', 'dequeued'): 519992, ('exitTarget', 'written'): 519992, ('exitReturn', 'written'): 519992, ('exitReturn', 'readTarget'): 519992}

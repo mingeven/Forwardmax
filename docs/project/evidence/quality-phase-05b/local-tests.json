@@ -1,0 +1,243 @@
+{
+  "r3.tap": {
+    "summary": [
+      "# tests 8",
+      "# pass 8",
+      "# fail 0",
+      "# skipped 0",
+      "# duration_ms 16809.785601"
+    ],
+    "failures": []
+  },
+  "r5.tap": {
+    "summary": [
+      "# tests 1",
+      "# pass 1",
+      "# fail 0",
+      "# skipped 0",
+      "# duration_ms 3043.188534"
+    ],
+    "failures": []
+  },
+  "agent-proxy.tap": {
+    "summary": [
+      "# tests 91",
+      "# pass 90",
+      "# fail 1",
+      "# skipped 0",
+      "# duration_ms 7737.732369"
+    ],
+    "failures": [
+      {
+        "test": "51 - both installer parsers validate Mimic choices, honor CLI precedence and export to children",
+        "where": "location: 'server/managementProxy.test.ts:25:98'"
+      }
+    ]
+  },
+  "list-settings.tap": {
+    "summary": [
+      "# tests 51",
+      "# pass 50",
+      "# fail 1",
+      "# skipped 0",
+      "# duration_ms 6935.353654"
+    ],
+    "failures": [
+      {
+        "test": "12 - compact rule cards keep addresses on one line with complete hover text and unchanged copying",
+        "where": "location: 'client/src/components/ListSettings.test.tsx:1:9391'"
+      }
+    ]
+  },
+  "user-selection.tap": {
+    "summary": [
+      "# tests 10",
+      "# pass 9",
+      "# fail 1",
+      "# skipped 0",
+      "# duration_ms 3149.808929"
+    ],
+    "failures": [
+      {
+        "test": "3 - rules open in the current user's scope instead of restoring a stored owner filter",
+        "where": "location: 'client/src/components/UserSelect.test.tsx:1:1410'"
+      }
+    ]
+  },
+  "server.tap": {
+    "summary": [
+      "# tests 860",
+      "# pass 850",
+      "# fail 10",
+      "# skipped 0",
+      "# duration_ms 128343.195525"
+    ],
+    "failures": [
+      {
+        "test": "395 - real panel startup with PostgreSQL down still serves Web diagnostics and survives Agent requests",
+        "where": "location: 'server/databaseHealth.test.ts:32:719'"
+      },
+      {
+        "test": "423 - dual-stack group API, health filtering, empty AAAA cleanup and retries work against a real database",
+        "where": "location: 'server/forwardGroupFailover.test.ts:1:3806'"
+      },
+      {
+        "test": "424 - forward group switches after its configured heartbeat failure window",
+        "where": "location: 'server/forwardGroupFailover.test.ts:110:68'"
+      },
+      {
+        "test": "425 - entry group health windows suppress transient DDNS flaps",
+        "where": "location: 'server/forwardGroupFailover.test.ts:764:129'"
+      },
+      {
+        "test": "426 - failover groups return to the highest-priority recovered member after multiple failures",
+        "where": "location: 'server/forwardGroupFailover.test.ts:888:140'"
+      },
+      {
+        "test": "444 - failover template mutations preserve unrelated children and bounded pending health",
+        "where": "location: 'server/forwardGroupIncrementalSync.test.ts:1:186'"
+      },
+      {
+        "test": "721 - administrator rule operations use the selected owner without bypassing user limits",
+        "where": "location: 'server/ruleOperationOwner.test.ts:1:186'"
+      },
+      {
+        "test": "725 - direct-host create, port lookup, enable, and update paths enforce subscription port ranges",
+        "where": "location: 'server/rulesPortAvailability.test.ts:149:331'"
+      },
+      {
+        "test": "745 - an active panel migration keeps setup open after administrator rows arrive",
+        "where": "location: 'server/setupFlow.test.ts:256:8'"
+      },
+      {
+        "test": "854 - builds an accelerated installer command with a persistent script argument",
+        "where": "location: 'shared/githubAccelerator.test.ts:1:1754'"
+      }
+    ]
+  },
+  "rule-batch.tap": {
+    "summary": [
+      "# tests 25",
+      "# pass 24",
+      "# fail 1",
+      "# skipped 0",
+      "# duration_ms 12250.884639"
+    ],
+    "failures": [
+      {
+        "test": "24 - administrator rule operations use the selected owner without bypassing user limits",
+        "where": "location: 'server/ruleOperationOwner.test.ts:1:186'"
+      }
+    ]
+  },
+  "r2.tap": {
+    "summary": [
+      "# tests 31",
+      "# pass 29",
+      "# fail 2",
+      "# skipped 0",
+      "# duration_ms 20411.510412"
+    ],
+    "failures": [
+      {
+        "test": "19 - IPv4-only group API rejects BOTH, filters unhealthy members and retries A records against a real database",
+        "where": "location: 'server/forwardGroupFailover.test.ts:1:3806'"
+      },
+      {
+        "test": "20 - forward group switches after its configured heartbeat failure window",
+        "where": "location: 'server/forwardGroupFailover.test.ts:115:68'"
+      }
+    ]
+  },
+  "r1.tap": {
+    "summary": [
+      "# tests 75",
+      "# pass 71",
+      "# fail 4",
+      "# skipped 0",
+      "# duration_ms 61747.514734"
+    ],
+    "failures": [
+      {
+        "test": "36 - real panel startup with PostgreSQL down still serves Web diagnostics and survives Agent requests",
+        "where": "location: 'server/databaseHealth.test.ts:32:719'"
+      },
+      {
+        "test": "41 - dual-stack group API, health filtering, empty AAAA cleanup and retries work against a real database",
+        "where": "location: 'server/forwardGroupFailover.test.ts:1:3806'"
+      },
+      {
+        "test": "42 - forward group switches after its configured heartbeat failure window",
+        "where": "location: 'server/forwardGroupFailover.test.ts:110:68'"
+      },
+      {
+        "test": "70 - an active panel migration keeps setup open after administrator rows arrive",
+        "where": "location: 'server/setupFlow.test.ts:256:8'"
+      }
+    ]
+  },
+  "selftest-dispatch.tap": {
+    "summary": [
+      "# tests 60",
+      "# pass 58",
+      "# fail 2",
+      "# skipped 0",
+      "# duration_ms 72921.597882"
+    ],
+    "failures": [
+      {
+        "test": "31 - saving members cannot resurrect removed or changed-IP DDNS addresses, and healthy reports restore selection",
+        "where": "location: 'server/forwardGroupMemberRegression.test.ts:15:3'"
+      },
+      {
+        "test": "34 - a DDNS request in flight cannot commit a member removed while the provider was responding",
+        "where": "location: 'server/forwardGroupMemberRegression.test.ts:180:5'"
+      }
+    ]
+  },
+  "r4.tap": {
+    "summary": [
+      "# tests 13",
+      "# pass 12",
+      "# fail 1",
+      "# skipped 0",
+      "# duration_ms 7148.968719"
+    ],
+    "failures": [
+      {
+        "test": "11 - administrator rule operations use the selected owner without bypassing user limits",
+        "where": "location: 'server/ruleOperationOwner.test.ts:1:186'"
+      }
+    ]
+  },
+  "ai.tap": {
+    "summary": [
+      "# tests 28",
+      "# pass 27",
+      "# fail 1",
+      "# skipped 0",
+      "# duration_ms 30432.620121"
+    ],
+    "failures": [
+      {
+        "test": "28 - real bot workflow survives process restarts, expired approvals, duplicate clicks and partial execution",
+        "where": "location: 'server/ai/workflow.test.ts:1:218'"
+      }
+    ]
+  },
+  "china-health.tap": {
+    "summary": [
+      "# tests 25",
+      "# pass 24",
+      "# fail 1",
+      "# skipped 0",
+      "# duration_ms 9819.801807"
+    ],
+    "failures": [
+      {
+        "test": "24 - observed IP changes recover across restarts and refresh every linked entry/exit without touching unrelated rules",
+        "where": "location: 'server/hostProbeHealth.test.ts:1:10325'"
+      }
+    ]
+  }
+}

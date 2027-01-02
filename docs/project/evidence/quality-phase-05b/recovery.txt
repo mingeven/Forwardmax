@@ -1,0 +1,1 @@
+PASS: Independent restore directory, SQLite rows, corrupted inventory, unsafe paths and links.

@@ -1,0 +1,50 @@
+/workspace/scratch/fm5b/old/SHA256SUMS: OK
+forwardx-fxp-linux-amd64: OK
+fxp sparse 0
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+KeyError: 'udp'
+fxp sparse 0
+{'rx': 2625000, 'tx': 2625000, 'packetsIn': 2100, 'packetsOut': 2100}
+fxp sparse 0
+{'rx': 2625000, 'tx': 2625000, 'packetsIn': 2100, 'packetsOut': 2100}
+fxp sparse 0
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+KeyError: 'udp'
+fxp sparse 0
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+KeyError: 'udp'
+fxp sparse 0
+{'rx': 2625000, 'tx': 2625000, 'packetsIn': 2100, 'packetsOut': 2100}
+fxp sparse 0
+{'rx': 2625000, 'tx': 2625000, 'packetsIn': 2100, 'packetsOut': 2100}
+fxp sparse 0
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+KeyError: 'udp'
+fxp sparse 0
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+KeyError: 'udp'
+fxp sparse 0
+{'rx': 2625000, 'tx': 2625000, 'packetsIn': 2100, 'packetsOut': 2100}
+fxp sparse 0
+{'rx': 2625000, 'tx': 2625000, 'packetsIn': 2100, 'packetsOut': 2100}
+fxp sparse 0
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+KeyError: 'udp'
+fxp sparse 0
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+KeyError: 'udp'
+fxp sparse 0
+{'rx': 2625000, 'tx': 2625000, 'packetsIn': 2100, 'packetsOut': 2100}
+fxp sparse 0
+{'rx': 2625000, 'tx': 2625000, 'packetsIn': 2100, 'packetsOut': 2100}
+fxp sparse 0
+Traceback (most recent call last):
+  File "<stdin>", line 3, in <module>
+KeyError: 'udp'

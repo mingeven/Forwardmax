@@ -1,0 +1,54 @@
+{
+  "reserved": "v2.3.334-quality-rc.cca5ee7e",
+  "source": "cca5ee7ece43b668d15e82d44cc5749407c133af",
+  "registryDigest": null,
+  "release": false,
+  "base": {
+    "panel_version": "2.3.331",
+    "agent_version": "2.2.232",
+    "source_sha": "23cc533979b34e03520d973e27650e8aa6a51acd",
+    "image": "ghcr.io/mingeven/forwardmax@sha256:68fa36b2c3f17ff8b281d708b2f8cc75c4e94f5bbb1d43f509d09e10960b957f",
+    "ci": "https://github.com/mingeven/Forwardmax/actions/runs/47976942283",
+    "channel": "test"
+  },
+  "versions": {
+    "panel": "2.3.334",
+    "agent": "2.2.234",
+    "fxp": "2.2.127",
+    "gost": "3.2.6-forwardx.2"
+  },
+  "archives": {
+    "amd64": {
+      "dockerConfig": "sha256:ea685e5f5ac7014b0cb9d7677529955c6e49a37a030e946917ce401f6820c117",
+      "archiveSHA256": "f7f11ce672f6edd03693e2bc0d0811990c430f256282f98a3f0ddf056ca5221e",
+      "actionsZip": {
+        "digest": "sha256:2611c068381a197b597e05ad0e7f62837bf6ffa7cf1ddd61b7e4051919caa096",
+        "expires_at": "2027-04-01T14:17:26Z",
+        "id": 18406865026,
+        "name": "candidate-ubuntu-24.04-cca5ee7ece43b668d15e82d44cc5749407c133af",
+        "size_in_bytes": 378394435
+      },
+      "run": 53150604120
+    },
+    "arm64": {
+      "dockerConfig": "sha256:631e38c01a3f4aaaa5356e99cd9d1a16bd457612a3a474eeb0c9dd1033c902dc",
+      "archiveSHA256": "163920ca2966ba573e8fe31f6aec570f7ca4f88f1d1262034c20963d113aa33d",
+      "actionsZip": {
+        "digest": "sha256:5a57bc1a0f05e91dd8034d4f1f24fe921577b80ce0db906894288a9c744fa4c8",
+        "expires_at": "2027-04-01T14:17:26Z",
+        "id": 18406047214,
+        "name": "candidate-ubuntu-24.04-arm-cca5ee7ece43b668d15e82d44cc5749407c133af",
+        "size_in_bytes": 373631910
+      },
+      "run": 53150604120
+    }
+  },
+  "components": {
+    "forwardx-agent-linux-amd64": "20958698b576c56b24e233a26cb4f54551bebd625af1bdd3ef0a6a6b49d66928",
+    "forwardx-agent-linux-arm64": "2a04e6db65a46a47c7d4657623bd78ffb62476a02c08fbd6d649219998a1bb1f",
+    "forwardx-fxp-linux-amd64": "c4f6b12fdeb0f56982f0fe9420a788219f35c7ac1c617b62555f0ab77097f5cf",
+    "forwardx-fxp-linux-arm64": "838ea6fea8598ff7ae52e0d9b5e75ca478f8542fe58eea074c03a860bc9c9d18",
+    "forwardx-runtime-linux-amd64": "232a3bd87722085d213f716358ead57ae08e64b903e35b7b520d2f4402547b41",
+    "forwardx-runtime-linux-arm64": "5f05bddfc49de6d3d3236029485bdae4e1d9dd5099893071a1ff0fa141890e62"
+  }
+}

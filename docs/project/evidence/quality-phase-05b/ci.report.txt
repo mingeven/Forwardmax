@@ -1,0 +1,46 @@
+pnpm check:versions 0
+pnpm test:release-notes 0 # pass 5 # fail 0 # skipped 0
+pnpm test:ui 0 # pass 132 # fail 0 # skipped 0
+pnpm test:developer-announcements 0 # pass 17 # fail 0 # skipped 0
+pnpm test:globe-ui 0 # pass 68 # fail 0 # skipped 0
+pnpm test:list-settings 1 # pass 50 # fail 1 # skipped 0
+pnpm test:resource-traffic 0 # pass 9 # fail 0 # skipped 0
+pnpm test:network-speed 0 # pass 16 # fail 0 # skipped 0
+pnpm test:security-boundaries 0 # pass 42 # fail 0 # skipped 0
+pnpm test:login-ui 0 # pass 20 # fail 0 # skipped 0
+pnpm test:startup 0 # pass 31 # fail 0 # skipped 0
+pnpm test:support 0 # pass 30 # fail 0 # skipped 0
+pnpm test:affiliates 0 # pass 31 # fail 0 # skipped 0
+pnpm test:avatars 0 # pass 7 # fail 0 # skipped 0
+pnpm test:latency-history 0 # pass 37 # fail 0 # skipped 0
+pnpm test:agent-proxy 1 # pass 90 # fail 1 # skipped 0
+pnpm test:deployment-docs 0 # pass 2 # fail 0 # skipped 0 # pass 4 # fail 0 # skipped 0
+pnpm test:ios 0 # pass 7 # fail 0 # skipped 1 # pass 5 # fail 0 # skipped 0
+pnpm test:i18n 0 # pass 20 # fail 0 # skipped 0
+pnpm test:google-auth 0 # pass 7 # fail 0 # skipped 0
+pnpm test:port-access-limits 0 # pass 11 # fail 0 # skipped 0
+pnpm test:rule-groups 0 # pass 23 # fail 0 # skipped 0
+pnpm test:rule-batch 1 # pass 24 # fail 1 # skipped 0
+pnpm test:rule-tasks 0 # pass 10 # fail 0 # skipped 0
+pnpm test:ai-models 0 # pass 7 # fail 0 # skipped 0
+pnpm test:plan-display 0 # pass 28 # fail 0 # skipped 0
+pnpm test:host-deletion 0 # pass 8 # fail 0 # skipped 0
+pnpm test:host-notifications 0 # pass 19 # fail 0 # skipped 0
+pnpm test:user-selection 1 # pass 9 # fail 1 # skipped 0
+pnpm test:operations 0 # pass 56 # fail 0 # skipped 0
+pnpm test:payments 0 # pass 40 # fail 0 # skipped 0
+pnpm test:product-stock 0 # pass 34 # fail 0 # skipped 0
+pnpm test:performance 0 # pass 49 # fail 0 # skipped 0
+pnpm test:memory 0 # pass 7 # fail 0 # skipped 0
+pnpm test:database-network 0 # pass 21 # fail 0 # skipped 0
+pnpm test:plugin-bbr 0 # pass 24 # fail 0 # skipped 0
+pnpm exec tsc --noEmit 0
+pnpm build 0
+node --import tsx --test server/agentCrypto.test.ts 0 # pass 9 # fail 0 # skipped 0
+node --import tsx --test server/tunnelProbeReporting.test.ts 0 # pass 1 # fail 0 # skipped 0
+pnpm test:server 1 # pass 17 # fail 0 # skipped 0 # pass 89 # fail 0 # skipped 0 # pass 852 # fail 8 # skipped 0
+pnpm test:ai 1 # pass 27 # fail 1 # skipped 0
+pnpm test:selftest-dispatch 1 # pass 58 # fail 2 # skipped 0
+pnpm test:agent-connectivity 0 # pass 25 # fail 0 # skipped 1
+pnpm test:china-health 1 # pass 24 # fail 1 # skipped 0
+pnpm docs:build 1

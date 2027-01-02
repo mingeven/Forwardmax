@@ -1,0 +1,92 @@
+{
+  "id": 164593189971,
+  "run_id": 53152029041,
+  "head_sha": "4abbb162d9dcfb7fef796d1561206c7b194523eb",
+  "name": "window (175)",
+  "conclusion": "success",
+  "started_at": "2027-01-01T14:30:00Z",
+  "completed_at": "2027-01-01T14:34:46Z",
+  "html_url": "https://github.com/mingeven/Forwardmax/actions/runs/53152029041/job/164593189971",
+  "steps": [
+    [
+      "Set up job",
+      "success"
+    ],
+    [
+      "Run actions/checkout@v4",
+      "success"
+    ],
+    [
+      "Run actions/setup-go@v5",
+      "success"
+    ],
+    [
+      "Run pnpm/action-setup@v4",
+      "success"
+    ],
+    [
+      "Run actions/setup-node@v4",
+      "success"
+    ],
+    [
+      "Build instrumented test image",
+      "success"
+    ],
+    [
+      "Two entries, two exits, 120 dual-protocol rules, persistent mixed connections",
+      "success"
+    ],
+    [
+      "Run test ! -f \"$RUNNER_TEMP/chunks\" || sed -n '1,9p' \"$RUNNER_TEMP/chunks\"",
+      "success"
+    ],
+    [
+      "Run test ! -f \"$RUNNER_TEMP/chunks\" || sed -n '10,18p' \"$RUNNER_TEMP/chunks\"",
+      "success"
+    ],
+    [
+      "Run test ! -f \"$RUNNER_TEMP/chunks\" || sed -n '19,27p' \"$RUNNER_TEMP/chunks\"",
+      "success"
+    ],
+    [
+      "Run test ! -f \"$RUNNER_TEMP/chunks\" || sed -n '28,36p' \"$RUNNER_TEMP/chunks\"",
+      "success"
+    ],
+    [
+      "Run test ! -f \"$RUNNER_TEMP/chunks\" || sed -n '37,45p' \"$RUNNER_TEMP/chunks\"",
+      "success"
+    ],
+    [
+      "Run actions/upload-artifact@v4",
+      "success"
+    ],
+    [
+      "Post Run actions/setup-node@v4",
+      "success"
+    ],
+    [
+      "Post Run pnpm/action-setup@v4",
+      "success"
+    ],
+    [
+      "Post Run actions/setup-go@v5",
+      "success"
+    ],
+    [
+      "Post Run actions/checkout@v4",
+      "success"
+    ],
+    [
+      "Complete job",
+      "success"
+    ]
+  ],
+  "errors": [],
+  "images": [
+    "337f511008cbea6fc52e8553d6b1b0bc4bbb6205299202c287f50944245fa287  forwardx-fxp-linux-amd64",
+    "6d8117737eee678900345d36cdadb1ecd3bcebc70c37d3b678040a8724bdc8e5  forwardx-agent-linux-amd64",
+    "058feee816ca8245b034b061d568ca6a417bbf19eeb91ad198ce9c80402c4dbc  index.js",
+    "232a3bd87722085d213f716358ead57ae08e64b903e35b7b520d2f4402547b41  /app/dist/agent/forwardx-runtime-linux-amd64"
+  ],
+  "jsonl.gz": "b59224816f8a44d3888919bd3607581831250f01527624211ae919b99c0e71a5"
+}

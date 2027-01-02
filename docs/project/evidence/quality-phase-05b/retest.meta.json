@@ -1,0 +1,67 @@
+{
+  "id": 164838819229,
+  "run_id": 53229454787,
+  "head_sha": "aa3318b6875ad84d8fe82372ad3163c8ddc71491",
+  "name": "fixtures",
+  "conclusion": "success",
+  "started_at": "2027-01-02T01:27:26Z",
+  "completed_at": "2027-01-02T01:29:56Z",
+  "html_url": "https://github.com/mingeven/Forwardmax/actions/runs/53229454787/job/164838819229",
+  "steps": [
+    [
+      "Set up job",
+      "success"
+    ],
+    [
+      "Run actions/checkout@v4",
+      "success"
+    ],
+    [
+      "Run pnpm/action-setup@v4",
+      "success"
+    ],
+    [
+      "Run actions/setup-node@v4",
+      "success"
+    ],
+    [
+      "Run pnpm install --frozen-lockfile",
+      "success"
+    ],
+    [
+      "Run pnpm build:client",
+      "success"
+    ],
+    [
+      "Check previously failing files with a built client",
+      "success"
+    ],
+    [
+      "Run pnpm docs:build",
+      "success"
+    ],
+    [
+      "Run pnpm exec tsc --noEmit",
+      "success"
+    ],
+    [
+      "Post Run actions/setup-node@v4",
+      "success"
+    ],
+    [
+      "Post Run pnpm/action-setup@v4",
+      "success"
+    ],
+    [
+      "Post Run actions/checkout@v4",
+      "success"
+    ],
+    [
+      "Complete job",
+      "success"
+    ]
+  ],
+  "errors": [],
+  "images": [],
+  "report.gz": "8595a4548aa15fbbf01369f42cede4070195631b27e585f16a748a3d8c843d4f"
+}

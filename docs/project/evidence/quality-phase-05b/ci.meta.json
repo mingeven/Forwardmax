@@ -1,0 +1,83 @@
+{
+  "id": 164589499877,
+  "run_id": 53150862397,
+  "head_sha": "47af4e975dd0e54db19b487aa25b7f538eb5ada2",
+  "name": "verify",
+  "conclusion": "failure",
+  "started_at": "2027-01-01T14:19:45Z",
+  "completed_at": "2027-01-01T14:29:31Z",
+  "html_url": "https://github.com/mingeven/Forwardmax/actions/runs/53150862397/job/164589499877",
+  "steps": [
+    [
+      "Set up job",
+      "success"
+    ],
+    [
+      "Checkout",
+      "success"
+    ],
+    [
+      "Setup pnpm",
+      "success"
+    ],
+    [
+      "Setup Node",
+      "success"
+    ],
+    [
+      "Setup Go",
+      "success"
+    ],
+    [
+      "Install dependencies",
+      "success"
+    ],
+    [
+      "Verify panel",
+      "failure"
+    ],
+    [
+      "Verify Agent and FXP",
+      "success"
+    ],
+    [
+      "Verify connection and IP limits in isolated Linux network namespaces",
+      "success"
+    ],
+    [
+      "Post Setup Go",
+      "skipped"
+    ],
+    [
+      "Post Setup Node",
+      "skipped"
+    ],
+    [
+      "Post Setup pnpm",
+      "success"
+    ],
+    [
+      "Post Checkout",
+      "success"
+    ],
+    [
+      "Complete job",
+      "success"
+    ]
+  ],
+  "errors": [
+    "not ok 423 - dual-stack group API, health filtering, empty AAAA cleanup and retries work against a real database",
+    "# [DatabaseHealth] unavailable type=postgresql code=INITIALIZATION_FAILED; \u6570\u636e\u5e93\u521d\u59cb\u5316\u5931\u8d25",
+    "        onError: (err) => toast.error(err.message || translateText(\"\u521b\u5efa\u5931\u8d25\")),",
+    "      const { data: forwardGroups, isFetched: forwardGroupsFetched, isError: forwardGroupsError } = trpc.forwardGroups.options.useQuery(undefined, {",
+    "not ok 3 - rules open in the current user's scope instead of restoring a stored owner filter",
+    "      code: 'PRECONDITION_FAILED'",
+    "    TRPCError: \u5165\u53e3 entry \u9700\u8981 Agent 2.2.232 \u624d\u80fd\u4e0b\u53d1\u53d7\u7ba1\u5185\u6838\u8f6c\u53d1\u3002",
+    "not ok 24 - administrator rule operations use the selected owner without bypassing user limits",
+    "not ok 51 - both installer parsers validate Mimic choices, honor CLI precedence and export to children",
+    "not ok 12 - compact rule cards keep addresses on one line with complete hover text and unchanged copying"
+  ],
+  "images": [],
+  "report.txt": "207e0908706841c922db9003e713cfdc4c2b13c22e66adbf83bf533add23f39a",
+  "uncompressedOriginalSHA256": "da6fd58ed6073dd5e9180dd11e3ad29ea9d13f32719e14fd3260cb3e9b48c1fb"
+}

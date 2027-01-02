@@ -1,0 +1,43 @@
+{
+  "id": 164590322776,
+  "run_id": 53151128146,
+  "head_sha": "fbbcf10cad44e953ee4e21e4c70247a18e5aab7e",
+  "name": "mix",
+  "conclusion": "success",
+  "started_at": "2027-01-01T14:22:00Z",
+  "completed_at": "2027-01-01T14:26:01Z",
+  "html_url": "https://github.com/mingeven/Forwardmax/actions/runs/53151128146/job/164590322776",
+  "steps": [
+    [
+      "Set up job",
+      "success"
+    ],
+    [
+      "Run actions/checkout@v4",
+      "success"
+    ],
+    [
+      "Verify the exact offline bundle before loading it",
+      "success"
+    ],
+    [
+      "Retain an upgraded node TCP stream while reconnecting the older node",
+      "success"
+    ],
+    [
+      "Run if [ -s \"$RUNNER_TEMP/records\" ]; then",
+      "success"
+    ],
+    [
+      "Post Run actions/checkout@v4",
+      "success"
+    ],
+    [
+      "Complete job",
+      "success"
+    ]
+  ],
+  "errors": [],
+  "images": [],
+  "mixed.txt": "9fae71b50e22420d036a1568e5df492b1612a5f87017557442f2c701cd55822d"
+}
