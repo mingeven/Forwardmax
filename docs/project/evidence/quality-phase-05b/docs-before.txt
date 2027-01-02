@@ -1,0 +1,1 @@
+[vite:vue] [plugin vite:vue] docs/project/OFFLINE_RECOVERY.md (52:89): Error parsing JavaScript expression: Unexpected token (1:1)

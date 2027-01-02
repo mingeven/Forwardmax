@@ -1,6 +1,9 @@
 import { defineConfig } from "vitepress";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+const repo = fileURLToPath(new URL("../../", import.meta.url));
+const revision = process.env.GITHUB_SHA || "test/quality-phase-05b";
 
 const base = process.env.VITEPRESS_BASE || "/";
 const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
@@ -12,6 +15,29 @@ export default defineConfig({
   description: "ForwardX 转发管理面板用户教程",
   cleanUrls: true,
   lastUpdated: true,
+  // Evidence and source files are in Git, not pages emitted by VitePress.
+  // Keep real missing links visible to the built-in checker.
+  markdown: {
+    config(md) {
+      const render = md.renderer.rules.link_open!;
+      md.renderer.rules.link_open = (tokens, i, options, env, self) => {
+        const href = tokens[i].attrGet("href") ?? "";
+        if (env.relativePath?.startsWith("project/") && href && !/^(?:[a-z]+:|[\/#])/i.test(href)) {
+          const [path, anchor] = href.split("#");
+          const file = resolve(dirname(env.path), path);
+          const name = relative(repo, file).replaceAll("\\", "/");
+          if (/^(docs\/project\/evidence\/|scripts\/|forwardx-fxp\/|LICENSE$|THIRD_PARTY_NOTICES\.md$)/.test(name)
+              && (!name.endsWith(".md") || !name.startsWith("docs/"))) {
+            const info = statSync(file, {throwIfNoEntry:false});
+            if (info) {
+              tokens[i].attrSet("href", `https://github.com/mingeven/Forwardmax/${info.isDirectory()?"tree":"blob"}/${revision}/${name}${anchor?"#"+anchor:""}`);
+            }
+          }
+        }
+        return render(tokens,i,options,env,self);
+      };
+    },
+  },
   buildEnd(siteConfig) {
     writeFileSync(join(siteConfig.outDir, "build-info.json"), JSON.stringify({
       version,
