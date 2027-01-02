@@ -30,7 +30,8 @@ jobs:
             server/{ruleOperationOwner,rulesPortAvailability,managementProxy,forwardGroupIncrementalSync,forwardGroupMemberRegression,forwardGroupFailover,databaseHealth,setupFlow,hostProbeHealth}.test.ts \
             server/ai/workflow.test.ts > "$RUNNER_TEMP/tap" 2>&1 || code=$?
           grep -E '^(not ok|ok [0-9]|# (pass|tests|fail|skipped) )' "$RUNNER_TEMP/tap" > "$RUNNER_TEMP/report"
-          echo "::notice title=report::$(sha256sum "$RUNNER_TEMP/report" | cut -d' ' -f1) $(gzip -nc "$RUNNER_TEMP/report"|base64 -w0)"
+          echo "::notice title=digest::$(gzip -nc "$RUNNER_TEMP/report" | sha256sum | cut -d' ' -f1)"
+          gzip -nc "$RUNNER_TEMP/report" | base64 -w0 | fold -w 3600 | awk '{print "::notice title=piece."NR"::"$0}'
           exit "$code"
       - if: always()
         run: pnpm docs:build
