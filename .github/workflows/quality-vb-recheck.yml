@@ -1,0 +1,38 @@
+name: Quality VB affected fixture recheck
+on:
+  push:
+    branches: [test/quality-phase-05b]
+    paths: ['.github/workflows/quality-vb-recheck.yml']
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:client
+      - name: Check previously failing files with a built client
+        run: |
+          code=0
+          node --import tsx --test --test-concurrency=3 \
+            client/src/components/{ListSettings,UserSelect}.test.tsx shared/githubAccelerator.test.ts \
+            server/{ruleOperationOwner,rulesPortAvailability,managementProxy,forwardGroupIncrementalSync,forwardGroupMemberRegression,forwardGroupFailover,databaseHealth,setupFlow,hostProbeHealth}.test.ts \
+            server/ai/workflow.test.ts > "$RUNNER_TEMP/tap" 2>&1 || code=$?
+          grep -E '^(not ok|ok [0-9]|# (pass|tests|fail|skipped) )' "$RUNNER_TEMP/tap" > "$RUNNER_TEMP/report"
+          echo "::notice title=report::$(sha256sum "$RUNNER_TEMP/report" | cut -d' ' -f1) $(gzip -nc "$RUNNER_TEMP/report"|base64 -w0)"
+          exit "$code"
+      - if: always()
+        run: pnpm docs:build
+      - if: always()
+        run: pnpm exec tsc --noEmit
