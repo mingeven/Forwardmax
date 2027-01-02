@@ -78,7 +78,7 @@ function runIsolatedScript(directory: string, databasePath: string, name: string
   assert.equal(result.status, 0, result.error?.stack || result.stderr || result.stdout);
 }
 
-test("dual-stack group API, health filtering, empty AAAA cleanup and retries work against a real database", () => {
+test("IPv4-only group API rejects BOTH, filters unhealthy members and retries A records against a real database", () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "forwardx-group-dual-ddns-"));
   try {
     runIsolatedScript(directory, path.join(directory, "dual.db"), "dual-ddns", String.raw`
@@ -90,7 +90,7 @@ test("dual-stack group API, health filtering, empty AAAA cleanup and retries wor
       const runtime = await load("server/dbRuntime.ts");
       const schema = await load("server/dbSchema.ts");
       const requests = [];
-      let failAAAA = false;
+      let failA = false;
       const webhook = http.createServer((req, res) => {
         let data = "";
         req.setEncoding("utf8");
@@ -98,8 +98,8 @@ test("dual-stack group API, health filtering, empty AAAA cleanup and retries wor
         req.on("end", () => {
           const record = JSON.parse(data);
           requests.push(record);
-          if (failAAAA && record.recordType === "AAAA") {
-            failAAAA = false;
+          if (failA && record.recordType === "A") {
+            failA = false;
             res.writeHead(503); res.end("provider unavailable");
           } else { res.writeHead(204); res.end(); }
         });
@@ -128,31 +128,31 @@ test("dual-stack group API, health filtering, empty AAAA cleanup and retries wor
             [id, "host-" + id, ipv4 || ipv6, ipv4, ipv6, 1, 1, now]);
         }
         const memberInput = ids => ids.map((hostId, priority) => ({ memberType: "host", hostId, priority, isEnabled: true }));
+        await assert.rejects(caller.create({ name: "dual-entry", groupMode: "entry", groupType: "host",
+          domain: "entry.test", recordType: "BOTH", members: memberInput([1, 2, 3]) }), /仅支持 IPv4 A/);
+        assert.equal(requests.length, 0);
+        await assert.rejects(caller.create({name:"ipv6-member", groupMode:"entry", groupType:"host",
+          domain:"entry.test", recordType:"A", ddnsAutoResolveEnabled:true, members:memberInput([1,2,3])}), /IPv4.*host-3/);
         const { id: entryId } = await caller.create({ name: "dual-entry", groupMode: "entry", groupType: "host",
-          domain: "entry.test", recordType: "BOTH", members: memberInput([1, 2, 3]) });
-        assert.equal((await groups.getForwardGroupById(entryId)).recordType, "BOTH");
+          domain: "entry.test", recordType: "A", ddnsAutoResolveEnabled: true, members: memberInput([1, 2]) });
+        assert.equal((await groups.getForwardGroupById(entryId)).recordType, "A");
         await runtime.executeRaw('UPDATE "forward_group_members" SET "healthStatus" = ?, "lastCheckedAt" = ?, "healthySince" = ? WHERE "groupId" = ?', ["healthy", now, now - 180, entryId]);
-        const records = domain => requests.filter(record => record.domain === domain).slice(-2).map(record => [record.recordType, record.values]);
+        const records = domain => requests.filter(record => record.domain === domain).slice(-1).map(record => [record.recordType, record.values]);
         const state = async id => (await runtime.queryRaw('SELECT * FROM "forward_groups" WHERE "id" = ?', [id]))[0];
         await groups.runForwardGroupFailover(entryId);
-        assert.deepEqual(records("entry.test"), [["A", ["192.0.2.1", "192.0.2.2"]], ["AAAA", ["2001:db8::1", "2001:db8::3"]]]);
-        assert.match((await state(entryId)).lastMessage, /3 个入口/, "address count must not double the member count");
+        assert.deepEqual(records("entry.test"), [["A", ["192.0.2.1", "192.0.2.2"]]]);
+        assert.match((await state(entryId)).lastMessage, /2 个入口/, "address count must not double the member count");
         const unchangedCount = requests.length;
         await groups.runForwardGroupFailover(entryId);
         assert.equal(requests.length, unchangedCount, "unchanged groups must not keep rewriting DNS");
 
-        // Health exclusion removes both addresses of a dual-stack member.
+        // Health exclusion removes the A record of a dual-stack member.
         await runtime.executeRaw('UPDATE "forward_group_members" SET "healthStatus" = ?, "failureSince" = ?, "lastCheckedAt" = ? WHERE "groupId" = ? AND "hostId" = 1', ["unhealthy", now - 180, now, entryId]);
         await groups.runForwardGroupFailover(entryId);
-        assert.deepEqual(records("entry.test"), [["A", ["192.0.2.2"]], ["AAAA", ["2001:db8::3"]]]);
-        // Removing the last IPv6 member clears its old record, not the IPv4 RRset.
-        await runtime.executeRaw('UPDATE "forward_group_members" SET "isEnabled" = 0 WHERE "groupId" = ? AND "hostId" = 3', [entryId]);
-        await groups.runForwardGroupFailover(entryId);
-        assert.deepEqual(records("entry.test"), [["A", ["192.0.2.2"]], ["AAAA", []]]);
-        assert.equal(requests.at(-1).action, "delete");
-        // Recovery, partial failure, and scheduled retry converge both RRsets.
+        assert.deepEqual(records("entry.test"), [["A", ["192.0.2.2"]]]);
+        // Recovery, failure and scheduled retry converge the A RRset.
         await runtime.executeRaw('UPDATE "forward_group_members" SET "healthStatus" = ?, "failureSince" = NULL, "healthySince" = ?, "lastCheckedAt" = ? WHERE "groupId" = ? AND "hostId" = 1', ["healthy", now - 180, now, entryId]);
-        failAAAA = true;
+        failA = true;
         await assert.rejects(groups.runForwardGroupFailover(entryId), /provider unavailable/);
         assert.equal((await state(entryId)).lastStatus, "error");
         assert.equal((await state(entryId)).lastDdnsValue, "192.0.2.2", "partial sync must not commit complete state");
@@ -160,32 +160,34 @@ test("dual-stack group API, health filtering, empty AAAA cleanup and retries wor
         const deadline = Date.now() + 5000;
         while ((await state(entryId)).lastStatus !== "healthy" && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
         assert.equal((await state(entryId)).lastStatus, "healthy");
-        assert.deepEqual(records("entry.test"), [["A", ["192.0.2.1", "192.0.2.2"]], ["AAAA", ["2001:db8::1"]]]);
+        assert.deepEqual(records("entry.test"), [["A", ["192.0.2.1", "192.0.2.2"]]]);
 
         const { id: failoverId } = await caller.create({ name: "dual-failover", groupMode: "failover", groupType: "host",
-          domain: "failover.test", recordType: "BOTH", failoverSeconds: 10, members: memberInput([1, 2]) });
-        assert.deepEqual(records("failover.test"), [["A", ["192.0.2.1"]], ["AAAA", ["2001:db8::1"]]]);
+          domain: "failover.test", recordType: "A", ddnsAutoResolveEnabled: true, failoverSeconds: 10, members: memberInput([1, 2]) });
+        assert.deepEqual(records("failover.test"), [["A", ["192.0.2.1"]]]);
         // Switching to a v4-only standby must not retain the old primary's AAAA.
         await runtime.executeRaw('UPDATE "hosts" SET "isOnline" = 0, "lastHeartbeat" = ? WHERE "id" = 1', [now - 180]);
         await groups.runForwardGroupFailover(failoverId);
-        assert.deepEqual(records("failover.test"), [["A", ["192.0.2.2"]], ["AAAA", []]]);
+        assert.deepEqual(records("failover.test"), [["A", ["192.0.2.2"]]]);
         assert.equal((await state(failoverId)).lastDdnsValue, "192.0.2.2");
-        // Fallback preserves both families when all members become unhealthy.
+        // Fallback preserves the last eligible A record when all members become unhealthy.
         await runtime.executeRaw('UPDATE "hosts" SET "isOnline" = 1, "lastHeartbeat" = ? WHERE "id" = 1', [now]);
         await groups.runForwardGroupFailover(failoverId, { forcePriority: true });
         await runtime.executeRaw('UPDATE "hosts" SET "isOnline" = 0, "lastHeartbeat" = ?', [now - 180]);
         await groups.runForwardGroupFailover(failoverId, { forceSync: true });
-        assert.deepEqual(records("failover.test"), [["A", ["192.0.2.1"]], ["AAAA", ["2001:db8::1"]]]);
+        assert.deepEqual(records("failover.test"), [["A", ["192.0.2.1"]]]);
         assert.equal((await state(failoverId)).lastStatus, "down");
-        // Quota-blocked fallback must retain both addresses of an allowed
-        // member, then delete both families when every member is excluded.
+        // Quota-blocked fallback must retain IPv4 addresses of an allowed
+        // member, then delete the A record when every member is excluded.
         await runtime.executeRaw('UPDATE "forward_group_members" SET "healthStatus" = ?, "failureSince" = ?, "healthySince" = NULL WHERE "groupId" = ?', ["unhealthy", now - 180, entryId]);
         await runtime.executeRaw('UPDATE "hosts" SET "trafficLimit" = 100, "trafficFailoverEnabled" = 1, "trafficFailoverExcluded" = 1 WHERE "id" = 2');
         await groups.runForwardGroupFailover(entryId, { forceSync: true });
-        assert.deepEqual(records("entry.test"), [["A", ["192.0.2.1"]], ["AAAA", ["2001:db8::1"]]]);
+        assert.deepEqual(records("entry.test"), [["A", ["192.0.2.1"]]]);
         await runtime.executeRaw('UPDATE "hosts" SET "trafficLimit" = 100, "trafficFailoverEnabled" = 1, "trafficFailoverExcluded" = 1 WHERE "id" = 1');
         await groups.runForwardGroupFailover(entryId, { forceSync: true });
-        assert.deepEqual(records("entry.test"), [["A", []], ["AAAA", []]]);
+        assert.deepEqual(records("entry.test"), [["A", []]]);
+        assert.ok(requests.every(r=>r.recordType==="A"));
+        assert.equal(requests.at(-1).action,"delete");
       } finally {
         await runtime.closeDatabase().catch(() => undefined);
         await new Promise(resolve => webhook.close(resolve));
@@ -295,8 +297,8 @@ test("forward group switches after its configured heartbeat failure window", () 
       );
       await insert(
         "forward_groups",
-        ["id", "name", "groupType", "groupMode", "domain", "recordType", "targetIp", "userId", "isEnabled", "activeMemberId", "failoverSeconds", "recoverSeconds", "autoFailback"],
-        [10, "failover", "host", "failover", "edge.example.test", "A", "0.0.0.0", 1, 1, 101, 60, 120, 1],
+        ["id", "name", "groupType", "groupMode", "domain", "recordType", "ddnsAutoResolveEnabled", "targetIp", "userId", "isEnabled", "activeMemberId", "failoverSeconds", "recoverSeconds", "autoFailback"],
+        [10, "failover", "host", "failover", "edge.example.test", "A", 1, "0.0.0.0", 1, 1, 101, 60, 120, 1],
       );
       await insert(
         "forward_group_members",
@@ -410,8 +412,8 @@ test("forward group switches after its configured heartbeat failure window", () 
 
       await insert(
         "forward_groups",
-        ["id", "name", "groupType", "groupMode", "domain", "recordType", "targetIp", "userId", "isEnabled", "activeMemberId", "lastDdnsValue", "failoverSeconds"],
-        [30, "fresh-probe", "host", "failover", "fresh.example.test", "A", "0.0.0.0", 1, 1, 301, "198.51.100.10", 60],
+        ["id", "name", "groupType", "groupMode", "domain", "recordType", "ddnsAutoResolveEnabled", "targetIp", "userId", "isEnabled", "activeMemberId", "lastDdnsValue", "failoverSeconds"],
+        [30, "fresh-probe", "host", "failover", "fresh.example.test", "A", 1, "0.0.0.0", 1, 1, 301, "198.51.100.10", 60],
       );
       for (const [id, hostId, priority] of [[301, 1, 0], [302, 2, 1]]) {
         await insert(
@@ -509,8 +511,8 @@ test("forward group switches after its configured heartbeat failure window", () 
 
       await insert(
         "forward_groups",
-        ["id", "name", "groupType", "groupMode", "domain", "recordType", "targetIp", "userId", "isEnabled", "failoverSeconds"],
-        [20, "entry", "host", "entry", "entry.example.test", "A", "0.0.0.0", 1, 1, 60],
+        ["id", "name", "groupType", "groupMode", "domain", "recordType", "ddnsAutoResolveEnabled", "targetIp", "userId", "isEnabled", "failoverSeconds"],
+        [20, "entry", "host", "entry", "entry.example.test", "A", 1, "0.0.0.0", 1, 1, 60],
       );
       await insert(
         "forward_group_members",
@@ -720,8 +722,8 @@ test("forward group switches after its configured heartbeat failure window", () 
 
       await insert(
         "forward_groups",
-        ["id", "name", "groupType", "groupMode", "domain", "recordType", "targetIp", "userId", "isEnabled", "failoverSeconds"],
-        [40, "retry", "host", "failover", "retry.example.test", "A", "0.0.0.0", 1, 1, 60],
+        ["id", "name", "groupType", "groupMode", "domain", "recordType", "ddnsAutoResolveEnabled", "targetIp", "userId", "isEnabled", "failoverSeconds"],
+        [40, "retry", "host", "failover", "retry.example.test", "A", 1, "0.0.0.0", 1, 1, 60],
       );
       await insert(
         "forward_group_members",
@@ -763,7 +765,7 @@ test("forward group switches after its configured heartbeat failure window", () 
       const cloudflareOperations = [];
       let cloudflareRecordSequence = 0;
       let delayedCloudflareValue = "";
-      globalThis.fetch = async (rawUrl, init = {}) => {
+      const cloudflareFixture = async (rawUrl, init = {}) => {
         const url = String(rawUrl);
         const method = String(init.method || "GET").toUpperCase();
         if (method === "GET") {
@@ -794,6 +796,25 @@ test("forward group switches after its configured heartbeat failure window", () 
         }
         throw new Error("unexpected Cloudflare request " + method + " " + url);
       };
+      // The real adapter uses node:https. Stub that boundary in this isolated child.
+      const https = (await import("node:https")).default;
+      const { EventEmitter } = await import("node:events");
+      const { Readable } = await import("node:stream");
+      const { syncBuiltinESMExports } = await import("node:module");
+      https.request = (url, init, receive) => {
+        assert.equal(url.origin, "https://api.cloudflare.com");
+        assert.equal(init.family, 4);
+        const req = new EventEmitter();
+        req.end = body => cloudflareFixture(url, {...init, body}).then(async result => {
+          const res = Readable.from([Buffer.from(await result.arrayBuffer())]);
+          res.statusCode = result.status;
+          receive(res);
+        }).catch(error => req.emit("error",error));
+        return req;
+      };
+      syncBuiltinESMExports();
+      await insert("forward_groups", ["id","name","groupType","groupMode","domain","recordType","ddnsAutoResolveEnabled","targetIp","userId","isEnabled"],
+        [99,"cf","host","entry","edge.cloudflare.test","A",1,"0.0.0.0",1,1]);
       await ddns.updateDdnsRecordValues({
         groupId: 99,
         domain: "edge.cloudflare.test",
@@ -918,8 +939,8 @@ test("entry group health windows suppress transient DDNS flaps", () => {
       }
       await insert(
         "forward_groups",
-        ["id", "name", "groupType", "groupMode", "domain", "recordType", "targetIp", "userId", "isEnabled", "failoverSeconds", "recoverSeconds", "chinaHealthCheckEnabled"],
-        [70, "stable-entry", "host", "entry", "stable.example.test", "A", "0.0.0.0", 1, 1, 10, 10, 1],
+        ["id", "name", "groupType", "groupMode", "domain", "recordType", "ddnsAutoResolveEnabled", "targetIp", "userId", "isEnabled", "failoverSeconds", "recoverSeconds", "chinaHealthCheckEnabled"],
+        [70, "stable-entry", "host", "entry", "stable.example.test", "A", 1, "0.0.0.0", 1, 1, 10, 10, 1],
       );
       for (const [id, hostId, priority] of [[701, 1, 0], [702, 2, 1]]) {
         await insert(
@@ -1059,8 +1080,8 @@ test("failover groups return to the highest-priority recovered member after mult
       }
       await insert(
         "forward_groups",
-        ["id", "name", "groupType", "groupMode", "domain", "recordType", "targetIp", "userId", "isEnabled", "activeMemberId", "failoverSeconds", "recoverSeconds", "autoFailback"],
-        [80, "priority-failback", "host", "failover", "priority.example.test", "A", "0.0.0.0", 1, 1, 801, 10, 10, 1],
+        ["id", "name", "groupType", "groupMode", "domain", "recordType", "ddnsAutoResolveEnabled", "targetIp", "userId", "isEnabled", "activeMemberId", "failoverSeconds", "recoverSeconds", "autoFailback"],
+        [80, "priority-failback", "host", "failover", "priority.example.test", "A", 1, "0.0.0.0", 1, 1, 801, 10, 10, 1],
       );
       for (const [memberId, hostId, priority] of [[801, 1, 0], [802, 2, 1], [803, 3, 2]]) {
         await insert("forward_group_members", ["id", "groupId", "memberType", "hostId", "priority", "isEnabled"], [memberId, 80, "host", hostId, priority, 1]);

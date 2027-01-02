@@ -42,6 +42,8 @@ test("administrator rule operations use the selected owner without bypassing use
       const admin = caller(1, "admin");
       const customer = caller(2, "user");
       const base = { hostId: 2, name: "test-rule", forwardType: "iptables", protocol: "tcp", sourcePort: 16000, targetIp: "203.0.113.20", targetPort: 8080 };
+      await assert.rejects(admin.create(base), /需要 Agent 2\.2\.232/);
+      await runtime.executeRaw('UPDATE "hosts" SET "agentVersion" = ? WHERE "id" = 2', ["2.2.232"]);
       const self = await admin.create(base);
       const explicitSelf = await admin.create({ ...base, userId: 1, sourcePort: 16001 });
       const selected = await admin.create({ ...base, userId: 2, sourcePort: 17500 });

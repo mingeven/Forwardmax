@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { APP_VERSION } from "./versions";
 
 import {
   applyGithubAccelerator,
@@ -51,6 +52,6 @@ test("panel updates require both the main accelerator and panel switch", () => {
 test("builds an accelerated installer command with a persistent script argument", () => {
   assert.equal(
     buildPanelInstallerCommand({ deployment: "docker", action: "upgrade", accelerator }),
-    "curl -fsSL 'https://mirror.example.com/https://raw.githubusercontent.com/mingeven/Forwardmax/v2.3.315/scripts/install-panel-docker.sh' | sudo bash -s -- upgrade --github-accelerator 'https://mirror.example.com'",
+    "curl -fsSL 'https://mirror.example.com/https://raw.githubusercontent.com/mingeven/Forwardmax/v" + APP_VERSION + "/scripts/install-panel-docker.sh' | sudo bash -s -- upgrade --github-accelerator 'https://mirror.example.com'",
   );
 });

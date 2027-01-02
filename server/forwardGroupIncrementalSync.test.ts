@@ -42,7 +42,7 @@ test("failover template mutations preserve unrelated children and bounded pendin
       try {
         await insert("users",{id:1,username:"admin",password:"unused",role:"admin",accountEnabled:1,canAddRules:1});
         await (await import("./server/repositories/settingsRepository.ts")).setSettings({ddnsEnabled:"true",ddnsProvider:"webhook",ddnsWebhookMethod:"POST",ddnsWebhookUrl:"http://127.0.0.1:"+webhook.address().port+"/ddns"});
-        await insert("forward_groups",{id:10,name:"failover",domain:"failover.test",groupMode:"failover",groupType:"host",forwardType:"realm",protocol:"tcp",targetIp:"0.0.0.0",userId:1,isEnabled:1,failoverSeconds:1});
+        await insert("forward_groups",{id:10,name:"failover",ddnsAutoResolveEnabled:1,domain:"failover.test",groupMode:"failover",groupType:"host",forwardType:"realm",protocol:"tcp",targetIp:"0.0.0.0",userId:1,isEnabled:1,failoverSeconds:1});
         for (let id=1;id<=6;id++) {
           await insert("hosts",{id,name:"host-"+id,ip:"198.51.100."+id,userId:1,isOnline:1,lastHeartbeat:now(),agentToken:"issue25-token-"+id,agentVersion:"2.2.214"});
           await insert("forward_group_members",{id:100+id,groupId:10,memberType:"host",hostId:id,priority:id,isEnabled:1});

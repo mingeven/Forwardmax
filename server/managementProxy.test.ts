@@ -79,7 +79,7 @@ CONFIG_DIR=/not-existing-forwardx-test LEGACY_CONFIG_DIR=/not-existing-forwardx-
 FORWARDX_AGENT_PROXY=''
 unset FORWARDX_INSTALL_MIMIC
 ${parser} install token
-[ "$FORWARDX_INSTALL_MIMIC" = ask ]
+[ "$FORWARDX_INSTALL_MIMIC" = no ]
 FORWARDX_INSTALL_MIMIC=no
 ${parser} install token --mimic yes
 [ "$FORWARDX_INSTALL_MIMIC" = yes ]

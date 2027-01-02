@@ -170,7 +170,7 @@ try {
     await callback(`fx:op:confirm:${refreshed.confirmationKey}`);
     assert.equal(await store.readBotDraft(scope), null);
   } else if (phase === "wizard_start") {
-    await runtime.executeRaw(`INSERT INTO hosts (id,name,ip,"userId","agentVersion","isOnline","lastHeartbeat") VALUES (1,'entry','192.0.2.1',1,'2.2.190',1,?),(2,'exit','192.0.2.2',1,'2.2.190',1,?)`, [Math.floor(Date.now()/1000), Math.floor(Date.now()/1000)]);
+    await runtime.executeRaw(`INSERT INTO hosts (id,name,ip,"userId","agentVersion","isOnline","lastHeartbeat") VALUES (1,'entry','192.0.2.1',1,'2.2.232',1,?),(2,'exit','192.0.2.2',1,'2.2.232',1,?)`, [Math.floor(Date.now()/1000), Math.floor(Date.now()/1000)]);
     for (let i = 0; i < 12; i++) {
       await runtime.executeRaw(`INSERT INTO forward_groups (id,name,"groupMode","groupType",domain,"targetIp","userId") VALUES (?,?,'port','host','','0.0.0.0',1)`, [100 + i, `Port Link ${i}`]);
       await runtime.executeRaw(`INSERT INTO forward_group_members ("groupId","memberType","hostId") VALUES (?,'host',1)`, [100 + i]);

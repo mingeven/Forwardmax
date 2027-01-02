@@ -39,7 +39,7 @@ test("saving members cannot resurrect removed or changed-IP DDNS addresses, and 
   await new Promise(resolve=>webhook.listen(0,"127.0.0.1",resolve));
   try {
     await (await import("./server/repositories/settingsRepository.ts")).setSettings({ddnsEnabled:"true",ddnsProvider:"webhook",ddnsWebhookMethod:"POST",ddnsWebhookUrl:"http://127.0.0.1:"+webhook.address().port+"/ddns"});
-    await insert("forward_groups",{id:10,name:"failover",groupMode:"failover",groupType:"host",domain:"isolated.example.test",recordType:"A",targetIp:"0.0.0.0",userId:1,isEnabled:1,activeMemberId:101,lastDdnsValue:"198.51.100.1",failoverSeconds:10,recoverSeconds:10});
+    await insert("forward_groups",{id:10,name:"failover",ddnsAutoResolveEnabled:1,groupMode:"failover",groupType:"host",domain:"isolated.example.test",recordType:"A",targetIp:"0.0.0.0",userId:1,isEnabled:1,activeMemberId:101,lastDdnsValue:"198.51.100.1",failoverSeconds:10,recoverSeconds:10});
     for(const id of [1,2]) {
       await insert("forward_group_members",{id:100+id,groupId:10,memberType:"host",hostId:id,priority:id,isEnabled:1,failureSince:now-120});
       await insert("forward_rules",{...rule,id:110+id,hostId:id,isRunning:1,forwardGroupRuleId:100,forwardGroupMemberId:100+id,gostMode:"direct"});
@@ -49,7 +49,7 @@ test("saving members cannot resurrect removed or changed-IP DDNS addresses, and 
     await groups.replaceForwardGroupMembers(10,[member(2)],{skipSync:true,deferRefresh:true});
     assert.equal((await state()).activeMemberId,null,"removed active identities must be cleared immediately");
     const service=await import("./server/services/forwardGroupService.ts");
-    await service.updateForwardGroupFromInput(10,{name:"failover",groupMode:"failover",groupType:"host",forwardType:"iptables",protocol:"tcp",domain:"isolated.example.test",recordType:"A",failoverSeconds:10,recoverSeconds:10,autoFailback:false,isEnabled:true,members:[member(2),member(3)]});
+    await service.updateForwardGroupFromInput(10,{name:"failover",ddnsAutoResolveEnabled:true,groupMode:"failover",groupType:"host",forwardType:"iptables",protocol:"tcp",domain:"isolated.example.test",recordType:"A",failoverSeconds:10,recoverSeconds:10,autoFailback:false,isEnabled:true,members:[member(2),member(3)]});
     assert.ok(writes.length);
     assert.ok(writes.every(record=>!record.values.includes("198.51.100.1")),"the old non-member must never be sent to the provider");
     assert.equal((await state()).lastDdnsValue,"198.51.100.2");
@@ -218,7 +218,7 @@ test("a DDNS request in flight cannot commit a member removed while the provider
   await new Promise(resolve=>webhook.listen(0,"127.0.0.1",resolve));
   try {
     await (await import("./server/repositories/settingsRepository.ts")).setSettings({ddnsEnabled:"true",ddnsProvider:"webhook",ddnsWebhookMethod:"POST",ddnsWebhookUrl:"http://127.0.0.1:"+webhook.address().port+"/ddns"});
-    await insert("forward_groups",{id:10,name:"failover",groupMode:"failover",groupType:"host",targetIp:"0.0.0.0",userId:1,isEnabled:1,domain:"isolated.example.test",recordType:"A",activeMemberId:101,lastDdnsValue:"198.51.100.1"});
+    await insert("forward_groups",{id:10,name:"failover",ddnsAutoResolveEnabled:1,groupMode:"failover",groupType:"host",targetIp:"0.0.0.0",userId:1,isEnabled:1,domain:"isolated.example.test",recordType:"A",activeMemberId:101,lastDdnsValue:"198.51.100.1"});
     await insert("forward_group_members",{id:101,groupId:10,memberType:"host",hostId:1,priority:0,isEnabled:1});
     const pending=groups.runForwardGroupFailover(10,{forceSync:true});
     await requestStarted;

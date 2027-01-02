@@ -181,11 +181,15 @@ test("compact rule cards keep addresses on one line with complete hover text and
     assert.ok(transfer.includes(`<div className={labelClass}>{translateText("${label}")}</div>`));
   }
   assert.doesNotMatch(transfer, /line-clamp|RuleEntryAddresses/);
-  assert.match(transfer, /title=\{inlineEndpoints \? entry.text : undefined\}/);
-  assert.match(transfer, /onClick=\{\(\) => entry\.copyable && copyEntryAddress\(rule, entry\.value\)\}/);
-  assert.match(transfer, /disabled=\{!entry\.copyable\}/);
-  assert.match(transfer, /title=\{targetAddress\}/);
-  assert.match(transfer, /inlineEndpoints \? "py-0\.5" : "bg-muted\/35 py-1"/);
+  const endpoint = source.slice(source.indexOf("const renderEndpoint ="), source.indexOf("const renderResolvedStatusDot ="));
+  assert.match(transfer, /renderEndpoint\(entry\.value, Number\(rule\.sourcePort\), .*?, valueClass\)/);
+  assert.match(transfer, /renderEndpoint\(String\(rule\.targetIp .*?Number\(rule\.targetPort\), undefined, valueClass\)/);
+  assert.match(endpoint, /if \(!address \|\| !port\) return <code/);
+  assert.match(endpoint, /const full = formatAddressWithPort\(address, port\)/);
+  assert.match(endpoint, /title=\{full\}/);
+  assert.match(endpoint, /copyEndpointText\(full, "完整地址"\)/);
+  assert.match(endpoint, /copyEndpointText\(address, "地址"\)/);
+  assert.match(endpoint, /copyEndpointText\(String\(port\), "端口"\)/);
 });
 
 test("table headers, cells and grouped row spans share the same configured column list", () => {

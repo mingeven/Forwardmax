@@ -29,20 +29,20 @@ try {
   for (const hostId of [2, 5]) await runtime.insertAndGetId("forward_rules", { id: hostId, name: `Rule ${hostId}`, hostId, userId: 1, sourcePort: 18000, targetIp: oldIp, targetPort: 443, protocol: "tcp", forwardType: "realm", tunnelId: hostId === 2 ? 1 : null, isRunning: true });
   await db.setSettings({ ddnsEnabled: "true", ddnsProvider: "webhook", ddnsWebhookUrl: "https://ddns.example.test/update", ddnsWebhookMethod: "POST" });
   const dnsRequests: any[] = [];
-  let failGroup = true, failHostAAAA = false;
+  let failGroup = true, failHostA = false;
   globalThis.fetch = (async (url, options) => {
     // No real provider or paid IP-switch API may be contacted by this fixture.
     assert.equal(String(url), "https://ddns.example.test/update");
     const record = JSON.parse(String(options?.body));
     dnsRequests.push(record);
-    if ((failGroup && record.domain === "failover.example.test") || (failHostAAAA && record.domain === "host.example.test" && record.recordType === "AAAA")) {
-      if (record.domain === "host.example.test") failHostAAAA = false;
+    if ((failGroup && record.domain === "failover.example.test") || (failHostA && record.domain === "host.example.test" && record.recordType === "A")) {
+      if (record.domain === "host.example.test") failHostA = false;
       return new Response("test DNS provider unavailable", { status: 503 });
     }
     return new Response(null, { status: 204 });
   }) as typeof fetch;
   for (const [id, groupMode, domain] of [[2, "entry", "entry.example.test"], [3, "failover", "failover.example.test"]] as const) {
-    await runtime.insertAndGetId("forward_groups", { id, name: domain, groupMode, groupType: "host", domain, recordType: "BOTH", targetIp: "0.0.0.0", userId: 1, isEnabled: true, lastDdnsValue: `${oldIp},${oldIpv6}` });
+    await runtime.insertAndGetId("forward_groups", { id, name: domain, groupMode, groupType: "host", domain, ddnsAutoResolveEnabled: true, recordType: "BOTH", targetIp: "0.0.0.0", userId: 1, isEnabled: true, lastDdnsValue: `${oldIp},${oldIpv6}` });
     await runtime.insertAndGetId("forward_group_members", { groupId: id, memberType: "host", hostId: 1, isEnabled: true, healthStatus: "healthy", lastCheckedAt: now, healthySince: now - 180 });
   }
   const responses = new Map<number, { writes: string[] }>();
@@ -92,26 +92,27 @@ try {
   for (const domain of ["host.example.test", "entry.example.test", "failover.example.test"]) {
     const records = dnsRequests.filter(item => item.domain === domain);
     assert.deepEqual(records.filter(item => item.recordType === "A").at(-1)?.values, [newIp]);
-    assert.deepEqual(records.filter(item => item.recordType === "AAAA").at(-1)?.values, [newIpv6]);
+    assert.ok(records.every(item => item.recordType === "A"), "legacy BOTH must only write IPv4");
     assert.ok(records.every(item => item.action === "replace" && !item.values.includes(oldIp) && !item.values.includes(oldIpv6)), "replace stale values, never publish the vendor response or snapshot");
   }
-  assert.equal(dnsRequests.filter(item => item.domain === "host.example.test").length, 2, "configuration retries must not rewrite already-converged host DNS");
+  assert.equal(dnsRequests.filter(item => item.domain === "host.example.test").length, 1, "configuration retries must not rewrite already-converged host DNS");
 
-  // Partial host DNS failure uses its own retry path, keeping a successfully
-  // updated A RRset while retrying only AAAA. It never requests another IP.
+  // A failed IPv4 write must preserve the saved address set and retry
+  // only the A record without requesting another IP or publishing legacy AAAA.
   const nextIp = "9.9.9.9", nextIpv6 = "2001:4860:4860::8888";
   await db.updateHostHeartbeat(1, { ip: nextIp, ipv4: nextIp, ipv6: nextIpv6, ipv4Addresses: JSON.stringify([nextIp]), ipv6Addresses: JSON.stringify([nextIpv6]) } as any);
-  failHostAAAA = true;
+  failHostA = true;
   await handleHostAddressChanged(1, (await db.getHostById(1))!, host, "fixture-next-address");
   const partial = await waitForHostDns(current => !!current.lastDdnsError);
-  assert.deepEqual(JSON.parse(partial.lastDdnsValue!), { A: [nextIp], AAAA: [newIpv6] });
+  assert.deepEqual(JSON.parse(partial.lastDdnsValue!), { A: [newIp], AAAA: [oldIpv6] });
   const hostAUpdates = dnsRequests.filter(item => item.domain === "host.example.test" && item.recordType === "A").length;
   // Trigger the same non-forced update used by retries without waiting out
   // the one-minute backoff (timer/backoff behavior has separate unit tests).
   await new Promise(resolve => setImmediate(resolve));
   scheduleHostDdnsUpdate(partial, "fixture-ddns-retry");
-  await waitForHostDns(current => !current.lastDdnsError && JSON.parse(current.lastDdnsValue).AAAA[0] === nextIpv6);
-  assert.equal(dnsRequests.filter(item => item.domain === "host.example.test" && item.recordType === "A").length, hostAUpdates);
+  await waitForHostDns(current => !current.lastDdnsError && JSON.parse(current.lastDdnsValue).A[0] === nextIp);
+  assert.equal(dnsRequests.filter(item => item.domain === "host.example.test" && item.recordType === "A").length, hostAUpdates + 1);
+  assert.ok(dnsRequests.every(item => item.recordType === "A"));
   await db.updateHost(1, { ddnsEnabled: false });
   await runtime.executeRaw("UPDATE forward_groups SET isEnabled = 0 WHERE id IN (2,3)");
   const beforeDisabled = dnsRequests.length;

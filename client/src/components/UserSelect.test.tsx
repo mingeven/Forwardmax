@@ -27,7 +27,8 @@ test("visible rule owner lookup is bounded, deduplicated and includes the select
 
 test("rules open in the current user's scope instead of restoring a stored owner filter", () => {
   const source = readFileSync("client/src/pages/Rules.tsx", "utf8");
-  assert.match(source, /const \[filterUser, setFilterUser\] = useState<string>\("self"\)/);
+  assert.match(source, /const \[savedFilterUser, setFilterUser\] = useState<string>\("self"\)/);
+  assert.match(source, /const filterUser = portResourceId \? "all" : savedFilterUser/);
   assert.doesNotMatch(source, /RULE_FILTER_USER_STORAGE_KEY|filterUserStorageKey|forwardx\.rules\.filterUser/);
 
   const identityEffect = source.slice(source.indexOf("const previousFilterIdentity ="), source.indexOf("const [ruleSearchQuery,"));

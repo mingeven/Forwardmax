@@ -200,8 +200,8 @@ test("direct-host create, port lookup, enable, and update paths enforce subscrip
       await runtime.executeRaw('UPDATE "system_settings" SET "value" = ? WHERE "key" = ?', ["true", "trafficBillingEnabled"]);
       await insert("users", ["id", "username", "password", "role", "canAddRules", "balanceCents"], [1, "admin", "x", "admin", 1, 1000]);
       await insert("users", ["id", "username", "password", "role", "canAddRules", "balanceCents"], [2, "limited", "x", "user", 1, 1000]);
-      await insert("hosts", ["id", "name", "ip", "ipv4", "userId", "isOnline", "lastHeartbeat", "portRangeStart", "portRangeEnd"], [1, "entry", "198.51.100.10", "198.51.100.10", 1, 1, Math.floor(Date.now() / 1000), 10000, 20000]);
-      await insert("hosts", ["id", "name", "ip", "ipv4", "userId", "isOnline", "lastHeartbeat", "portRangeStart", "portRangeEnd"], [2, "limited-entry", "198.51.100.11", "198.51.100.11", 2, 1, Math.floor(Date.now() / 1000), 10000, 20000]);
+      await insert("hosts", ["id", "name", "ip", "ipv4", "userId", "isOnline", "lastHeartbeat", "portRangeStart", "portRangeEnd", "agentVersion"], [1, "entry", "198.51.100.10", "198.51.100.10", 1, 1, Math.floor(Date.now() / 1000), 10000, 20000, "2.2.232"]);
+      await insert("hosts", ["id", "name", "ip", "ipv4", "userId", "isOnline", "lastHeartbeat", "portRangeStart", "portRangeEnd", "agentVersion"], [2, "limited-entry", "198.51.100.11", "198.51.100.11", 2, 1, Math.floor(Date.now() / 1000), 10000, 20000, "2.2.232"]);
       await insert("traffic_billing_configs", ["id", "resourceType", "resourceId", "enabled", "requiresPermission", "pricePerGbCents", "multiplier"], [70, "host", 2, 1, 0, 1, 100]);
       await insert("forward_groups", ["id", "name", "groupType", "groupMode", "domain", "targetIp", "userId", "isEnabled"], [10, "limited-group", "host", "port", "", "0.0.0.0", 2, 1]);
       await insert("forward_groups", ["id", "name", "groupType", "groupMode", "domain", "targetIp", "userId", "isEnabled"], [11, "second-limited-group", "host", "port", "", "0.0.0.0", 2, 1]);
@@ -294,10 +294,11 @@ test("direct-host create, port lookup, enable, and update paths enforce subscrip
         forwardType: "iptables",
         protocol: "tcp",
         sourcePort: 0,
-        targetIp: "example.test",
+        targetIp: "203.0.113.40",
         targetPort: 50010,
         isEnabled: true,
       };
+      await assert.rejects(limitedCaller.create({ ...groupImportBase, targetIp: "example.test" }), /IPv4/);
       const originalRandom = Math.random;
       Math.random = () => 0;
       let importedOne;
@@ -305,7 +306,7 @@ test("direct-host create, port lookup, enable, and update paths enforce subscrip
       try {
         [importedOne, importedTwo] = await Promise.all([
           limitedCaller.create(groupImportBase),
-          limitedCaller.create({ ...groupImportBase, forwardGroupId: 11, name: "random-group-import-2", targetIp: "example-two.test" }),
+          limitedCaller.create({ ...groupImportBase, forwardGroupId: 11, name: "random-group-import-2", targetIp: "203.0.113.41" }),
         ]);
       } finally {
         Math.random = originalRandom;
